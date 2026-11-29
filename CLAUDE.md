@@ -18,3 +18,14 @@ pointer; the substance lives in the files it names.
    from it — this repository is BSD-3.
 6. Devices arrive over `adb connect` from the author, who writes in Russian —
    answer in Russian. Never `adb uninstall` without asking.
+7. Threat model. The device owner is trusted: a management URL, a proxy,
+   ByeDPI flags, an automation token they set are configuration, not attacker
+   input, and `http://` to a private network (LAN, tailnet/CGNAT, `*.local`,
+   a Docker name, this device) is a normal self-hosted setup
+   (`AdminUrls.isPrivateHost`). Cleartext policy lives in the code, not in
+   `network_security_config.xml`. The real boundaries: other apps on the
+   device (exported components, the local SOCKS5/DNS listeners, automation
+   intents), the NetBird peers, and the public internet (no secret over
+   cleartext there, no https->http redirect). A new restriction outside
+   these is asked about first, and any refusal shows its reason; never a
+   silent `null`.
