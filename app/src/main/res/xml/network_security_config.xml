@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Cleartext is denied everywhere. The JVM side of the app fetches only over
-    HTTPS (the sign-in server probe, the update check); NetBird itself is the Go daemon, which
-    this file does not govern, and so are the local SOCKS5 and DNS proxies.
-    A management server given as http:// is not probed (see probeServer).
+    Cleartext is allowed to the JVM side, and the policy lives in the code,
+    where it can say "a private network": this file can list domains, not
+    address ranges. What the JVM fetches:
+      * the update check and the cloud sign-in probe: https URLs written in
+        the code;
+      * the admin panel: AdminUrls.apiBase gives it http:// only to a private
+        network (LAN, tailnet, this device), https everywhere else;
+      * the sign-in server probe of an http:// management URL is a raw TCP
+        connect (probeServer), which this file never governed.
+    NetBird itself is the Go daemon, which this file does not govern, and so
+    are the local SOCKS5 and DNS proxies.
 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

@@ -845,14 +845,22 @@ fun MenuCard(
 
 /**
  * Null when [url] answers at all (any status counts), the reason otherwise.
- * An http:// server is not probed: the app may not speak cleartext, the
- * daemon may, so a refusal here would say nothing about the server. Nor is
- * one behind a control proxy or ByeDPI: the daemon goes that way, this
- * probe would go direct, where the server may well be blocked.
+ * An http:// server is probed by a TCP connect to its port (a raw socket is
+ * not cleartext HTTP, so the network security config does not stand in the
+ * way): a typo or a stopped server is reported at once instead of after the
+ * daemon's long timeout. A server behind a control proxy or ByeDPI is not
+ * probed: the daemon goes that way, this probe would go direct, where the
+ * server may well be blocked.
  */
 suspend fun probeServer(context: Context, url: String): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-    if (url.startsWith("http://", ignoreCase = true)) return@withContext null
     if (GlobalSettings.getControlMode(context) != GlobalSettings.CONTROL_DIRECT) return@withContext null
+    if (url.startsWith("http://", ignoreCase = true)) {
+        return@withContext runCatching {
+            val uri = java.net.URI(url.trim())
+            val host = uri.host ?: error("no host in $url")
+            java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, if (uri.port > 0) uri.port else 80), 8000) }
+        }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+    }
     runCatching {
         val client = okhttp3.OkHttpClient.Builder()
             .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)

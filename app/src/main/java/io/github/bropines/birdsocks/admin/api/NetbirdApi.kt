@@ -651,8 +651,10 @@ object AdminUrls {
     /**
      * The API's base: the management URL's scheme, host and port (kept: an
      * old self-hosted server serves management, and its API, on 33073) plus
-     * `/api`. Null for a URL the panel will not send a credential to: https
-     * only, plain http only to loopback, no user info.
+     * `/api`. Null for a URL the panel will not send a credential to: https,
+     * or plain http only to a private network ([isPrivateHost]: this device,
+     * the LAN, the tailnet), no user info. A self-hosted NetBird is often
+     * reached exactly so; the public internet still needs https.
      */
     fun apiBase(managementUrl: String): String? {
         val uri = runCatching { URI(managementUrl.trim()) }.getOrNull() ?: return null
@@ -661,7 +663,7 @@ object AdminUrls {
         val scheme = uri.scheme?.lowercase() ?: return null
         when (scheme) {
             "https" -> Unit
-            "http" -> if (!isLoopback(host)) return null
+            "http" -> if (!isPrivateHost(host)) return null
             else -> return null
         }
         val port = if (uri.port > 0) ":${uri.port}" else ""
@@ -686,6 +688,28 @@ object AdminUrls {
     fun isCloud(managementUrl: String): Boolean =
         runCatching { URI(managementUrl.trim()).host.orEmpty().lowercase() }.getOrDefault("").let { it == "netbird.io" || it.endsWith(".netbird.io") }
 
-    private fun isLoopback(host: String): Boolean =
-        host == "localhost" || host.startsWith("127.") || host == "::1" || host == "[::1]"
+    /**
+     * Loopback, RFC 1918, link-local, CGNAT (100.64.0.0/10, the tailnet's),
+     * IPv6 ULA (fc00::/7) and link-local (fe80::/10), and names that resolve
+     * only inside a private network: `*.local`, `*.lan`, `*.home.arpa`,
+     * `*.internal`, `*.ts.net`, and a bare single-label name.
+     */
+    fun isPrivateHost(host: String): Boolean {
+        val h = host.removePrefix("[").removeSuffix("]").lowercase().trimEnd('.')
+        if (h == "localhost" || h.endsWith(".localhost") || h == "::1" || h == "0:0:0:0:0:0:0:1") return true
+        val v4 = h.split('.').mapNotNull { it.toIntOrNull()?.takeIf { n -> n in 0..255 } }
+        if (v4.size == 4 && h.count { it == '.' } == 3) {
+            val (a, b) = v4[0] to v4[1]
+            return a == 127 || a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168) ||
+                (a == 169 && b == 254) || (a == 100 && b in 64..127)
+        }
+        if (':' in h) {
+            val first = h.substringBefore(':').toIntOrNull(16) ?: return false
+            return (first and 0xfe00) == 0xfc00 || (first and 0xffc0) == 0xfe80
+        }
+        if ('.' !in h) return h.isNotEmpty()
+        return PRIVATE_SUFFIXES.any { h.endsWith(it) }
+    }
+
+    private val PRIVATE_SUFFIXES = listOf(".local", ".lan", ".home.arpa", ".internal", ".ts.net")
 }

@@ -85,6 +85,9 @@ object Updater {
 
     private val http by lazy {
         OkHttpClient.Builder()
+            // Cleartext is allowed app-wide now (network_security_config.xml); an https
+            // download must still never be redirected down to http.
+            .followSslRedirects(false)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .build()
