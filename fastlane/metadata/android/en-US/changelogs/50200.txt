@@ -1,0 +1,1 @@
+The admin panel works with a self-hosted server over http:// on a private network (LAN, tailnet), and signing in to an http:// server reports a typo at once.

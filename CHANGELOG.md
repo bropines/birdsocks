@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.2] - 2026-11-29
+
+### Fixed
+- Admin panel: a self-hosted server given as `http://` on a private network — the LAN, the tailnet, a `.local` or Docker name — gets its panel; only this device was allowed before. The public internet still needs `https://`.
+- Signing in to an `http://` server checks that it answers, so a typo or a stopped server is reported at once instead of after a long wait.
+
 ## [0.5.1] - 2026-11-15
 
 ### Changed
