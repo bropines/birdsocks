@@ -21,6 +21,7 @@
 - Appearance & language: theme selector uses nested `ModeTileRow` tiles matching TailSocks, and added interface scale (`80%`–`120%`).
 - Configurable gestures (`Gestures` + `GestureKit`) in Settings → Appearance & language: predictive-back preview toggle, swipe actions on the main status card and peer rows with haptic thresholds.
 - Exit node card on the main screen matches TailSocks proportions (consistent 2-line `Surface` row with active tint and `min = 280.dp` picker sheet).
+- Peer details Connection card is now tappable to measure RTT (`PeerPing`: ICMP ping in VPN/Root mode, authenticated SOCKS5 round-trip probe in Proxy mode, and daemon `Status` refresh).
 
 ### Fixed
 - SOCKS5 proxy: close half-closed connections when the remote end stays silent (stopping `CLOSE_WAIT` socket leaks), time out stalled handshakes and dials, and recover from transient `Accept` errors instead of dropping the listener loop.

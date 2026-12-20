@@ -54,6 +54,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import io.github.bropines.birdsocks.core.PeerPing
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -1300,20 +1301,45 @@ private fun PeerCardGroup.icon(): ImageVector = when (this) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PeerConnectionCard(page: PeerPage.Peer, selfAddress: String, strings: PeerSheetStrings, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val peer = page.peer
-    val latency = peer.latencyMs?.takeIf { peer.connected }?.let(::latencyText)
+    var measuring by remember(peer.address) { mutableStateOf(false) }
+    var probeResult by remember(peer.address) { mutableStateOf<PeerPing.Result?>(null) }
+
+    val effectiveLatencyMs = probeResult?.latencyMs ?: peer.latencyMs?.takeIf { peer.connected }
+    val latency = effectiveLatencyMs?.let(::latencyText)
     val caption = when {
+        measuring -> strings.connecting
         latency != null -> strings.latency
         peer.connected -> strings.notMeasured
         peer.connecting -> strings.connecting
         page.lazy -> strings.lazyIdle
         else -> strings.notConnected
     }
-    val ends = if (peer.connected && peer.localIceCandidateEndpoint.isNotEmpty() && peer.remoteIceCandidateEndpoint.isNotEmpty()) {
-        peer.localIceCandidateEndpoint to peer.remoteIceCandidateEndpoint
+    val localEp = probeResult?.localEndpoint ?: peer.localIceCandidateEndpoint.takeIf { it.isNotEmpty() }
+    val remoteEp = probeResult?.remoteEndpoint ?: peer.remoteIceCandidateEndpoint.takeIf { it.isNotEmpty() }
+    val ends = if (peer.connected && localEp != null && remoteEp != null) {
+        localEp to remoteEp
     } else selfAddress.ifEmpty { null } to peer.address
+
+    val triggerPing: () -> Unit = {
+        if (!measuring) {
+            measuring = true
+            scope.launch {
+                val res = PeerPing.measure(context, peer.address)
+                probeResult = res
+                measuring = false
+                if (res.latencyMs != null) {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+                }
+            }
+        }
+    }
+
     PeerSheetCard(
-        onClick = null,
+        onClick = triggerPing,
         // A measured latency is the one number in the sheet worth looking at, so it gets the
         // accent container; before that the card is quieter, but a step above the others.
         containerColor = if (latency != null) MaterialTheme.colorScheme.secondaryContainer
@@ -1344,7 +1370,7 @@ private fun PeerConnectionCard(page: PeerPage.Peer, selfAddress: String, strings
                     shape = MaterialShapes.Cookie9Sided.toShape(),
                     containerColor = MaterialTheme.colorScheme.primary,
                     tint = MaterialTheme.colorScheme.onPrimary,
-                    content = if (!peer.connecting) null else {
+                    content = if (!peer.connecting && !measuring) null else {
                         {
                             // Handed the box's own content colour: LoadingIndicator defaults to
                             // the scheme's primary, which is the colour of the box it sits in.
