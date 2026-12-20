@@ -1,18 +1,23 @@
 package io.github.bropines.birdsocks.ui.settings
 
 import android.content.Intent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.GlobalSettings
+import io.github.bropines.birdsocks.core.SlidingSegmentedChips
 import io.github.bropines.birdsocks.ui.ExposeActivity
 import io.github.bropines.birdsocks.ui.HelpText
 import io.github.bropines.birdsocks.ui.SettingsCard
@@ -42,6 +47,26 @@ internal fun AccessSection(env: SettingsEnv) {
         } else {
             SettingsSwitchItem(stringResource(R.string.nb_settings_block_inbound), stringResource(R.string.nb_settings_block_inbound_desc), Icons.Default.Block, cfg.blockInbound) {
                 env.setConfig { put("blockInbound", it) }
+            }
+            val mlkemIdx = when {
+                cfg.pqMlkemEnabled && cfg.pqMlkemStrict -> 2
+                cfg.pqMlkemEnabled -> 1
+                else -> 0
+            }
+            val mlkemLabels = listOf(
+                stringResource(R.string.nb_settings_mlkem_off),
+                stringResource(R.string.nb_settings_mlkem_permissive),
+                stringResource(R.string.nb_settings_mlkem_strict),
+            )
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Text(stringResource(R.string.nb_settings_mlkem), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                HelpText(stringResource(R.string.nb_settings_mlkem_desc), Modifier.padding(vertical = 4.dp))
+                SlidingSegmentedChips(mlkemLabels, mlkemIdx, { i ->
+                    env.setConfig {
+                        put("pqMlkemEnabled", i > 0)
+                        put("pqMlkemStrict", i == 2)
+                    }
+                }, Modifier.fillMaxWidth().padding(bottom = 4.dp))
             }
         }
         // Said in red when it is happening: both on, and the first does nothing.

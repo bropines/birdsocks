@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.PriorityHigh
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -263,15 +264,34 @@ fun ColumnScope.TunnelSettings() {
             GlobalSettings.setTunRouteAll(context, it); routeAll = it
             TunVpnService.start(context)
         }
+        var lockdownAuto by remember { mutableStateOf(GlobalSettings.isTunLockdownAuto(context)) }
+        SettingsSwitchItem(stringResource(R.string.nb_tun_lockdown_auto), stringResource(R.string.nb_tun_lockdown_auto_desc), Icons.Default.Security, lockdownAuto) {
+            GlobalSettings.setTunLockdownAuto(context, it); lockdownAuto = it
+            TunVpnService.start(context)
+        }
         var ipv6 by remember { mutableStateOf(GlobalSettings.isTunIpv6Enabled(context)) }
         SettingsSwitchItem(stringResource(R.string.nb_tun_ipv6_title), stringResource(R.string.nb_tun_ipv6_desc), Icons.Default.Language, ipv6) {
             GlobalSettings.setTunIpv6Enabled(context, it); ipv6 = it
             TunVpnService.start(context)
         }
-        val excludedApps = remember(lifecycle) { GlobalSettings.getTunExcludedApps(context).size }
+        var appMode by remember { mutableStateOf(GlobalSettings.getTunAppMode(context)) }
+        val appModes = listOf(GlobalSettings.TUN_APP_EXCLUDE, GlobalSettings.TUN_APP_INCLUDE)
+        val appModeLabels = listOf(
+            stringResource(R.string.nb_tun_app_mode_exclude),
+            stringResource(R.string.nb_tun_app_mode_include),
+        )
+        SlidingSegmentedChips(appModeLabels, appModes.indexOf(appMode).coerceAtLeast(0), { i ->
+            val next = appModes[i]
+            GlobalSettings.setTunAppMode(context, next); appMode = next
+            TunVpnService.start(context)
+        }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
+        val selectedAppCount = remember(lifecycle, appMode) {
+            if (appMode == GlobalSettings.TUN_APP_INCLUDE) GlobalSettings.getTunIncludedApps(context).size
+            else GlobalSettings.getTunExcludedApps(context).size
+        }
         SettingsClickableItem(
             title = stringResource(R.string.nb_tun_apps_title),
-            subtitle = stringResource(R.string.nb_tun_apps_desc, excludedApps),
+            subtitle = stringResource(R.string.nb_tun_apps_desc, selectedAppCount),
             icon = Icons.Default.Apps
         ) { context.startActivity(Intent(context, TunExcludedAppsActivity::class.java)) }
         var cidrs by remember { mutableStateOf(GlobalSettings.getTunExcludedCIDRs(context)) }

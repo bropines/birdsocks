@@ -2,11 +2,22 @@
 
 ## [Unreleased]
 
+### Added
+- Post-quantum ML-KEM toggle (`Off` / `Permissive` / `Strict`) in Settings → Access (NetBird 0.85+).
+- Background reliability: AlarmManager service watchdog, sleep mode (`Off` / `Brief 10 min` / `Always`), Doze/screen-on daemon nudges, and exit-node offline guard with pause/auto-restore.
+- Android 16+ AppFunctions service for on-device agent and assistant control (mutating actions gated by Settings → Automation).
+- DNS proxy controls: strict NetBird DNS (no fallback), upstream order preservation (NetBird 0.85.2+), TTL answer cache, and concurrency cap.
+- VPN mode: per-app allowlist ("Only selected"), auto transparent routing on Android Lockdown, and NetBird search domains.
+- Diagnostics: underlay link MTU check, "What this device exposes" audit dialog, and privacy-safe "Report a problem" summary.
+
 ### Changed
 - NetBird v0.85.2.
+- Notification: status tint, uptime chronometer, expandable text, and Android 16 Live Update chip while connecting.
 
 ### Fixed
 - SOCKS5 proxy: close half-closed connections when the remote end stays silent (stopping `CLOSE_WAIT` socket leaks), time out stalled handshakes and dials, and recover from transient `Accept` errors instead of dropping the listener loop.
+- Proxy & DNS security: block loopback targets from remote (LAN) SOCKS5 clients, lock UDP ASSOCIATE sender port, redact control-proxy username in logs, mark sensitive clipboard copies on Android 13+, and detect missing Root Mode rules on reprobe.
+- Logs screen: theme-aware highlighting for light and dark themes with precompiled regexes.
 
 ## [0.5.2] - 2026-11-29
 

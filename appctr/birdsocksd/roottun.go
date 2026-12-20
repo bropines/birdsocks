@@ -383,6 +383,13 @@ func (r *rootTun) reprobe() {
 	env := probeEnv(*r.cur)
 	sig := env.signature()
 	if sig == r.sig {
+		if r.rulesPresentLocked() {
+			return
+		}
+		say("info: routing rules missing, rewriting")
+		if err := r.install(); err != nil {
+			say("warn: %v", err)
+		}
 		return
 	}
 	r.env, r.sig = env, sig
@@ -391,6 +398,19 @@ func (r *rootTun) reprobe() {
 		say("warn: %v", err)
 	}
 	r.report(false)
+}
+
+// rulesPresentLocked checks that our own overlay rule priority is still in the
+// kernel (netd or another root tool may flush rules while interfaces stay the same).
+func (r *rootTun) rulesPresentLocked() bool {
+	if r.cur == nil || len(r.cur.Overlay) == 0 {
+		return true
+	}
+	out := output("/system/bin/ip", "-4", "rule", "show")
+	if out == "" {
+		return true // avoid flapping if ip failed to run
+	}
+	return strings.Contains(out, fmt.Sprintf("%d:", prefOverlay))
 }
 
 // report tells the app the mode, on every change.

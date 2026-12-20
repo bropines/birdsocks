@@ -1,6 +1,6 @@
 --- netbird_orig/client/net/birdsocks_ctlproxy.go
 +++ netbird_src/client/net/birdsocks_ctlproxy.go
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,200 @@
 +package net
 +
 +// birdsocks_ctlproxy.go — BirdSocks: the control plane through a proxy.
@@ -53,9 +53,18 @@
 +		return nil, fmt.Errorf("control proxy: scheme %q is not socks5 or http", u.Scheme)
 +	}
 +	if u.Hostname() == "" || u.Port() == "" {
-+		return nil, fmt.Errorf("control proxy: %q has no host:port", u.Redacted())
++		return nil, fmt.Errorf("control proxy: %q has no host:port", redactProxyURL(u))
 +	}
 +	return u, nil
++}
++
++// redactProxyURL strips both username and password from error messages.
++func redactProxyURL(u *url.URL) string {
++	c := *u
++	if c.User != nil {
++		c.User = url.User("REDACTED")
++	}
++	return c.String()
 +}
 +
 +// ControlProxy is the control plane's proxy, nil when it goes direct. A

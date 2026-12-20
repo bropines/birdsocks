@@ -246,8 +246,14 @@ fun rememberFullSheetState(): SheetState =
  * Puts [text] on the clipboard from a callback: LocalClipboard, which
  * replaced LocalClipboardManager, is a suspend API.
  */
-fun Clipboard.copyText(scope: CoroutineScope, text: String) {
-    scope.launch { setClipEntry(ClipEntry(ClipData.newPlainText("BirdSocks", text))) }
+fun Clipboard.copyText(scope: CoroutineScope, text: String, sensitive: Boolean = SensitiveClipboard.looksSensitive(text)) {
+    val clip = ClipData.newPlainText("BirdSocks", text)
+    if (sensitive && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+        clip.description.extras = android.os.PersistableBundle().apply {
+            putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    scope.launch { setClipEntry(ClipEntry(clip)) }
 }
 
 /** The clipboard's text, or null when it holds none. */

@@ -113,4 +113,13 @@
     <string name="search_kw_tun_root_lan">локальная сеть, домашняя сеть, роутер, nas, принтер, root</string>
     <string name="search_kw_tun_root_take">другой vpn, соседство, конфликт, забрать, перехватить, root</string>
     <string name="search_kw_admin_panel">админка, администрирование, управление узлами, ключ установки, приглашение, qr, группы, api, токен, управление сетью</string>
+    <string name="search_kw_tun_lockdown_auto">lockdown, блокировать без vpn, прозрачный, весь трафик</string>
+    <string name="search_kw_dns_no_fallback">строгий dns, без фоллбэка, pi-hole, adguard, утечка</string>
+    <string name="search_kw_dns_keep_order">порядок апстримов, порядок dns, последовательность</string>
+    <string name="search_kw_watchdog">сторож, будильник, перезапуск, выгружен, фон, alarm</string>
+    <string name="search_kw_sleep_mode">сон, пробуждение, doze, не засыпать, wakelock</string>
+    <string name="search_kw_exit_guard">контроль выходного узла, офлайн узел, пауза узла</string>
+    <string name="search_kw_exit_guard_auto">авто напрямую, автоматическая пауза узла, выходной узел, офлайн</string>
+    <string name="search_kw_exposure">открыто, безопасность, аудит, порты, lan</string>
+    <string name="search_kw_report_issue">проблема, баг, отчёт, сводка, диагностика, поделиться</string>
 </resources>

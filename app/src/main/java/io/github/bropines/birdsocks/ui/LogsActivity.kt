@@ -630,11 +630,13 @@ private fun LogEntryRow(log: LogEntry, scale: Float, expanded: Boolean, onToggle
     val context = LocalContext.current
     val defaultColor = MaterialTheme.colorScheme.onSurface
     val hintColor = MaterialTheme.colorScheme.primary
+    val bgLum = MaterialTheme.colorScheme.surface.let { 0.2126f * it.red + 0.7152f * it.green + 0.0722f * it.blue }
+    val palette = remember(bgLum < 0.5f) { LogPalette.forTheme(bgLum < 0.5f) }
     val lineCount = remember(log.message) { log.message.count { it == '\n' } + 1 }
     val foldable = lineCount > FOLD_OVER_LINES
-    val text = remember(log, defaultColor, expanded) {
+    val text = remember(log, defaultColor, palette, expanded) {
         val shown = if (foldable && !expanded) log.message.lineSequence().take(FOLDED_LINES).joinToString("\n") else log.message
-        val body = highlightLogMessage(log.timestamp, log.category, shown, defaultColor)
+        val body = LogHighlight.format(log.timestamp, log.category, shown, defaultColor, palette)
         if (!foldable) body else buildAnnotatedString {
             append(body)
             withStyle(SpanStyle(color = hintColor, fontStyle = FontStyle.Italic)) {

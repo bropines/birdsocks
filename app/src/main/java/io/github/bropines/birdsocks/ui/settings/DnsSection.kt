@@ -72,6 +72,14 @@ internal fun DnsSection(env: SettingsEnv) {
         SettingsEditItem(stringResource(R.string.nb_settings_dns_upstream), upstream, Icons.AutoMirrored.Filled.CallSplit,
             placeholder = stringResource(R.string.nb_settings_dns_upstream_hint), description = stringResource(R.string.nb_settings_dns_upstream_desc)
         ) { v -> env.startSetting { GlobalSettings.setDnsUpstream(context, v); upstream = GlobalSettings.getDnsUpstream(context) } }
+        var noFallback by remember { mutableStateOf(GlobalSettings.isDnsNoFallback(context)) }
+        SettingsSwitchItem(stringResource(R.string.nb_settings_dns_no_fallback), stringResource(R.string.nb_settings_dns_no_fallback_desc), Icons.Default.GppGood, noFallback) {
+            env.startSetting { GlobalSettings.setDnsNoFallback(context, it); noFallback = it }
+        }
+        var keepOrder by remember { mutableStateOf(GlobalSettings.isDnsKeepOrder(context)) }
+        SettingsSwitchItem(stringResource(R.string.nb_settings_dns_keep_order), stringResource(R.string.nb_settings_dns_keep_order_desc), Icons.Default.FormatListNumbered, keepOrder) {
+            env.startSetting { GlobalSettings.setDnsKeepOrder(context, it); keepOrder = it }
+        }
     }
 
     SettingsCard(stringResource(R.string.settings_sect_tools)) {

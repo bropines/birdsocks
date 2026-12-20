@@ -1,31 +1,42 @@
 package io.github.bropines.birdsocks.ui.settings
 
-import io.github.bropines.birdsocks.ui.settingAnchor
+import android.content.Intent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import appctr.Appctr
+import io.github.bropines.birdsocks.BuildConfig
 import io.github.bropines.birdsocks.R
+import io.github.bropines.birdsocks.core.BatteryNotice
+import io.github.bropines.birdsocks.core.Exposure
 import io.github.bropines.birdsocks.core.GlobalSettings
+import io.github.bropines.birdsocks.core.LinkMtu
 import io.github.bropines.birdsocks.core.Netbird
+import io.github.bropines.birdsocks.core.NetbirdState
 import io.github.bropines.birdsocks.core.SlidingSegmentedChips
 import io.github.bropines.birdsocks.ui.DiagnosticsActivity
 import io.github.bropines.birdsocks.ui.HelpText
 import io.github.bropines.birdsocks.ui.LogsActivity
+import io.github.bropines.birdsocks.ui.SensitiveClipboard
 import io.github.bropines.birdsocks.ui.SettingsCard
 import io.github.bropines.birdsocks.ui.SettingsClickableItem
 import io.github.bropines.birdsocks.ui.SettingsEditItem
 import io.github.bropines.birdsocks.ui.SettingsSwitchItem
+import io.github.bropines.birdsocks.ui.settingAnchor
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.put
 
@@ -66,11 +77,88 @@ internal fun DiagnosticsSection(env: SettingsEnv) {
     }
 
     SettingsCard(stringResource(R.string.settings_sect_tools)) {
+        val mtu = remember { LinkMtu.read(context) }
+        var showExposure by remember { mutableStateOf(false) }
+        var showReport by remember { mutableStateOf(false) }
+
+        if (mtu != null) {
+            HelpText(
+                if (mtu.isLow) stringResource(R.string.nb_settings_link_mtu_low, mtu.ifaceName, mtu.mtu)
+                else stringResource(R.string.nb_settings_link_mtu_ok, mtu.ifaceName, mtu.mtu),
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                color = if (mtu.isLow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        SettingsClickableItem(stringResource(R.string.nb_settings_exposure), stringResource(R.string.nb_settings_exposure_desc), Icons.Default.Security) {
+            showExposure = true
+        }
+        SettingsClickableItem(stringResource(R.string.nb_settings_report_issue), stringResource(R.string.nb_settings_report_issue_desc), Icons.Default.Assignment) {
+            showReport = true
+        }
         SettingsClickableItem(stringResource(R.string.nb_menu_diagnostics), stringResource(R.string.settings_link_diagnostics_desc), Icons.Default.MonitorHeart) {
             context.startActivity(DiagnosticsActivity.intent(context))
         }
         SettingsClickableItem(stringResource(R.string.logs_title), stringResource(R.string.settings_link_logs_desc), Icons.AutoMirrored.Filled.List) {
             context.startActivity(LogsActivity.intent(context, "ALL"))
+        }
+
+        if (showExposure) {
+            val items = remember { Exposure.read(context) }
+            AlertDialog(
+                onDismissRequest = { showExposure = false },
+                title = { Text(context.getString(R.string.nb_settings_exposure)) },
+                text = {
+                    Column {
+                        items.forEach { item ->
+                            Text(
+                                "[${item.scope}] ${item.label}: ${item.detail}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (item.active && item.scope == Exposure.Scope.LAN && !item.authenticated)
+                                    MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(vertical = 3.dp)
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showExposure = false }) { Text(context.getString(android.R.string.ok)) }
+                }
+            )
+        }
+
+        if (showReport) {
+            val report = remember {
+                buildString {
+                    appendLine("BirdSocks ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH})")
+                    appendLine("Core: ${Appctr.coreVersion()}")
+                    appendLine("Android: ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT}), ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+                    appendLine("Mode: ${if (!GlobalSettings.isTunModeEnabled(context)) "Proxy" else if (GlobalSettings.isTunRoot(context)) "Root" else "VPN (${GlobalSettings.getTunEngine(context)})"}")
+                    appendLine("Running: ${NetbirdState.isRunning}, State: ${NetbirdState.statusFlow.value?.state?.name ?: "None"}")
+                    appendLine("Background restricted: ${BatteryNotice.isBackgroundRestricted(context)}")
+                    appendLine("Watchdog: ${GlobalSettings.isServiceWatchdogEnabled(context)}, Sleep: ${GlobalSettings.getSleepMode(context)}")
+                    appendLine("DNS proxy: ${GlobalSettings.isDnsProxyEnabled(context)}, noFallback: ${GlobalSettings.isDnsNoFallback(context)}, keepOrder: ${GlobalSettings.isDnsKeepOrder(context)}")
+                    if (mtu != null) appendLine("Link MTU: ${mtu.ifaceName}=${mtu.mtu} (v6=${mtu.hasIpv6}, low=${mtu.isLow})")
+                    appendLine("Exposure:")
+                    appendLine(Exposure.summaryText(context))
+                }
+            }
+            AlertDialog(
+                onDismissRequest = { showReport = false },
+                title = { Text(context.getString(R.string.nb_report_title)) },
+                text = { Text(report, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) },
+                dismissButton = {
+                    TextButton(onClick = {
+                        val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
+                        context.startActivity(Intent.createChooser(share, context.getString(R.string.nb_report_title)))
+                    }) { Text(context.getString(R.string.nb_report_share)) }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        SensitiveClipboard.copy(context, "BirdSocks diagnostics", report, sensitive = false)
+                        showReport = false
+                    }) { Text(context.getString(R.string.nb_report_copy)) }
+                }
+            )
         }
     }
 }

@@ -176,6 +176,7 @@ object SettingsCatalog {
         row("tun_root_lan", SettingsPage.TUNNEL, R.string.nb_tun_root_lan_title, R.string.nb_tun_root_lan_desc, R.string.search_kw_tun_root_lan, R.string.nb_tun_engine_root, needs = Need.TUN_ROOT)
         row("tun_root_take", SettingsPage.TUNNEL, R.string.nb_tun_root_take_title, R.string.nb_tun_root_take_desc, R.string.search_kw_tun_root_take, R.string.nb_tun_engine_root, needs = Need.TUN_ROOT)
         row("tun_route_all", SettingsPage.TUNNEL, R.string.nb_tun_route_all_title, R.string.nb_tun_route_all_desc, R.string.search_kw_tun_route_all, vpn, needs = Need.TUN_MODE)
+        row("tun_lockdown_auto", SettingsPage.TUNNEL, R.string.nb_tun_lockdown_auto, R.string.nb_tun_lockdown_auto_desc, R.string.search_kw_tun_lockdown_auto, vpn, needs = Need.TUN_MODE)
         row("tun_ipv6", SettingsPage.TUNNEL, R.string.nb_tun_ipv6_title, R.string.nb_tun_ipv6_desc, R.string.search_kw_tun_ipv6, vpn, needs = Need.TUN_MODE)
         row("tun_excluded_apps", SettingsPage.TUNNEL, R.string.nb_tun_apps_title, R.string.search_sum_tun_excluded_apps, R.string.search_kw_tun_excluded_apps, vpn, needs = Need.TUN_MODE)
         row("tun_excluded_cidrs", SettingsPage.TUNNEL, R.string.nb_tun_cidrs_title, R.string.nb_tun_cidrs_desc, R.string.search_kw_tun_excluded_cidrs, vpn, needs = Need.TUN_MODE)
@@ -197,6 +198,8 @@ object SettingsCatalog {
         row("dns_proxy", SettingsPage.DNS, R.string.nb_settings_dns_proxy, R.string.nb_settings_dns_proxy_desc, R.string.search_kw_dns_proxy)
         row("dns_proxy_address", SettingsPage.DNS, R.string.nb_settings_dns_proxy_address, R.string.search_sum_dns_proxy_address, R.string.search_kw_dns_proxy_address, dnsProxy)
         row("dns_upstream", SettingsPage.DNS, R.string.nb_settings_dns_upstream, R.string.nb_settings_dns_upstream_desc, R.string.search_kw_dns_upstream, dnsProxy)
+        row("dns_no_fallback", SettingsPage.DNS, R.string.nb_settings_dns_no_fallback, R.string.nb_settings_dns_no_fallback_desc, R.string.search_kw_dns_no_fallback, dnsProxy)
+        row("dns_keep_order", SettingsPage.DNS, R.string.nb_settings_dns_keep_order, R.string.nb_settings_dns_keep_order_desc, R.string.search_kw_dns_keep_order, dnsProxy)
         val dnsTools = R.string.settings_sect_tools
         row("dns_screen", SettingsPage.DNS, R.string.nb_menu_dns, R.string.settings_link_dns_desc, R.string.search_kw_dns_screen, dnsTools)
 
@@ -227,6 +230,10 @@ object SettingsCatalog {
         val background = R.string.nb_settings_background
         row("event_notifications", SettingsPage.BACKGROUND, R.string.nb_settings_event_notifications, R.string.nb_settings_event_notifications_desc, R.string.search_kw_event_notifications, background)
         row("autostart", SettingsPage.BACKGROUND, R.string.nb_settings_boot, R.string.nb_settings_boot_desc, R.string.search_kw_autostart, background)
+        row("service_watchdog", SettingsPage.BACKGROUND, R.string.nb_settings_watchdog, R.string.nb_settings_watchdog_desc, R.string.search_kw_watchdog, background)
+        row("sleep_mode", SettingsPage.BACKGROUND, R.string.nb_settings_sleep_mode, R.string.nb_settings_sleep_periodic, R.string.search_kw_sleep_mode, background)
+        row("exit_guard", SettingsPage.BACKGROUND, R.string.nb_settings_exit_guard, R.string.nb_settings_exit_guard_desc, R.string.search_kw_exit_guard, background)
+        row("exit_guard_auto", SettingsPage.BACKGROUND, R.string.nb_settings_exit_guard_auto, R.string.nb_settings_exit_guard_auto_desc, R.string.search_kw_exit_guard_auto, background)
         row("hide_recents", SettingsPage.BACKGROUND, R.string.settings_hide_from_recents, R.string.settings_hide_from_recents_desc, R.string.search_kw_hide_recents, background)
         row("permissions", SettingsPage.BACKGROUND, R.string.nb_settings_permissions, R.string.nb_settings_permissions_desc, R.string.search_kw_permissions, background, suggested = true)
 
@@ -248,6 +255,8 @@ object SettingsCatalog {
         row("extra_env", SettingsPage.DIAGNOSTICS, R.string.nb_settings_env, R.string.nb_settings_env_desc, R.string.search_kw_extra_env, developer)
         row("remote_jobs", SettingsPage.DIAGNOSTICS, R.string.nb_settings_remote_jobs, R.string.nb_settings_remote_jobs_desc, R.string.search_kw_remote_jobs, developer, needs = Need.DAEMON)
         val tools = R.string.settings_sect_tools
+        row("exposure_audit", SettingsPage.DIAGNOSTICS, R.string.nb_settings_exposure, R.string.nb_settings_exposure_desc, R.string.search_kw_exposure, tools)
+        row("report_issue", SettingsPage.DIAGNOSTICS, R.string.nb_settings_report_issue, R.string.nb_settings_report_issue_desc, R.string.search_kw_report_issue, tools)
         row("diagnostics_screen", SettingsPage.DIAGNOSTICS, R.string.nb_menu_diagnostics, R.string.settings_link_diagnostics_desc, R.string.search_kw_diagnostics_screen, tools)
         row("logs", SettingsPage.DIAGNOSTICS, R.string.logs_title, R.string.settings_link_logs_desc, R.string.search_kw_logs, tools)
 

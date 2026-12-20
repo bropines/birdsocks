@@ -63,6 +63,11 @@ type StartOptions struct {
 	// empty for the network's resolvers. The DNS proxy and the VPN's
 	// resolver both use it.
 	DNSUpstream string
+	// DNSNoFallback skips network/public fallbacks when NetBird's resolver
+	// returns REFUSED/SERVFAIL or times out (strict NetBird DNS).
+	DNSNoFallback bool
+	// DNSKeepOrder sets NB_DNS_KEEP_UPSTREAM_ORDER (NetBird v0.85.2+).
+	DNSKeepOrder bool
 	// TunDNS is the address the app's VPN announces as its DNS server, or an IPv4
 	// and an IPv6 one comma-separated (the root engine redirects both); the
 	// SOCKS5 proxy answers queries to it itself (netstack/tundns.go). Set
@@ -283,6 +288,12 @@ func daemonEnv(opt *StartOptions, state string) []string {
 	}
 	if opt.DNSUpstream != "" {
 		env = append(env, "NB_DNS_PROXY_UPSTREAM="+opt.DNSUpstream)
+	}
+	if opt.DNSNoFallback {
+		env = append(env, "NB_DNS_PROXY_NO_FALLBACK=true")
+	}
+	if opt.DNSKeepOrder {
+		env = append(env, "NB_DNS_KEEP_UPSTREAM_ORDER=true")
 	}
 	if opt.TunDNS != "" {
 		env = append(env, "NB_TUN_DNS_ADDRESS="+opt.TunDNS)

@@ -289,6 +289,27 @@
             </intent-filter>
         </receiver>
 
+        <receiver android:name=".core.ServiceWatchdog$WatchdogReceiver" android:exported="false" />
+        <receiver android:name=".core.SleepMode$WakeReceiver" android:exported="false" />
+        <receiver android:name=".core.ExitNodeGuard$ActionReceiver" android:exported="false" />
+
+        <!-- Android 16+ AppFunctions (on-device agent / assistant API). -->
+        <service
+            android:name=".appfunctions.BirdSocksAppFunctionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
+            tools:targetApi="36">
+            <property
+                android:name="android.app.appfunctions.schema"
+                android:value="app_functions_schema.xsd" />
+            <property
+                android:name="android.app.appfunctions.v2"
+                android:value="app_functions_v2.xml" />
+            <intent-filter>
+                <action android:name="android.app.appfunctions.AppFunctionService" />
+            </intent-filter>
+        </service>
+
         <!-- The updater hands its verified APK to the installer through this (res/xml/file_paths.xml). -->
         <provider
             android:name="androidx.core.content.FileProvider"

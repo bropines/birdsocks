@@ -68,6 +68,8 @@ data class NbLocalPeer(
     val ipv6: String = "",
     val rosenpassEnabled: Boolean = false,
     val rosenpassPermissive: Boolean = false,
+    val mlkemEnabled: Boolean = false,
+    val mlkemStrict: Boolean = false,
     val networks: List<String> = emptyList(),
     val wgPort: Int = 0,
     val kernelInterface: Boolean = false
@@ -252,7 +254,10 @@ data class NbConfig(
     val disableServerRoutes: Boolean = false,
     val blockLanAccess: Boolean = false,
     val disableIpv6: Boolean = false,
-    val remoteJobsAllowed: Boolean = false
+    val remoteJobsAllowed: Boolean = false,
+    val forceRelay: Boolean = false,
+    val pqMlkemEnabled: Boolean = false,
+    val pqMlkemStrict: Boolean = false
 ) {
     /**
      * The server's dashboard. The daemon fills adminURL with NetBird Cloud's

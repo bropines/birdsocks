@@ -288,6 +288,10 @@ object NetbirdState {
     /** The last status the daemon streamed, null while it is not running. */
     val status: StateFlow<NbStatus?> = statusFlow.asStateFlow()
 
+    internal val networksFlow = MutableStateFlow<List<NbNetwork>>(emptyList())
+    /** The last networks list read from the daemon. */
+    val networks: StateFlow<List<NbNetwork>> = networksFlow.asStateFlow()
+
     internal val profileFlow = MutableStateFlow<String?>(null)
     /** The active NetBird profile's name, null until the daemon has said. */
     val profile: StateFlow<String?> = profileFlow.asStateFlow()

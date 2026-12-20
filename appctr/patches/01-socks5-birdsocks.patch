@@ -164,7 +164,7 @@
  }
 --- netbird_orig/client/iface/netstack/proxy_test.go
 +++ netbird_src/client/iface/netstack/proxy_test.go
-@@ -0,0 +1,359 @@
+@@ -0,0 +1,415 @@
 +package netstack
 +
 +import (
@@ -524,9 +524,65 @@
 +		t.Fatalf("got %q, %v", back.Data, err)
 +	}
 +}
++
++func TestLoopbackGuardBlocksRemoteOnly(t *testing.T) {
++	loopClient := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 50000}
++	lanClient := &net.TCPAddr{IP: net.IPv4(192, 168, 1, 20), Port: 50000}
++
++	if isBlockedLoopbackTarget(loopClient, net.IPv4(127, 0, 0, 1), "") {
++		t.Fatal("loopback client must be allowed to reach loopback")
++	}
++	if !isBlockedLoopbackTarget(lanClient, net.IPv4(127, 0, 0, 1), "") {
++		t.Fatal("LAN client must not reach 127.0.0.1")
++	}
++	if !isBlockedLoopbackTarget(lanClient, net.IPv6loopback, "") {
++		t.Fatal("LAN client must not reach ::1")
++	}
++	if !isBlockedLoopbackTarget(lanClient, nil, "localhost") {
++		t.Fatal("LAN client must not reach localhost")
++	}
++	if !isBlockedLoopbackTarget(lanClient, net.IPv4zero, "") {
++		t.Fatal("LAN client must not reach 0.0.0.0")
++	}
++	if isBlockedLoopbackTarget(lanClient, net.IPv4(93, 184, 216, 34), "") {
++		t.Fatal("LAN client must be allowed to reach public IP")
++	}
++}
++
++func TestDNSCacheAndNoFallback(t *testing.T) {
++	flushDNSCache()
++	t.Cleanup(flushDNSCache)
++
++	q1 := dnsQuery(t, 0x1111, "cached.example.")
++	resp := answerA(q1, [4]byte{1, 2, 3, 4})
++	dnsCachePut(q1, resp)
++
++	q2 := dnsQuery(t, 0x2222, "cached.example.")
++	hit := dnsCacheGet(q2)
++	if hit == nil {
++		t.Fatal("expected cache hit")
++	}
++	if hit[0] != 0x22 || hit[1] != 0x22 {
++		t.Fatalf("cache hit did not rewrite query ID: %x", hit[:2])
++	}
++	if firstA(t, hit) != [4]byte{1, 2, 3, 4} {
++		t.Fatalf("unexpected cached IP: %x", hit)
++	}
++
++	flushDNSCache()
++	if dnsCacheGet(q2) != nil {
++		t.Fatal("cache was not flushed")
++	}
++
++	t.Setenv(EnvDNSProxyNoFallback, "true")
++	got := resolveQuery(nil, q2)
++	if got == nil || rcodeOf(t, got) != 2 { // SERVFAIL
++		t.Fatalf("with no-fallback and no engine, want SERVFAIL, got %x", got)
++	}
++}
 --- netbird_orig/client/iface/netstack/connect.go
 +++ netbird_src/client/iface/netstack/connect.go
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,215 @@
 +package netstack
 +
 +// connect.go — BirdSocks: SOCKS5 TCP CONNECT handler. go-socks5's own
@@ -544,6 +600,7 @@
 +	"fmt"
 +	"io"
 +	"net"
++	"net/netip"
 +	"os"
 +	"strings"
 +	"sync"
@@ -553,6 +610,36 @@
 +	"github.com/things-go/go-socks5"
 +	"github.com/things-go/go-socks5/statute"
 +)
++
++// isLoopbackClient reports whether a SOCKS5 client arrived from loopback.
++func isLoopbackClient(addr net.Addr) bool {
++	ta, ok := addr.(*net.TCPAddr)
++	if !ok || ta == nil || ta.IP == nil {
++		return false
++	}
++	return ta.IP.IsLoopback()
++}
++
++// isBlockedLoopbackTarget refuses loopback/unspecified destinations for
++// non-loopback clients (e.g. a LAN-shared SOCKS5 proxy must not expose
++// localhost-only services on this device).
++func isBlockedLoopbackTarget(clientAddr net.Addr, dstIP net.IP, dstFQDN string) bool {
++	if isLoopbackClient(clientAddr) {
++		return false
++	}
++	if strings.EqualFold(strings.TrimSuffix(dstFQDN, "."), "localhost") {
++		return true
++	}
++	if len(dstIP) == 0 {
++		return false
++	}
++	a, ok := netip.AddrFromSlice(dstIP)
++	if !ok {
++		return false
++	}
++	a = a.Unmap()
++	return a.IsLoopback() || a.IsUnspecified()
++}
 +
 +var (
 +	// socks5DialTimeout bounds outbound TCP dials (and UDP name dials) so an
@@ -585,6 +672,11 @@
 +		clientConn, _ := w.(net.Conn)
 +		if clientConn != nil {
 +			_ = clientConn.SetDeadline(time.Time{})
++		}
++
++		if req.DestAddr != nil && isBlockedLoopbackTarget(req.RemoteAddr, req.DestAddr.IP, req.DestAddr.FQDN) {
++			_ = socks5.SendReply(w, statute.RepRuleFailure, nil)
++			return fmt.Errorf("connect to loopback %v refused for remote client %v", req.RawDestAddr, req.RemoteAddr)
 +		}
 +
 +		dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
@@ -1209,7 +1301,7 @@
 +}
 --- netbird_orig/client/iface/netstack/dnsproxy.go
 +++ netbird_src/client/iface/netstack/dnsproxy.go
-@@ -0,0 +1,469 @@
+@@ -0,0 +1,612 @@
 +package netstack
 +
 +// dnsproxy.go — BirdSocks: a plain DNS server on the host side of the
@@ -1245,7 +1337,137 @@
 +// ad-blocker asks first.
 +const EnvDNSProxyUpstream = "NB_DNS_PROXY_UPSTREAM"
 +
-+const dnsTimeout = 3 * time.Second
++// EnvDNSProxyNoFallback disables forwarding unanswered/REFUSED/SERVFAIL
++// queries to the network's or public resolvers (for strict NetBird DNS).
++const EnvDNSProxyNoFallback = "NB_DNS_PROXY_NO_FALLBACK"
++
++const (
++	dnsTimeout          = 3 * time.Second
++	dnsProxyMaxInFlight = 64
++	dnsCacheMaxEntries  = 512
++	dnsCacheMaxTTL      = 5 * time.Minute
++)
++
++func dnsNoFallback() bool {
++	v := strings.TrimSpace(strings.ToLower(os.Getenv(EnvDNSProxyNoFallback)))
++	return v == "true" || v == "1" || v == "yes"
++}
++
++type dnsCacheEntry struct {
++	resp      []byte
++	expiresAt time.Time
++}
++
++var dnsAnswerCache = struct {
++	sync.Mutex
++	entries map[string]dnsCacheEntry
++}{entries: map[string]dnsCacheEntry{}}
++
++func flushDNSCache() {
++	dnsAnswerCache.Lock()
++	clear(dnsAnswerCache.entries)
++	dnsAnswerCache.Unlock()
++}
++
++func dnsCacheKey(q []byte) (string, bool) {
++	var p dnsmessage.Parser
++	if _, err := p.Start(q); err != nil {
++		return "", false
++	}
++	qs, err := p.AllQuestions()
++	if err != nil || len(qs) != 1 {
++		return "", false
++	}
++	q0 := qs[0]
++	return strings.ToLower(q0.Name.String()) + "|" + string(rune(q0.Type)) + "|" + string(rune(q0.Class)), true
++}
++
++func dnsCacheGet(q []byte) []byte {
++	key, ok := dnsCacheKey(q)
++	if !ok || len(q) < 2 {
++		return nil
++	}
++	now := time.Now()
++	dnsAnswerCache.Lock()
++	e, found := dnsAnswerCache.entries[key]
++	if found && now.After(e.expiresAt) {
++		delete(dnsAnswerCache.entries, key)
++		found = false
++	}
++	dnsAnswerCache.Unlock()
++	if !found || len(e.resp) < 2 {
++		return nil
++	}
++	out := append([]byte(nil), e.resp...)
++	out[0], out[1] = q[0], q[1]
++	return out
++}
++
++func dnsCachePut(q, resp []byte) {
++	if len(resp) < 12 {
++		return
++	}
++	rcode := resp[3] & 0x0f
++	if rcode != 0 && rcode != 3 { // cache NOERROR and NXDOMAIN only
++		return
++	}
++	key, ok := dnsCacheKey(q)
++	if !ok {
++		return
++	}
++	ttl := dnsMinTTL(resp)
++	if ttl <= 0 {
++		return
++	}
++	if ttl > dnsCacheMaxTTL {
++		ttl = dnsCacheMaxTTL
++	}
++	stored := append([]byte(nil), resp...)
++	now := time.Now()
++	dnsAnswerCache.Lock()
++	if len(dnsAnswerCache.entries) >= dnsCacheMaxEntries {
++		for k, e := range dnsAnswerCache.entries {
++			if now.After(e.expiresAt) {
++				delete(dnsAnswerCache.entries, k)
++			}
++		}
++		if len(dnsAnswerCache.entries) >= dnsCacheMaxEntries {
++			clear(dnsAnswerCache.entries)
++		}
++	}
++	dnsAnswerCache.entries[key] = dnsCacheEntry{resp: stored, expiresAt: now.Add(ttl)}
++	dnsAnswerCache.Unlock()
++}
++
++func dnsMinTTL(resp []byte) time.Duration {
++	var p dnsmessage.Parser
++	if _, err := p.Start(resp); err != nil {
++		return 0
++	}
++	if err := p.SkipAllQuestions(); err != nil {
++		return 0
++	}
++	minSec := uint32(0)
++	found := false
++	for {
++		h, err := p.AnswerHeader()
++		if err != nil {
++			break
++		}
++		if !found || h.TTL < minSec {
++			minSec = h.TTL
++			found = true
++		}
++		if err := p.SkipAnswer(); err != nil {
++			break
++		}
++	}
++	if !found {
++		// Negative cache briefly for empty NOERROR / NXDOMAIN.
++		return 15 * time.Second
++	}
++	return time.Duration(minSec) * time.Second
++}
 +
 +var fallbackDNS struct {
 +	sync.RWMutex
@@ -1312,6 +1534,7 @@
 +}
 +
 +func (p *dnsProxy) serve() {
++	sem := make(chan struct{}, dnsProxyMaxInFlight)
 +	buf := make([]byte, 65535)
 +	for {
 +		n, from, err := p.pc.ReadFrom(buf)
@@ -1324,9 +1547,15 @@
 +		if n < 12 {
 +			continue
 +		}
++		select {
++		case sem <- struct{}{}:
++		default:
++			continue
++		}
 +		q := make([]byte, n)
 +		copy(q, buf[:n])
 +		go func() {
++			defer func() { <-sem }()
 +			if resp := p.resolve(q); resp != nil {
 +				_, _ = p.pc.WriteTo(resp, from)
 +			}
@@ -1358,6 +1587,9 @@
 +// expected. A name of NetBird's own is never sent to a fallback: its
 +// SERVFAIL or REFUSED is the answer. nil means nobody answered.
 +func resolveQuery(fixed *backend, q []byte) []byte {
++	if cached := dnsCacheGet(q); cached != nil {
++		return cached
++	}
 +	b := fixed
 +	if b == nil {
 +		b = waitBackend(context.Background(), backendWaitDNS)
@@ -1367,12 +1599,14 @@
 +	var nb []byte
 +	if b != nil && (own || !resolverPaused()) {
 +		if resp := resolveShort(b, q); resp != nil {
++			dnsCachePut(q, resp)
 +			return resp
 +		}
 +		asked := time.Now()
 +		var err error
 +		nb, err = askNetBird(b, q)
 +		if err == nil && !retryable(nb) {
++			dnsCachePut(q, nb)
 +			return nb
 +		}
 +		if !own && time.Since(asked) >= resolverSlow {
@@ -1381,13 +1615,14 @@
 +				name, time.Since(asked).Round(time.Millisecond), resolverPause)
 +		}
 +	}
-+	if own {
++	if own || dnsNoFallback() {
 +		if nb == nil {
 +			nb = servfail(q)
 +		}
 +		return nb
 +	}
 +	if resp := askFallbacks(b, q); resp != nil {
++		dnsCachePut(q, resp)
 +		return resp
 +	}
 +	// Nothing better: NetBird's own answer, SERVFAIL or REFUSED as it is.
@@ -2349,7 +2584,7 @@
 +}
 --- netbird_orig/client/iface/netstack/associate.go
 +++ netbird_src/client/iface/netstack/associate.go
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,174 @@
 +package netstack
 +
 +// associate.go — BirdSocks: SOCKS5 UDP ASSOCIATE. go-socks5's own handler
@@ -2452,6 +2687,10 @@
 +	}()
 +
 +	buf := make([]byte, 65535)
++	lockedPort := 0
++	if declared != nil && declared.Port != 0 {
++		lockedPort = declared.Port
++	}
 +	for {
 +		n, src, err := relay.ReadFromUDP(buf)
 +		if err != nil {
@@ -2460,11 +2699,20 @@
 +		if !src.IP.Equal(clientIP) {
 +			continue
 +		}
-+		if declared != nil && declared.Port != 0 && declared.Port != src.Port {
++		if lockedPort != 0 && lockedPort != src.Port {
 +			continue
 +		}
 +		pk, err := statute.ParseDatagram(buf[:n])
 +		if err != nil || pk.Frag != 0 {
++			continue
++		}
++		// BirdSocks: when the client declared port 0 (most do), lock onto the
++		// first valid sender's port so another process sharing the IP cannot
++		// hijack the association.
++		if lockedPort == 0 {
++			lockedPort = src.Port
++		}
++		if !clientIP.IsLoopback() && isBlockedLoopbackTarget(&net.TCPAddr{IP: clientIP}, pk.DstAddr.IP, pk.DstAddr.FQDN) {
 +			continue
 +		}
 +		key := src.String() + "|" + pk.DstAddr.String()
@@ -3073,7 +3321,7 @@
 +}
 --- netbird_orig/client/iface/netstack/front.go
 +++ netbird_src/client/iface/netstack/front.go
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,207 @@
 +package netstack
 +
 +// front.go — BirdSocks: the SOCKS5 proxy and the DNS proxy belong to the
@@ -3181,6 +3429,7 @@
 +
 +// setBackend makes b the engine the proxies use, and wakes what waits for one.
 +func setBackend(b *backend) {
++	flushDNSCache()
 +	front.Lock()
 +	front.current = b
 +	close(front.changed)
@@ -3194,6 +3443,7 @@
 +	if front.current == b {
 +		front.current = nil
 +		front.since = time.Now()
++		flushDNSCache()
 +	}
 +	front.Unlock()
 +}

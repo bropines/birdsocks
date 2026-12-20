@@ -73,10 +73,11 @@ class TunExcludedAppsActivity : ComponentActivity() {
 @Composable
 fun TunExcludedAppsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val initialExcluded = remember { 
-        GlobalSettings.getTunExcludedApps(context)
+    val includeMode = remember { GlobalSettings.getTunAppMode(context) == GlobalSettings.TUN_APP_INCLUDE }
+    val initialExcluded = remember {
+        (if (includeMode) GlobalSettings.getTunIncludedApps(context) else GlobalSettings.getTunExcludedApps(context))
             .filter { !it.startsWith("io.github.bropines.birdsocks") }
-            .toSet() 
+            .toSet()
     }
     val excluded = remember { mutableStateOf(initialExcluded) }
     var apps by remember { mutableStateOf<List<AppItem>>(emptyList()) }
@@ -103,7 +104,8 @@ fun TunExcludedAppsScreen(onBack: () -> Unit) {
         val value = excluded.value
         if (value == persistedExcluded.value) return
         persistedExcluded.value = value
-        GlobalSettings.setTunExcludedApps(context, value)
+        if (includeMode) GlobalSettings.setTunIncludedApps(context, value)
+        else GlobalSettings.setTunExcludedApps(context, value)
         // A running VPN rebuilds when its inputs changed; nothing runs, nothing happens.
         TunVpnService.start(context)
     }

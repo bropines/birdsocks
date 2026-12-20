@@ -449,14 +449,28 @@ class TunVpnService : VpnService() {
             builder.addAddress(addr, prefix)
         }
         builder.addAddress(v6, 128).addDnsServer(TunRoutes.DNS_IP)
+        // Announce NetBird's search domains so short names resolve in apps.
+        runCatching {
+            val dnsFile = java.io.File(filesDir, "dns-table.json")
+            if (dnsFile.isFile) {
+                val table = AppJson.decodeFromString<io.github.bropines.birdsocks.models.NbDnsTable>(dnsFile.readText())
+                table.zones.filter { it.search && it.domain.isNotBlank() }
+                    .map { it.domain.trimEnd('.') }
+                    .distinct()
+                    .forEach { builder.addSearchDomain(it) }
+            }
+        }
+        val lockdownDefault = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            GlobalSettings.isTunLockdownAuto(this) &&
+            runCatching { isLockdownEnabled }.getOrDefault(false)
         for (p in r.v4) addRoute(builder, p)
         for (p in r.v6) addRoute(builder, p)
-        if (r.defaultV4) builder.addRoute("0.0.0.0", 0)
+        if (r.defaultV4 || lockdownDefault) builder.addRoute("0.0.0.0", 0)
         if (r.defaultV6) builder.addRoute("::", 0)
         // Inherit the network's meteredness; a VPN is metered by default from Android 10.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
         applyAppExclusions(builder)
-        if (r.defaultV4) applyRouteExclusions(builder)
+        if (r.defaultV4 || lockdownDefault) applyRouteExclusions(builder)
 
         val fd = builder.establish()
         if (fd == null) {
@@ -571,12 +585,24 @@ class TunVpnService : VpnService() {
         else GlobalSettings.DEFAULT_TUN_ADDRESS.substringBefore('/') to 32
     }
 
-    /** This app's packages always bypass the tunnel (a loop otherwise), then the user's list. */
+    /** This app's packages always bypass the tunnel (a loop otherwise), then the user's allow/deny list. */
     private fun applyAppExclusions(builder: Builder) {
-        val own = runCatching {
+        val own = (runCatching {
             packageManager.getInstalledApplications(0).map { it.packageName }.filter { it.startsWith(SELF_PREFIX) }
-        }.getOrDefault(emptyList()) + packageName
-        for (pkg in own.toSet()) runCatching { builder.addDisallowedApplication(pkg) }
+        }.getOrDefault(emptyList()) + packageName).toSet()
+        if (GlobalSettings.getTunAppMode(this) == GlobalSettings.TUN_APP_INCLUDE) {
+            val allowed = GlobalSettings.getTunIncludedApps(this).filter { it !in own }
+            for (pkg in allowed) {
+                try {
+                    builder.addAllowedApplication(pkg)
+                } catch (_: PackageManager.NameNotFoundException) {
+                    Log.d(TAG, "Allowed app not installed: $pkg")
+                }
+            }
+            if (allowed.isNotEmpty()) return
+            // Empty allowlist falls back to excluding only ourselves so the VPN stays usable.
+        }
+        for (pkg in own) runCatching { builder.addDisallowedApplication(pkg) }
         for (pkg in GlobalSettings.getTunExcludedApps(this)) {
             try {
                 builder.addDisallowedApplication(pkg)

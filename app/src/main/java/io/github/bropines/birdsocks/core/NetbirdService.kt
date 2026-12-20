@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -14,6 +16,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -114,14 +117,47 @@ class NetbirdService : Service() {
 
     /** The default network last seen; a different one is a switch the daemon must hear about. */
     @Volatile private var defaultNetwork: Network? = null
+    @Volatile private var defaultGateway: String? = null
+    @Volatile private var connectedSinceMs: Long = 0L
+    @Volatile private var lastNotifState: NbConnState? = null
     private var lostJob: Job? = null
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_ON -> {
+                    if (GlobalSettings.getSleepMode(this@NetbirdService) != GlobalSettings.SLEEP_ALWAYS) {
+                        SleepMode.nudgeDaemon()
+                    }
+                }
+                PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
+                    val pm = getSystemService(PowerManager::class.java)
+                    if (pm != null && !pm.isDeviceIdleMode) {
+                        SleepMode.nudgeDaemon()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun extractGateway(lp: LinkProperties): String? =
+        lp.routes.firstOrNull { it.isDefaultRoute && it.hasGateway() }?.gateway?.hostAddress
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
             // Our VPN's resolver (198.18.0.2) answers inside the tunnel, which
             // the daemon is kept out of: the network beneath has the ones it can use.
-            if (isOwnVpn(network)) networkUnder(network)?.let { connectivity.getLinkProperties(it) }?.let(::writeDnsServers)
-            else writeDnsServers(lp)
+            val effective = if (isOwnVpn(network)) networkUnder(network)?.let { connectivity.getLinkProperties(it) } else lp
+            effective?.let { props ->
+                writeDnsServers(props)
+                val gw = extractGateway(props)
+                val prevGw = defaultGateway
+                if (gw != null && prevGw != null && gw != prevGw) {
+                    Appctr.logAndroid("INFO", "CORE", "Default gateway changed ($prevGw -> $gw): telling the daemon")
+                    Appctr.networkChanged()
+                }
+                defaultGateway = gw
+            }
         }
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             // Under our VPN a Wi-Fi ↔ mobile switch shows only as the VPN's
@@ -207,6 +243,13 @@ class NetbirdService : Service() {
         // of it (TunVpnService), yet Android may still report it as the default.
         runCatching { connectivity.registerDefaultNetworkCallback(networkCallback) }
             .onFailure { Log.w(TAG, "no default network callback: ${it.message}") }
+        runCatching {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+            }
+            ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        }.onFailure { Log.w(TAG, "screen receiver: ${it.message}") }
         Appctr.setDaemonListener(object : DaemonListener {
             override fun onExit(err: String) = onDaemonExit(err)
         })
@@ -247,6 +290,9 @@ class NetbirdService : Service() {
 
     private fun startDaemon() {
         stopping = false
+        ServiceWatchdog.clearRevivalNotice(this)
+        ServiceWatchdog.schedule(this)
+        SleepMode.apply(this)
         if (startJob?.isActive == true || Appctr.isRunning()) return
         NetbirdState.daemonFlow.value = NetbirdState.Daemon.Starting
         startJob = scope.launch {
@@ -280,6 +326,8 @@ class NetbirdService : Service() {
         logLevel = GlobalSettings.getLogLevel(this@NetbirdService)
         dnsProxy = if (GlobalSettings.isDnsProxyEnabled(this@NetbirdService)) GlobalSettings.getDnsProxyAddress(this@NetbirdService) else ""
         dnsUpstream = GlobalSettings.getDnsUpstream(this@NetbirdService)
+        dnsNoFallback = GlobalSettings.isDnsNoFallback(this@NetbirdService)
+        dnsKeepOrder = GlobalSettings.isDnsKeepOrder(this@NetbirdService)
         tunDNS = TunRoutes.DNS_IP + "," + TunRoutes.DNS_IP6
         relayQUIC = GlobalSettings.isRelayQuic(this@NetbirdService)
         controlProxy = controlProxyUrl()
@@ -331,7 +379,11 @@ class NetbirdService : Service() {
                 }
                 val previous = NetbirdState.statusFlow.value
                 NetbirdState.statusFlow.value = status
+                if (status.fullStatus.networksRevision != previous?.fullStatus?.networksRevision && status.state == NbConnState.Connected) {
+                    scope.launch { runCatching { NetbirdState.networksFlow.value = Netbird.networks() } }
+                }
                 notifyEvents(EventLog.add(status.fullStatus.events))
+                ExitNodeGuard.onStatus(this@NetbirdService, status)
                 updateNotification(status)
                 watchSession(previous, status)
             },
@@ -436,6 +488,11 @@ class NetbirdService : Service() {
 
     private fun stopDaemon() {
         stopping = true
+        ServiceWatchdog.cancel(this)
+        SleepMode.releaseAll(this)
+        ExitNodeGuard.clearAlert(this)
+        connectedSinceMs = 0L
+        lastNotifState = null
         NetbirdState.daemonFlow.value = NetbirdState.Daemon.Stopping
         scope.launch {
             TunVpnService.stop()
@@ -493,6 +550,8 @@ class NetbirdService : Service() {
 
     override fun onDestroy() {
         TunVpnService.stop(waitMs = 0)
+        SleepMode.releaseAll(this)
+        runCatching { unregisterReceiver(screenReceiver) }
         runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
         Appctr.setDaemonListener(null)
         // Off the main thread: Stop waits for the daemon to exit (up to 10 s),
@@ -584,14 +643,21 @@ class NetbirdService : Service() {
                 else -> getString(R.string.nb_tun_notif_text, it)
             }
         }
-        if (text == shownText) return
+        val state = status.state
+        if (state == NbConnState.Connected && connectedSinceMs == 0L) {
+            connectedSinceMs = System.currentTimeMillis()
+        } else if (state != NbConnState.Connected) {
+            connectedSinceMs = 0L
+        }
+        if (text == shownText && state == lastNotifState) return
+        lastNotifState = state
         val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(NOTIF_ID, buildNotification(text))
+        nm.notify(NOTIF_ID, buildNotification(text, state))
         shownText = text
     }
 
     private fun goForeground(text: String) {
-        val notification = buildNotification(shownText ?: text)
+        val notification = buildNotification(shownText ?: text, lastNotifState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -599,19 +665,42 @@ class NetbirdService : Service() {
         }
     }
 
-    private fun buildNotification(text: String): Notification {
+    private fun buildNotification(text: String, state: NbConnState?): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         ensureChannel(CHANNEL_ID, getString(R.string.notif_channel_status), NotificationManager.IMPORTANCE_LOW)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, NetbirdService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val accent = when {
+            !NetbirdState.networkFlow.value && state != null && !state.needsLogin -> 0xFFF59E0B.toInt()
+            state == NbConnState.Connected -> 0xFF2E7D32.toInt()
+            state?.needsLogin == true -> 0xFFF59E0B.toInt()
+            state == NbConnState.Connecting -> 0xFF1E88E5.toInt()
+            else -> 0xFF546E7A.toInt()
+        }
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setSmallIcon(R.drawable.ic_qs_tile)
+            .setColor(accent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
             .addAction(0, getString(R.string.notif_action_stop), stop)
-            .build()
+        if (connectedSinceMs > 0L) {
+            builder.setWhen(connectedSinceMs).setShowWhen(true).setUsesChronometer(true)
+        }
+        if (Build.VERSION.SDK_INT >= 36 && state == NbConnState.Connecting) {
+            runCatching {
+                val mReq = Notification.Builder::class.java.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
+                val mShort = Notification.Builder::class.java.getMethod("setShortCriticalText", CharSequence::class.java)
+                val plat = builder.build()
+                val nb = Notification.Builder.recoverBuilder(this, plat)
+                mReq.invoke(nb, true)
+                mShort.invoke(nb, getString(R.string.nb_notif_connecting))
+                return nb.build()
+            }
+        }
+        return builder.build()
     }
 }

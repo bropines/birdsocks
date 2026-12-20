@@ -85,6 +85,12 @@ object GlobalSettings {
     /** host:port, comma-separated, for names NetBird does not answer; empty for the network's resolvers. */
     fun getDnsUpstream(context: Context): String = getString(context, "dns_upstream", "")
     fun setDnsUpstream(context: Context, upstream: String) = setString(context, "dns_upstream", upstream.trim())
+    /** Never fall back to network/public resolvers when NetBird DNS fails or refuses. */
+    fun isDnsNoFallback(context: Context): Boolean = getBoolean(context, "dns_no_fallback", false)
+    fun setDnsNoFallback(context: Context, on: Boolean) = setBoolean(context, "dns_no_fallback", on)
+    /** Preserve the configured DNS upstream order (NetBird v0.85.2+ NB_DNS_KEEP_UPSTREAM_ORDER). */
+    fun isDnsKeepOrder(context: Context): Boolean = getBoolean(context, "dns_keep_order", false)
+    fun setDnsKeepOrder(context: Context, on: Boolean) = setBoolean(context, "dns_keep_order", on)
 
     // --- The daemon ---
     fun getLogLevel(context: Context): String = getString(context, "log_level", "info")
@@ -216,6 +222,28 @@ object GlobalSettings {
     fun wasRunning(context: Context): Boolean = getBoolean(context, "was_running", false)
     fun setWasRunning(context: Context, running: Boolean) = setBoolean(context, "was_running", running)
 
+    // --- Background reliability ---
+    const val SLEEP_OFF = "off"
+    const val SLEEP_PERIODIC = "periodic"
+    const val SLEEP_ALWAYS = "always"
+    fun getSleepMode(context: Context): String = when (getString(context, "sleep_mode", SLEEP_OFF)) {
+        SLEEP_PERIODIC -> SLEEP_PERIODIC
+        SLEEP_ALWAYS -> SLEEP_ALWAYS
+        else -> SLEEP_OFF
+    }
+    fun setSleepMode(context: Context, mode: String) = setString(context, "sleep_mode", mode)
+
+    fun isServiceWatchdogEnabled(context: Context): Boolean = getBoolean(context, "service_watchdog", true)
+    fun setServiceWatchdogEnabled(context: Context, on: Boolean) = setBoolean(context, "service_watchdog", on)
+
+    fun isExitNodeGuardEnabled(context: Context): Boolean = getBoolean(context, "exit_node_guard", true)
+    fun setExitNodeGuardEnabled(context: Context, on: Boolean) = setBoolean(context, "exit_node_guard", on)
+    fun isExitNodeGuardAutoDirect(context: Context): Boolean = getBoolean(context, "exit_node_guard_auto_direct", false)
+    fun setExitNodeGuardAutoDirect(context: Context, on: Boolean) = setBoolean(context, "exit_node_guard_auto_direct", on)
+
+    fun isBatteryNoticeDismissed(context: Context): Boolean = getBoolean(context, "battery_notice_dismissed", false)
+    fun setBatteryNoticeDismissed(context: Context, dismissed: Boolean) = setBoolean(context, "battery_notice_dismissed", dismissed)
+
     // --- Updates (core/Updater.kt) ---
     /**
      * Ask GitHub for a newer release when the app opens. Never where the
@@ -290,6 +318,20 @@ object GlobalSettings {
         return getString(context, "tun_excluded_apps", "").split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     }
     fun setTunExcludedApps(context: Context, apps: Set<String>) = setString(context, "tun_excluded_apps", apps.sorted().joinToString(","))
+
+    /** VPN per-app routing mode: "exclude" (denylist) or "include" (allowlist). */
+    const val TUN_APP_EXCLUDE = "exclude"
+    const val TUN_APP_INCLUDE = "include"
+    fun getTunAppMode(context: Context): String =
+        if (getString(context, "tun_app_mode", TUN_APP_EXCLUDE) == TUN_APP_INCLUDE) TUN_APP_INCLUDE else TUN_APP_EXCLUDE
+    fun setTunAppMode(context: Context, mode: String) = setString(context, "tun_app_mode", mode)
+    fun getTunIncludedApps(context: Context): Set<String> =
+        getString(context, "tun_included_apps", "").split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    fun setTunIncludedApps(context: Context, apps: Set<String>) = setString(context, "tun_included_apps", apps.sorted().joinToString(","))
+
+    /** Auto-enable default-route transparent egress when Android Lockdown VPN is active. */
+    fun isTunLockdownAuto(context: Context): Boolean = getBoolean(context, "tun_lockdown_auto", true)
+    fun setTunLockdownAuto(context: Context, on: Boolean) = setBoolean(context, "tun_lockdown_auto", on)
     /** Comma-separated CIDRs carved out of the default route (Android 13+); empty, the proxy already sends the LAN direct. */
     fun getTunExcludedCIDRs(context: Context): String = getString(context, "tun_excluded_cidrs", "")
     fun setTunExcludedCIDRs(context: Context, cidrs: String) = setString(context, "tun_excluded_cidrs", cidrs.trim())
