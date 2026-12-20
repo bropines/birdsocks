@@ -3,11 +3,14 @@ package io.github.bropines.birdsocks.ui.settings
 import io.github.bropines.birdsocks.ui.settingAnchor
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -22,6 +25,8 @@ import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.SlidingSegmentedChips
 import io.github.bropines.birdsocks.ui.HelpText
 import io.github.bropines.birdsocks.ui.LocalDemo
+import io.github.bropines.birdsocks.ui.ModeTile
+import io.github.bropines.birdsocks.ui.ModeTileRow
 import io.github.bropines.birdsocks.ui.SettingsCard
 import io.github.bropines.birdsocks.ui.SettingsEditItem
 import io.github.bropines.birdsocks.ui.SettingsSwitchItem
@@ -85,19 +90,53 @@ internal fun ConnectionSection(env: SettingsEnv) {
 @Composable
 private fun ServerConnectionCard(env: SettingsEnv) {
     val context = LocalContext.current
-    val modes = listOf(GlobalSettings.CONTROL_DIRECT, GlobalSettings.CONTROL_PROXY, GlobalSettings.CONTROL_BYEDPI)
     var mode by remember { mutableStateOf(GlobalSettings.getControlMode(context)) }
+    var viewedMode by remember { mutableStateOf(mode) }
+    val directLabel = stringResource(R.string.cp_mode_direct)
+    val proxyLabel = stringResource(R.string.cp_mode_proxy)
     SettingsCard(stringResource(R.string.settings_card_server_connection), note = stringResource(R.string.settings_note_restart)) {
         Column(Modifier.settingAnchor(stringResource(R.string.settings_card_server_connection), outset = 6.dp)) {
-            HelpText(stringResource(R.string.cp_desc), Modifier.padding(top = 4.dp, bottom = 8.dp))
-            SlidingSegmentedChips(
-                listOf(stringResource(R.string.cp_mode_direct), stringResource(R.string.cp_mode_proxy), "ByeDPI"),
-                modes.indexOf(mode).coerceAtLeast(0), { i ->
-                    env.startSetting { GlobalSettings.setControlMode(context, modes[i]); mode = modes[i] }
-                }, Modifier.fillMaxWidth().padding(bottom = 8.dp)
-            )
+            HelpText(stringResource(R.string.cp_desc), Modifier.padding(top = 4.dp, bottom = 10.dp))
+            ModeTileRow {
+                ModeTile(
+                    title = directLabel,
+                    icon = Icons.Default.Public,
+                    active = mode == GlobalSettings.CONTROL_DIRECT,
+                    viewing = viewedMode == GlobalSettings.CONTROL_DIRECT,
+                    modifier = Modifier.weight(1f),
+                ) { viewedMode = GlobalSettings.CONTROL_DIRECT }
+                ModeTile(
+                    title = proxyLabel,
+                    icon = Icons.Default.Lan,
+                    active = mode == GlobalSettings.CONTROL_PROXY,
+                    viewing = viewedMode == GlobalSettings.CONTROL_PROXY,
+                    modifier = Modifier.weight(1f),
+                ) { viewedMode = GlobalSettings.CONTROL_PROXY }
+                ModeTile(
+                    title = "ByeDPI",
+                    icon = Icons.Default.Shield,
+                    active = mode == GlobalSettings.CONTROL_BYEDPI,
+                    viewing = viewedMode == GlobalSettings.CONTROL_BYEDPI,
+                    modifier = Modifier.weight(1f),
+                ) { viewedMode = GlobalSettings.CONTROL_BYEDPI }
+            }
+            if (viewedMode != mode) {
+                Spacer(Modifier.height(10.dp))
+                val targetLabel = when (viewedMode) {
+                    GlobalSettings.CONTROL_PROXY -> proxyLabel
+                    GlobalSettings.CONTROL_BYEDPI -> "ByeDPI"
+                    else -> directLabel
+                }
+                Button(
+                    onClick = { env.startSetting { GlobalSettings.setControlMode(context, viewedMode); mode = viewedMode } },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.nb_mode_activate, targetLabel))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
         }
-        when (mode) {
+        when (viewedMode) {
             GlobalSettings.CONTROL_PROXY -> {
                 var type by remember { mutableStateOf(GlobalSettings.getControlProxyType(context)) }
                 var host by remember { mutableStateOf(GlobalSettings.getControlProxyHost(context)) }

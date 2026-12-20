@@ -270,4 +270,7 @@
     <string name="nb_tun_app_mode_include">Только выбранные</string>
     <string name="nb_tun_lockdown_auto">Авто-прозрачный в Lockdown</string>
     <string name="nb_tun_lockdown_auto_desc">Маршрутизировать весь трафик при включённой блокировке без VPN.</string>
+    <string name="nb_mode_active">Активен</string>
+    <string name="nb_mode_switch_to">Переключить на %1$s</string>
+    <string name="nb_mode_activate">Включить %1$s</string>
 </resources>

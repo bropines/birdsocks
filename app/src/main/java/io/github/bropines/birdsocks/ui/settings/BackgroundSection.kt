@@ -56,19 +56,31 @@ internal fun BackgroundSection() {
             ServiceWatchdog.schedule(context)
         }
         var sleepMode by remember { mutableStateOf(GlobalSettings.getSleepMode(context)) }
-        val modes = listOf(GlobalSettings.SLEEP_OFF, GlobalSettings.SLEEP_PERIODIC, GlobalSettings.SLEEP_ALWAYS)
-        val labels = listOf(
-            stringResource(R.string.nb_settings_sleep_off),
-            stringResource(R.string.nb_settings_sleep_periodic),
-            stringResource(R.string.nb_settings_sleep_always),
-        )
         Column(Modifier.settingAnchor(stringResource(R.string.nb_settings_sleep_mode), outset = 6.dp)) {
             Text(stringResource(R.string.nb_settings_sleep_mode), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
-            SlidingSegmentedChips(labels, modes.indexOf(sleepMode).coerceAtLeast(0), { i ->
-                val chosen = modes[i]
-                GlobalSettings.setSleepMode(context, chosen); sleepMode = chosen
-                SleepMode.apply(context)
-            }, Modifier.fillMaxWidth().padding(bottom = 8.dp))
+            io.github.bropines.birdsocks.ui.ModeTileRow(Modifier.padding(bottom = 8.dp)) {
+                io.github.bropines.birdsocks.ui.ModeTile(
+                    title = stringResource(R.string.nb_settings_sleep_off),
+                    icon = Icons.Default.Bedtime,
+                    active = sleepMode == GlobalSettings.SLEEP_OFF,
+                    nested = true,
+                    modifier = Modifier.weight(1f),
+                ) { GlobalSettings.setSleepMode(context, GlobalSettings.SLEEP_OFF); sleepMode = GlobalSettings.SLEEP_OFF; SleepMode.apply(context) }
+                io.github.bropines.birdsocks.ui.ModeTile(
+                    title = stringResource(R.string.nb_settings_sleep_periodic),
+                    icon = Icons.Default.Alarm,
+                    active = sleepMode == GlobalSettings.SLEEP_PERIODIC,
+                    nested = true,
+                    modifier = Modifier.weight(1f),
+                ) { GlobalSettings.setSleepMode(context, GlobalSettings.SLEEP_PERIODIC); sleepMode = GlobalSettings.SLEEP_PERIODIC; SleepMode.apply(context) }
+                io.github.bropines.birdsocks.ui.ModeTile(
+                    title = stringResource(R.string.nb_settings_sleep_always),
+                    icon = Icons.Default.Bolt,
+                    active = sleepMode == GlobalSettings.SLEEP_ALWAYS,
+                    nested = true,
+                    modifier = Modifier.weight(1f),
+                ) { GlobalSettings.setSleepMode(context, GlobalSettings.SLEEP_ALWAYS); sleepMode = GlobalSettings.SLEEP_ALWAYS; SleepMode.apply(context) }
+            }
         }
         var exitGuard by remember { mutableStateOf(GlobalSettings.isExitNodeGuardEnabled(context)) }
         SettingsSwitchItem(stringResource(R.string.nb_settings_exit_guard), stringResource(R.string.nb_settings_exit_guard_desc), Icons.Default.Shield, exitGuard) {

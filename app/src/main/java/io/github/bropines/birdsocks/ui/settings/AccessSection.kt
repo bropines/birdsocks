@@ -61,12 +61,29 @@ internal fun AccessSection(env: SettingsEnv) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text(stringResource(R.string.nb_settings_mlkem), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 HelpText(stringResource(R.string.nb_settings_mlkem_desc), Modifier.padding(vertical = 4.dp))
-                SlidingSegmentedChips(mlkemLabels, mlkemIdx, { i ->
-                    env.setConfig {
-                        put("pqMlkemEnabled", i > 0)
-                        put("pqMlkemStrict", i == 2)
-                    }
-                }, Modifier.fillMaxWidth().padding(bottom = 4.dp))
+                io.github.bropines.birdsocks.ui.ModeTileRow(Modifier.padding(bottom = 4.dp)) {
+                    io.github.bropines.birdsocks.ui.ModeTile(
+                        title = stringResource(R.string.nb_settings_mlkem_off),
+                        icon = Icons.Default.LockOpen,
+                        active = mlkemIdx == 0,
+                        nested = true,
+                        modifier = Modifier.weight(1f),
+                    ) { env.setConfig { put("pqMlkemEnabled", false); put("pqMlkemStrict", false) } }
+                    io.github.bropines.birdsocks.ui.ModeTile(
+                        title = stringResource(R.string.nb_settings_mlkem_permissive),
+                        icon = Icons.Default.EnhancedEncryption,
+                        active = mlkemIdx == 1,
+                        nested = true,
+                        modifier = Modifier.weight(1f),
+                    ) { env.setConfig { put("pqMlkemEnabled", true); put("pqMlkemStrict", false) } }
+                    io.github.bropines.birdsocks.ui.ModeTile(
+                        title = stringResource(R.string.nb_settings_mlkem_strict),
+                        icon = Icons.Default.VerifiedUser,
+                        active = mlkemIdx == 2,
+                        nested = true,
+                        modifier = Modifier.weight(1f),
+                    ) { env.setConfig { put("pqMlkemEnabled", true); put("pqMlkemStrict", true) } }
+                }
             }
         }
         // Said in red when it is happening: both on, and the first does nothing.

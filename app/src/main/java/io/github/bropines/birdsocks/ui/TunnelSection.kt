@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Block
@@ -20,8 +21,10 @@ import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -119,37 +122,73 @@ fun ColumnScope.TunnelSettings() {
         else Toast.makeText(context, context.getString(R.string.nb_tun_denied), Toast.LENGTH_SHORT).show()
     }
 
+    val activeMode = when {
+        !tunOn -> 0
+        rootMode -> 2
+        else -> 1
+    }
+    var viewedMode by remember { androidx.compose.runtime.mutableIntStateOf(activeMode) }
+    val proxyLabel = stringResource(R.string.nb_tun_mode_proxy)
+    val vpnLabel = stringResource(R.string.nb_tun_mode_vpn)
+    val rootLabel = stringResource(R.string.nb_tun_engine_root)
+
     SettingsCard(stringResource(R.string.nb_tun_mode_title)) {
-        SlidingSegmentedChips(
-            options = listOf(
-                stringResource(R.string.nb_tun_mode_proxy),
-                stringResource(R.string.nb_tun_mode_vpn),
-                stringResource(R.string.nb_tun_engine_root)
-            ),
-            selectedIndex = when {
-                !tunOn -> 0
-                rootMode -> 2
-                else -> 1
-            },
-            onOptionSelected = { i ->
-                when (i) {
-                    0 -> if (tunOn) disable()
-                    1 -> if (!tunOn || rootMode) askSlot = true
-                    2 -> if (!rootMode) enableRoot()
-                }
-            },
-            modifier = Modifier.fillMaxWidth().settingAnchor(stringResource(R.string.nb_tun_mode_title))
-        )
-        Spacer(Modifier.height(8.dp))
+        ModeTileRow(Modifier.settingAnchor(stringResource(R.string.nb_tun_mode_title))) {
+            ModeTile(
+                title = proxyLabel,
+                icon = Icons.Default.Lan,
+                active = activeMode == 0,
+                viewing = viewedMode == 0,
+                modifier = Modifier.weight(1f),
+            ) { viewedMode = 0 }
+            ModeTile(
+                title = vpnLabel,
+                icon = Icons.Default.VpnLock,
+                active = activeMode == 1,
+                viewing = viewedMode == 1,
+                modifier = Modifier.weight(1f),
+            ) { viewedMode = 1 }
+            ModeTile(
+                title = rootLabel,
+                icon = Icons.Default.AdminPanelSettings,
+                active = activeMode == 2,
+                viewing = viewedMode == 2,
+                danger = true,
+                modifier = Modifier.weight(1f),
+            ) { viewedMode = 2 }
+        }
+        Spacer(Modifier.height(10.dp))
         HelpText(
             stringResource(
-                when {
-                    !tunOn -> R.string.nb_tun_mode_proxy_desc
-                    rootMode -> R.string.nb_tun_engine_root_desc
+                when (viewedMode) {
+                    0 -> R.string.nb_tun_mode_proxy_desc
+                    2 -> R.string.nb_tun_engine_root_desc
                     else -> R.string.nb_tun_mode_vpn_desc
                 }
             )
         )
+        if (viewedMode != activeMode) {
+            Spacer(Modifier.height(10.dp))
+            val targetLabel = when (viewedMode) {
+                0 -> proxyLabel
+                2 -> rootLabel
+                else -> vpnLabel
+            }
+            Button(
+                onClick = {
+                    when (viewedMode) {
+                        0 -> if (tunOn) disable()
+                        1 -> if (!tunOn || rootMode) askSlot = true
+                        2 -> if (!rootMode) enableRoot()
+                    }
+                },
+                colors = if (viewedMode == 2) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                else ButtonDefaults.buttonColors(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.nb_mode_switch_to, targetLabel))
+            }
+        }
         if (demo == null && !inPreview && tunOn && !TunVpnService.isAvailable(context)) {
             Text(
                 stringResource(R.string.nb_tun_unavailable),
@@ -160,7 +199,8 @@ fun ColumnScope.TunnelSettings() {
         }
     }
 
-    if (tunOn) SettingsCard(stringResource(if (rootMode) R.string.nb_tun_engine_root else R.string.nb_tun_card)) {
+    val showRootCard = viewedMode == 2 || (viewedMode == activeMode && rootMode)
+    if (viewedMode == 1 || viewedMode == 2 || tunOn) SettingsCard(stringResource(if (showRootCard) R.string.nb_tun_engine_root else R.string.nb_tun_card)) {
         val needsConsent = remember(running, daemon, lifecycle) {
             !inPreview && !rootMode && VpnService.prepare(context) != null
         }
@@ -206,7 +246,7 @@ fun ColumnScope.TunnelSettings() {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
             }
         }
-        if (!rootMode) {
+        if (!showRootCard) {
             Spacer(Modifier.height(8.dp))
             SlidingSegmentedChips(
                 options = listOf(stringResource(R.string.nb_tun_engine_native), stringResource(R.string.nb_tun_engine_socks)),
@@ -216,23 +256,23 @@ fun ColumnScope.TunnelSettings() {
                     if (next != engine) {
                         GlobalSettings.setTunEngine(context, next)
                         engine = next
-                        TunVpnService.start(context)
+                        if (tunOn) TunVpnService.start(context)
                     }
                 },
                 modifier = Modifier.fillMaxWidth().settingAnchor(stringResource(R.string.nb_tun_engine_title))
             )
         }
         HelpText(
-            when (engine) {
-                GlobalSettings.TUN_ENGINE_SOCKS -> stringResource(R.string.nb_tun_engine_socks_desc) + "\n" +
+            when {
+                showRootCard -> stringResource(R.string.nb_tun_help_root)
+                engine == GlobalSettings.TUN_ENGINE_SOCKS -> stringResource(R.string.nb_tun_engine_socks_desc) + "\n" +
                     stringResource(R.string.nb_tun_help, NetAddr.dialable(GlobalSettings.getSocksAddress(context)))
-                GlobalSettings.TUN_ENGINE_ROOT -> stringResource(R.string.nb_tun_help_root)
                 else -> stringResource(R.string.nb_tun_engine_native_desc) + "\n" + stringResource(R.string.nb_tun_help_native)
             },
             modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
         )
 
-        if (rootMode) {
+        if (showRootCard) {
             var keepLan by remember { mutableStateOf(GlobalSettings.isTunRootKeepLan(context)) }
             SettingsSwitchItem(stringResource(R.string.nb_tun_root_lan_title), stringResource(R.string.nb_tun_root_lan_desc), Icons.Default.Lan, keepLan) {
                 GlobalSettings.setTunRootKeepLan(context, it); keepLan = it

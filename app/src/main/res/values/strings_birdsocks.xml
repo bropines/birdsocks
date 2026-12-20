@@ -278,4 +278,7 @@
     <string name="nb_tun_app_mode_include">Only selected</string>
     <string name="nb_tun_lockdown_auto">Auto transparent on Lockdown</string>
     <string name="nb_tun_lockdown_auto_desc">Route all traffic when Android Block connections without VPN is enabled.</string>
+    <string name="nb_mode_active">Active</string>
+    <string name="nb_mode_switch_to">Switch to %1$s</string>
+    <string name="nb_mode_activate">Activate %1$s</string>
 </resources>
