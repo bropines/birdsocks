@@ -1,6 +1,7 @@
 package io.github.bropines.birdsocks.core
 
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -77,9 +78,18 @@ object PeerPing {
         val proc = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "2", ip)
             .redirectErrorStream(true)
             .start()
-        val finished = proc.waitFor(TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        val finished = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            proc.waitFor(TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        } else {
+            val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS
+            while (SystemClock.elapsedRealtime() < deadline) {
+                if (runCatching { proc.exitValue(); true }.getOrDefault(false)) break
+                Thread.sleep(50)
+            }
+            runCatching { proc.exitValue(); true }.getOrDefault(false)
+        }
         if (!finished) {
-            proc.destroyForcibly()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) proc.destroyForcibly() else proc.destroy()
             return null
         }
         val out = proc.inputStream.bufferedReader().use { it.readText() }

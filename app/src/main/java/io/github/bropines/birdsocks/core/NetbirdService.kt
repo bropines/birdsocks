@@ -141,7 +141,7 @@ class NetbirdService : Service() {
     }
 
     private fun extractGateway(lp: LinkProperties): String? =
-        lp.routes.firstOrNull { it.isDefaultRoute && it.hasGateway() }?.gateway?.hostAddress
+        lp.routes.firstOrNull { it.isDefaultRoute && it.gateway != null }?.gateway?.hostAddress
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
