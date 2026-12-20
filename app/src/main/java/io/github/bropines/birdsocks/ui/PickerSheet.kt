@@ -132,7 +132,7 @@ internal fun <T> PickerSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = maxHeight)
+            .heightIn(min = 280.dp, max = maxHeight)
             .navigationBarsPadding()
             .padding(bottom = 16.dp)
     ) {

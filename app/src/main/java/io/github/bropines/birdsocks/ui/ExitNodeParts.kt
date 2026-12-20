@@ -2,17 +2,29 @@ package io.github.bropines.birdsocks.ui
 
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.PublicOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.EgressProbe
 import io.github.bropines.birdsocks.core.Netbird
@@ -108,27 +120,78 @@ fun ExitNodeRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val active = current != null && works != false
     val dead = current != null && works == false
-    Card(onClick = onClick, modifier = modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        ListItem(
-            leadingContent = {
-                Icon(
-                    if (dead) Icons.Default.PublicOff else Icons.Default.Public, null,
-                    tint = if (dead) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val shape = MaterialTheme.shapes.large
+    val container = if (active) MaterialTheme.colorScheme.secondaryContainer
+        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    val contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer
+        else MaterialTheme.colorScheme.onSurface
+    val subtitleColor = when {
+        dead -> MaterialTheme.colorScheme.error
+        active -> MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val subtitle = when {
+        dead -> stringResource(R.string.nb_exit_node_dead)
+        current != null && via != null -> stringResource(R.string.nb_exit_node_via, via)
+        current != null -> stringResource(R.string.nb_exit_node)
+        else -> stringResource(R.string.nb_exit_node_none)
+    }
+    Surface(
+        shape = shape,
+        color = container,
+        contentColor = contentColor,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = when {
+                    dead -> Icons.Default.PublicOff
+                    active -> Icons.Default.Lock
+                    else -> Icons.Default.Public
+                },
+                contentDescription = null,
+                tint = when {
+                    dead -> MaterialTheme.colorScheme.error
+                    active -> MaterialTheme.colorScheme.onSecondaryContainer
+                    else -> MaterialTheme.colorScheme.primary
+                }
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = current?.id ?: stringResource(R.string.nb_exit_node),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-            },
-            overlineContent = { Text(stringResource(R.string.nb_exit_node)) },
-            supportingContent = when {
-                dead -> { { HelpText(stringResource(R.string.nb_exit_node_dead), color = MaterialTheme.colorScheme.error, tapToExpand = false) } }
-                current != null && via != null -> { { Text(stringResource(R.string.nb_exit_node_via, via)) } }
-                else -> null
-            },
-            trailingContent = {
-                if (dead) TextButton(onClick = onTurnOff) { Text(stringResource(R.string.nb_exit_node_off)) }
-                else Icon(Icons.Default.ChevronRight, null)
-            },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-        ) { Text(current?.id ?: stringResource(R.string.nb_exit_node_none)) }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = subtitleColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            if (dead) {
+                TextButton(onClick = onTurnOff) { Text(stringResource(R.string.nb_exit_node_off)) }
+            } else {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = if (active) MaterialTheme.colorScheme.onSecondaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 

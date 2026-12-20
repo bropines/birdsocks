@@ -15,19 +15,28 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.bropines.birdsocks.R
+import io.github.bropines.birdsocks.core.Gestures
 import io.github.bropines.birdsocks.core.GlobalSettings
+import io.github.bropines.birdsocks.core.PeerSwipe
 import io.github.bropines.birdsocks.core.SegmentedChipItem
 import io.github.bropines.birdsocks.core.SlidingSegmentedChips
+import io.github.bropines.birdsocks.core.StatusSwipe
+import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.MainHiddenRow
 import io.github.bropines.birdsocks.ui.MainLayoutRow
 import io.github.bropines.birdsocks.ui.ModeTile
 import io.github.bropines.birdsocks.ui.ModeTileRow
 import io.github.bropines.birdsocks.ui.SettingsCard
+import io.github.bropines.birdsocks.ui.SettingsClickableItem
 import io.github.bropines.birdsocks.ui.SettingsSwitchItem
+import io.github.bropines.birdsocks.ui.SheetFooterSpacer
+import io.github.bropines.birdsocks.ui.SheetHeader
+import io.github.bropines.birdsocks.ui.SheetScrollBody
 import io.github.bropines.birdsocks.ui.theme.findActivity
 import androidx.compose.ui.platform.LocalContext
 
@@ -136,5 +145,165 @@ internal fun AppearanceSection(a: Appearance) {
     SettingsCard(stringResource(R.string.settings_main_screen)) {
         MainLayoutRow()
         MainHiddenRow()
+    }
+    GesturesCard()
+}
+
+private data class SwipeArea(
+    val title: Int,
+    val desc: Int,
+    val icon: ImageVector,
+    val keyToEnd: String,
+    val keyToStart: String,
+    val choices: List<Pair<String, Int>>,
+    val toEnd: (android.content.Context) -> String,
+    val toStart: (android.content.Context) -> String,
+)
+
+private fun peerSwipeLabel(s: PeerSwipe) = when (s) {
+    PeerSwipe.NONE -> R.string.gesture_none
+    PeerSwipe.COPY_IP -> R.string.gesture_peer_copy_ip
+    PeerSwipe.COPY_NAME -> R.string.gesture_peer_copy_name
+    PeerSwipe.COPY_AS -> R.string.gesture_peer_copy_as
+    PeerSwipe.DETAILS -> R.string.gesture_peer_details
+}
+
+private fun statusSwipeLabel(s: StatusSwipe) = when (s) {
+    StatusSwipe.NONE -> R.string.gesture_none
+    StatusSwipe.NEXT_ACCOUNT -> R.string.gesture_status_next_account
+    StatusSwipe.PREV_ACCOUNT -> R.string.gesture_status_prev_account
+    StatusSwipe.RECONNECT -> R.string.gesture_status_reconnect
+    StatusSwipe.OPEN_PEERS -> R.string.gesture_status_open_peers
+    StatusSwipe.OPEN_LOGS -> R.string.gesture_status_open_logs
+    StatusSwipe.OPEN_SETTINGS -> R.string.gesture_status_open_settings
+    StatusSwipe.OPEN_NETWORKS -> R.string.gesture_status_open_networks
+    StatusSwipe.OPEN_DNS -> R.string.gesture_status_open_dns
+    StatusSwipe.OPEN_DIAGNOSTICS -> R.string.gesture_status_open_diagnostics
+}
+
+private val peerSwipeArea = SwipeArea(
+    R.string.gestures_peer_title, R.string.gestures_peer_desc, Icons.Default.Devices,
+    Gestures.KEY_PEER_TO_END, Gestures.KEY_PEER_TO_START,
+    PeerSwipe.entries.map { it.id to peerSwipeLabel(it) },
+    { Gestures.peerToEnd(it).id }, { Gestures.peerToStart(it).id },
+)
+
+private val statusSwipeArea = SwipeArea(
+    R.string.gestures_status_title, R.string.gestures_status_desc, Icons.Default.Swipe,
+    Gestures.KEY_STATUS_TO_END, Gestures.KEY_STATUS_TO_START,
+    StatusSwipe.entries.map { it.id to statusSwipeLabel(it) },
+    { Gestures.statusToEnd(it).id }, { Gestures.statusToStart(it).id },
+)
+
+/** Settings → Appearance → Gestures: back preview and configurable swipes. */
+@Composable
+private fun GesturesCard() {
+    val context = LocalContext.current
+    SettingsCard(stringResource(R.string.gestures_section)) {
+        var predictiveBack by remember { mutableStateOf(Gestures.predictiveBack(context)) }
+        SettingsSwitchItem(
+            stringResource(R.string.gestures_back_title),
+            stringResource(R.string.gestures_back_desc),
+            Icons.Default.SwipeLeft,
+            predictiveBack
+        ) {
+            Gestures.setPredictiveBack(context, it)
+            predictiveBack = it
+        }
+
+        val chosen = remember {
+            mutableStateMapOf(
+                peerSwipeArea.keyToEnd to peerSwipeArea.toEnd(context),
+                peerSwipeArea.keyToStart to peerSwipeArea.toStart(context),
+                statusSwipeArea.keyToEnd to statusSwipeArea.toEnd(context),
+                statusSwipeArea.keyToStart to statusSwipeArea.toStart(context),
+            )
+        }
+        var picking by remember { mutableStateOf<SwipeArea?>(null) }
+        val toEndWord = stringResource(R.string.gestures_to_end)
+        val toStartWord = stringResource(R.string.gestures_to_start)
+
+        val peerLabels = peerSwipeArea.choices.associate { (id, res) -> id to stringResource(res) }
+        SettingsClickableItem(
+            title = stringResource(R.string.gestures_peer_title),
+            subtitle = "${stringResource(R.string.gestures_peer_desc)}. " + stringResource(
+                R.string.gestures_summary,
+                peerLabels[chosen[peerSwipeArea.keyToEnd]].orEmpty(),
+                peerLabels[chosen[peerSwipeArea.keyToStart]].orEmpty(),
+            ),
+            icon = peerSwipeArea.icon,
+            onClick = { picking = peerSwipeArea }
+        )
+
+        val statusLabels = statusSwipeArea.choices.associate { (id, res) -> id to stringResource(res) }
+        SettingsClickableItem(
+            title = stringResource(R.string.gestures_status_title),
+            subtitle = "${stringResource(R.string.gestures_status_desc)}. " + stringResource(
+                R.string.gestures_summary,
+                statusLabels[chosen[statusSwipeArea.keyToEnd]].orEmpty(),
+                statusLabels[chosen[statusSwipeArea.keyToStart]].orEmpty(),
+            ),
+            icon = statusSwipeArea.icon,
+            onClick = { picking = statusSwipeArea }
+        )
+
+        picking?.let { area ->
+            val title = stringResource(area.title)
+            val options = area.choices.map { (id, res) -> id to stringResource(res) }
+            SwipeChoiceSheet(
+                title = title,
+                directions = listOf(toEndWord to area.keyToEnd, toStartWord to area.keyToStart),
+                options = options,
+                chosen = { chosen[it] },
+                onChoose = { key, id ->
+                    Gestures.set(context, key, id)
+                    chosen[key] = id
+                },
+                onDismiss = { picking = null },
+            )
+        }
+    }
+}
+
+/**
+ * One swipe's two directions in one sheet: under each direction's name, its choices as chips,
+ * the current one selected. A tap applies at once; the sheet stays until it is closed.
+ */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeChoiceSheet(
+    title: String,
+    directions: List<Pair<String, String>>,
+    options: List<Pair<String, String>>,
+    chosen: (key: String) -> String?,
+    onChoose: (key: String, id: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AppModalSheet(onDismissRequest = onDismiss) {
+        SheetHeader(title = title, onClose = onDismiss)
+        SheetScrollBody(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            directions.forEachIndexed { i, (word, key) ->
+                Text(
+                    word,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = if (i == 0) 4.dp else 12.dp)
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    options.forEach { (id, label) ->
+                        FilterChip(
+                            selected = chosen(key) == id,
+                            onClick = { onChoose(key, id) },
+                            label = { Text(label) },
+                            shape = MaterialTheme.shapes.small,
+                        )
+                    }
+                }
+            }
+        }
+        SheetFooterSpacer(24.dp)
     }
 }

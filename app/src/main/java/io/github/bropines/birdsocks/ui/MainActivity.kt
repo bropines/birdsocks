@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import io.github.bropines.birdsocks.core.Changelog
 import io.github.bropines.birdsocks.core.Automation
+import io.github.bropines.birdsocks.core.Gestures
 import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.LoginFlow
 import io.github.bropines.birdsocks.core.MainItem
@@ -68,6 +69,7 @@ import io.github.bropines.birdsocks.core.NetbirdService
 import io.github.bropines.birdsocks.core.NetbirdState
 import io.github.bropines.birdsocks.core.SegmentedChipItem
 import io.github.bropines.birdsocks.core.SlidingSegmentedChips
+import io.github.bropines.birdsocks.core.StatusSwipe
 import io.github.bropines.birdsocks.core.Updater
 import io.github.bropines.birdsocks.core.wrapContextWithLocale
 import io.github.bropines.birdsocks.models.NbConnState
@@ -253,12 +255,16 @@ fun MainScreen() {
     var showPalette by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     var vpnEnabled by remember { mutableStateOf(GlobalSettings.isTunModeEnabled(context)) }
+    var statusToEnd by remember { mutableStateOf(Gestures.statusToEnd(context)) }
+    var statusToStart by remember { mutableStateOf(Gestures.statusToStart(context)) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 layout = MainLayoutStore.load(context)
                 vpnEnabled = GlobalSettings.isTunModeEnabled(context)
+                statusToEnd = Gestures.statusToEnd(context)
+                statusToStart = Gestures.statusToStart(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -294,6 +300,49 @@ fun MainScreen() {
             }
             else -> item.screen(context)?.let { context.startActivity(it) }
         }
+    }
+
+    fun stepAccount(delta: Int) {
+        if (accounts.size < 2) return
+        val current = accounts.indexOfFirst { it.profile.name == profile }.coerceAtLeast(0)
+        val next = accounts[(current + delta + accounts.size) % accounts.size]
+        switchAccount(context, next.profile.name)
+    }
+
+    val nextAccountLabel = stringResource(R.string.gesture_status_next_account)
+    val prevAccountLabel = stringResource(R.string.gesture_status_prev_account)
+    val reconnectLabel = stringResource(R.string.gesture_status_reconnect)
+    val openPeersLabel = stringResource(R.string.gesture_status_open_peers)
+    val openLogsLabel = stringResource(R.string.gesture_status_open_logs)
+    val openSettingsLabel = stringResource(R.string.gesture_status_open_settings)
+    val openNetworksLabel = stringResource(R.string.gesture_status_open_networks)
+    val openDnsLabel = stringResource(R.string.gesture_status_open_dns)
+    val openDiagnosticsLabel = stringResource(R.string.gesture_status_open_diagnostics)
+
+    fun statusSwipeAction(swipe: StatusSwipe): SwipeAction? = when (swipe) {
+        StatusSwipe.NONE -> null
+        StatusSwipe.NEXT_ACCOUNT -> if (accounts.size < 2) null else SwipeAction(
+            nextAccountLabel, Icons.Default.SwitchAccount, onAction = { stepAccount(+1) }
+        )
+        StatusSwipe.PREV_ACCOUNT -> if (accounts.size < 2) null else SwipeAction(
+            prevAccountLabel, Icons.Default.SwitchAccount, onAction = { stepAccount(-1) }
+        )
+        StatusSwipe.RECONNECT -> if (!running) null else SwipeAction(
+            reconnectLabel, Icons.Default.Refresh, onAction = {
+                scope.launch {
+                    runCatching {
+                        Netbird.down()
+                        Netbird.up()
+                    }.onFailure { toast(context, it) }
+                }
+            }
+        )
+        StatusSwipe.OPEN_PEERS -> SwipeAction(openPeersLabel, MainItem.PEERS.spec().icon, onAction = { open(MainItem.PEERS) })
+        StatusSwipe.OPEN_LOGS -> SwipeAction(openLogsLabel, MainItem.LOGS.spec().icon, onAction = { open(MainItem.LOGS) })
+        StatusSwipe.OPEN_SETTINGS -> SwipeAction(openSettingsLabel, MainItem.SETTINGS.spec().icon, onAction = { open(MainItem.SETTINGS) })
+        StatusSwipe.OPEN_NETWORKS -> SwipeAction(openNetworksLabel, MainItem.NETWORKS.spec().icon, onAction = { open(MainItem.NETWORKS) })
+        StatusSwipe.OPEN_DNS -> SwipeAction(openDnsLabel, MainItem.DNS.spec().icon, onAction = { open(MainItem.DNS) })
+        StatusSwipe.OPEN_DIAGNOSTICS -> SwipeAction(openDiagnosticsLabel, MainItem.DIAGNOSTICS.spec().icon, onAction = { open(MainItem.DIAGNOSTICS) })
     }
 
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
@@ -378,14 +427,20 @@ fun MainScreen() {
                     onSetWide = { item, wide -> edit { it.setWide(item, wide) } },
                 ) { placed ->
                     when (val item = placed.item) {
-                        MainItem.STATUS -> StatusCard(
-                            state = card,
-                            status = status,
-                            onToggle = {
-                                if (card == CardState.Stopped) NetbirdService.start(context) else NetbirdService.stop(context)
-                            },
-                            onConnect = { scope.launch { runCatching { Netbird.up() }.onFailure { toast(context, it) } } }
-                        )
+                        MainItem.STATUS -> SwipeActionBox(
+                            toEnd = if (editing) null else statusSwipeAction(statusToEnd),
+                            toStart = if (editing) null else statusSwipeAction(statusToStart),
+                            shape = MaterialTheme.shapes.extraLarge,
+                        ) {
+                            StatusCard(
+                                state = card,
+                                status = status,
+                                onToggle = {
+                                    if (card == CardState.Stopped) NetbirdService.start(context) else NetbirdService.stop(context)
+                                },
+                                onConnect = { scope.launch { runCatching { Netbird.up() }.onFailure { toast(context, it) } } }
+                            )
+                        }
                         MainItem.EXIT_NODE ->
                             if (exitShown) ExitNodeCard(networks, status, connected = true, onChanged = { networks = it })
                             else MainBlockPlaceholder(item, note = R.string.main_layout_exit_when)

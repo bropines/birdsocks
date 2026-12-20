@@ -137,4 +137,7 @@
     <string name="search_kw_exposure">expose, exposed, security, audit, open ports, lan</string>
     <string name="search_kw_report_issue">report, issue, bug, summary, diagnostics, copy, share</string>
     <string name="search_kw_ui_scale">scale, density, size, font, compact, dpi</string>
+    <string name="search_kw_gestures_back">predictive back, back gesture, animation, swipe back, preview</string>
+    <string name="search_kw_gesture_peer">swipe, gesture, peer row, copy ip, copy name, details</string>
+    <string name="search_kw_gesture_status">swipe, gesture, status card, switch account, reconnect</string>
 </resources>

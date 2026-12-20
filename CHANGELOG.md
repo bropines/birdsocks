@@ -19,6 +19,8 @@
 - Tunnel mode screen rebuilt to match TailSocks: top `ModeTileRow` with `ModeSwitchSheet`, separate "Settings of each mode" segmented tabs, inactive-mode banner, and quick links to Local proxies from both Proxy and VPN tabs.
 - Proxy & DNS copying UI (`ConnectionCopy`): Local / Wi-Fi tabs, separate editable IP and Port fields with copy actions, masked credentials copy, Host & port / SagerNet Link buttons with checkmark feedback, and animated LAN endpoints.
 - Appearance & language: theme selector uses nested `ModeTileRow` tiles matching TailSocks, and added interface scale (`80%`–`120%`).
+- Configurable gestures (`Gestures` + `GestureKit`) in Settings → Appearance & language: predictive-back preview toggle, swipe actions on the main status card and peer rows with haptic thresholds.
+- Exit node card on the main screen matches TailSocks proportions (consistent 2-line `Surface` row with active tint and `min = 280.dp` picker sheet).
 
 ### Fixed
 - SOCKS5 proxy: close half-closed connections when the remote end stays silent (stopping `CLOSE_WAIT` socket leaks), time out stalled handshakes and dials, and recover from transient `Accept` errors instead of dropping the listener loop.

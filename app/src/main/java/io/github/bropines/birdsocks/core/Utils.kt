@@ -463,7 +463,8 @@ fun PredictiveBackContainer(
     val progress = remember { Animatable(0f) }
     val exit = remember { Animatable(0f) }
     var swipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
-    val reducedMotion = rememberReducedMotion()
+    val previewOff = remember(context) { !Gestures.predictiveBack(context) }
+    val reducedMotion = rememberReducedMotion() || previewOff
 
     PredictiveBackHandler(enabled = true) { backEvents ->
         try {

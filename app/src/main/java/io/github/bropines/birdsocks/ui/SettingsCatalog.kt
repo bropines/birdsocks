@@ -155,6 +155,10 @@ object SettingsCatalog {
         row("main_layout", SettingsPage.APPEARANCE, R.string.settings_main_layout_title, R.string.settings_main_layout_desc, R.string.search_kw_main_layout, R.string.settings_main_screen)
         row("main_hidden", SettingsPage.APPEARANCE, R.string.main_hidden_title, R.string.search_sum_main_hidden, R.string.search_kw_main_hidden, R.string.settings_main_screen)
         row("app_icon", SettingsPage.APPEARANCE, R.string.icon_title, R.string.search_sum_app_icon, R.string.search_kw_app_icon, look, help = R.string.icon_note)
+        val gestures = R.string.gestures_section
+        row("gestures_back", SettingsPage.APPEARANCE, R.string.gestures_back_title, R.string.gestures_back_desc, R.string.search_kw_gestures_back, gestures)
+        row("gesture_peer", SettingsPage.APPEARANCE, R.string.gestures_peer_title, R.string.gestures_peer_desc, R.string.search_kw_gesture_peer, gestures)
+        row("gesture_status", SettingsPage.APPEARANCE, R.string.gestures_status_title, R.string.gestures_status_desc, R.string.search_kw_gesture_status, gestures)
 
         // ─── Account & device ────────────────────────────────────────────────────────────
         val account = R.string.settings_card_account

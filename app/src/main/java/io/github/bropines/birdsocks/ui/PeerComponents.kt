@@ -209,7 +209,13 @@ private fun peerRowPath(context: Context, peer: NbPeer, nowMillis: Long): PeerRo
  * last status, so a row does not age between two of them.
  */
 @Composable
-internal fun PeerItem(peer: NbPeer, nowMillis: Long, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+internal fun PeerItem(
+    peer: NbPeer,
+    nowMillis: Long,
+    modifier: Modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit
+) {
     val context = LocalContext.current
     val path = remember(peer, nowMillis, context) { peerRowPath(context, peer, nowMillis) }
     PeerRow(
@@ -220,6 +226,7 @@ internal fun PeerItem(peer: NbPeer, nowMillis: Long, onLongClick: (() -> Unit)? 
         path = path,
         latency = peer.latencyMs?.takeIf { peer.connected }?.let(::latencyText),
         isSelf = false,
+        modifier = modifier,
         onLongClick = onLongClick,
         onClick = onClick
     )
@@ -227,7 +234,13 @@ internal fun PeerItem(peer: NbPeer, nowMillis: Long, onLongClick: (() -> Unit)? 
 
 /** This device's own row, first in the list: the name and the IPv4 address only. */
 @Composable
-internal fun SelfPeerItem(local: NbLocalPeer, conn: PeerConn, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+internal fun SelfPeerItem(
+    local: NbLocalPeer,
+    conn: PeerConn,
+    modifier: Modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit
+) {
     PeerRow(
         name = local.shortName,
         address = local.address,
@@ -236,6 +249,7 @@ internal fun SelfPeerItem(local: NbLocalPeer, conn: PeerConn, onLongClick: (() -
         path = PeerRowPath.None,
         latency = null,
         isSelf = true,
+        modifier = modifier,
         onLongClick = onLongClick,
         onClick = onClick
     )
@@ -255,6 +269,7 @@ private fun PeerRow(
     path: PeerRowPath,
     latency: String?,
     isSelf: Boolean,
+    modifier: Modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
     onLongClick: (() -> Unit)?,
     onClick: () -> Unit
 ) {
@@ -278,9 +293,8 @@ private fun PeerRow(
         latency
     ).joinToString(", ")
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
             .semantics { stateDescription = spokenState },
         shape = MaterialTheme.shapes.large,
         color = if (isSelf) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer

@@ -2,6 +2,7 @@ package io.github.bropines.birdsocks.ui
 
 import android.content.Context
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.animate
@@ -11,7 +12,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CopyAll
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
@@ -29,6 +34,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -36,13 +42,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.CompactSearchBar
+import io.github.bropines.birdsocks.core.Gestures
 import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.Netbird
 import io.github.bropines.birdsocks.core.NetbirdState
+import io.github.bropines.birdsocks.core.PeerSwipe
 import io.github.bropines.birdsocks.core.PredictiveBackContainer
 import io.github.bropines.birdsocks.core.SlidingSegmentedChips
 import io.github.bropines.birdsocks.core.wrapContextWithLocale
@@ -150,6 +159,52 @@ fun PeersScreen(onBack: () -> Unit) {
     var openKey by rememberSaveable { mutableStateOf(demo?.openPeer) }
     // The peer whose "Copy as…" is open, from a long press on its row: its name and forms.
     var copyAs by remember { mutableStateOf<Pair<String, List<PeerCopyForm>>?>(null) }
+    val clipboard = LocalClipboard.current
+    var peerToEnd by remember { mutableStateOf(Gestures.peerToEnd(context)) }
+    var peerToStart by remember { mutableStateOf(Gestures.peerToStart(context)) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                peerToEnd = Gestures.peerToEnd(context)
+                peerToStart = Gestures.peerToStart(context)
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val copyIpLabel = stringResource(R.string.gesture_peer_copy_ip)
+    val copyNameLabel = stringResource(R.string.gesture_peer_copy_name)
+    val copyAsLabel = stringResource(R.string.gesture_peer_copy_as)
+    val detailsLabel = stringResource(R.string.gesture_peer_details)
+    val copiedFormat = stringResource(R.string.settings_lan_copied)
+    fun peerSwipeAction(
+        swipe: PeerSwipe,
+        name: String,
+        fqdn: String,
+        address: String,
+        ipv6: String,
+        onDetails: () -> Unit
+    ): SwipeAction? = when (swipe) {
+        PeerSwipe.NONE -> null
+        PeerSwipe.COPY_IP -> if (address.isBlank()) null else SwipeAction(
+            copyIpLabel, Icons.Default.ContentCopy, onAction = {
+                clipboard.copyText(scope, address)
+                Toast.makeText(context, copiedFormat.format(address), Toast.LENGTH_SHORT).show()
+            }
+        )
+        PeerSwipe.COPY_NAME -> if (name.isBlank()) null else SwipeAction(
+            copyNameLabel, Icons.Default.Badge, onAction = {
+                clipboard.copyText(scope, name)
+                Toast.makeText(context, copiedFormat.format(name), Toast.LENGTH_SHORT).show()
+            }
+        )
+        PeerSwipe.COPY_AS -> SwipeAction(
+            copyAsLabel, Icons.Default.CopyAll, onAction = {
+                copyAs = name to peerCopyForms(name, fqdn, address, ipv6)
+            }
+        )
+        PeerSwipe.DETAILS -> SwipeAction(detailsLabel, Icons.Default.Info, onAction = onDetails)
+    }
 
     // The search field, folded away until a pull at the top of the list or the top bar's
     // button brings it out. A pull no longer reloads: the top bar's button does.
@@ -295,19 +350,35 @@ fun PeersScreen(onBack: () -> Unit) {
                                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp)) {
                                     if (self != null) {
                                         item(key = SELF_PAGE_KEY) {
-                                            SelfPeerItem(
-                                                self,
-                                                selfConnOf(status),
-                                                onLongClick = { copyAs = self.shortName to peerCopyForms(self.shortName, self.fqdn, self.address, self.ipv6Address) }
-                                            ) { openKey = SELF_PAGE_KEY }
+                                            SwipeActionBox(
+                                                toEnd = peerSwipeAction(peerToEnd, self.shortName, self.fqdn, self.address, self.ipv6Address) { openKey = SELF_PAGE_KEY },
+                                                toStart = peerSwipeAction(peerToStart, self.shortName, self.fqdn, self.address, self.ipv6Address) { openKey = SELF_PAGE_KEY },
+                                                shape = MaterialTheme.shapes.large,
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                            ) {
+                                                SelfPeerItem(
+                                                    self,
+                                                    selfConnOf(status),
+                                                    modifier = Modifier,
+                                                    onLongClick = { copyAs = self.shortName to peerCopyForms(self.shortName, self.fqdn, self.address, self.ipv6Address) }
+                                                ) { openKey = SELF_PAGE_KEY }
+                                            }
                                         }
                                     }
                                     items(list, key = { it.pubKey }) { peer ->
-                                        PeerItem(
-                                            peer,
-                                            nowMillis,
-                                            onLongClick = { copyAs = peer.shortName to peerCopyForms(peer.shortName, peer.fqdn, peer.address, peer.ipv6Address) }
-                                        ) { openKey = peer.pubKey }
+                                        SwipeActionBox(
+                                            toEnd = peerSwipeAction(peerToEnd, peer.shortName, peer.fqdn, peer.address, peer.ipv6Address) { openKey = peer.pubKey },
+                                            toStart = peerSwipeAction(peerToStart, peer.shortName, peer.fqdn, peer.address, peer.ipv6Address) { openKey = peer.pubKey },
+                                            shape = MaterialTheme.shapes.large,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                        ) {
+                                            PeerItem(
+                                                peer,
+                                                nowMillis,
+                                                modifier = Modifier,
+                                                onLongClick = { copyAs = peer.shortName to peerCopyForms(peer.shortName, peer.fqdn, peer.address, peer.ipv6Address) }
+                                            ) { openKey = peer.pubKey }
+                                        }
                                     }
                                     when {
                                         // Running, but no status has come back yet.
