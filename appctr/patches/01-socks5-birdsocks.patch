@@ -26,29 +26,44 @@
 +}
 --- netbird_orig/client/iface/netstack/proxy.go
 +++ netbird_src/client/iface/netstack/proxy.go
-@@ -2,6 +2,7 @@
+@@ -1,7 +1,10 @@
+ package netstack
  
  import (
++	"errors"
  	"net"
 +	"sync"
++	"time"
  
  	"github.com/things-go/go-socks5"
  
-@@ -16,14 +17,20 @@
+@@ -12,21 +15,37 @@
+ 	DefaultSocks5Port = 1080
+ )
+ 
++// socks5HandshakeTimeout bounds the SOCKS5 greeting and request exchange so a
++// silent client cannot hold an accepted socket and goroutine indefinitely.
++var socks5HandshakeTimeout = 10 * time.Second
++
+ // Proxy todo close server
  type Proxy struct {
  	server *socks5.Server
  
 +	mu       sync.Mutex
  	listener net.Listener
  	closed   bool
++	closedCh chan struct{}
  }
  
 -func NewSocks5(dialer Dialer) (*Proxy, error) {
 -	server := socks5.NewServer(
--		socks5.WithDial(dialer.Dial),
--	)
 +func NewSocks5(dialer Dialer, resolver socks5.NameResolver) (*Proxy, error) {
-+	opts := []socks5.Option{socks5.WithDial(dialer.Dial), socks5.WithAssociateHandle(associateHandler(dialer))}
++	opts := []socks5.Option{
+ 		socks5.WithDial(dialer.Dial),
+-	)
++		socks5.WithConnectHandle(connectHandler(dialer)),
++		socks5.WithAssociateHandle(associateHandler(dialer)),
++	}
 +	if resolver != nil {
 +		opts = append(opts, socks5.WithResolver(resolver))
 +	}
@@ -58,11 +73,20 @@
 +	server := socks5.NewServer(opts...)
  
  	return &Proxy{
- 		server: server,
-@@ -36,12 +43,23 @@
+-		server: server,
++		server:   server,
++		closedCh: make(chan struct{}),
+ 	}, nil
+ }
+ 
+@@ -36,15 +55,61 @@
  		log.Errorf("failed to create listener for socks5 proxy: %s", err)
  		return err
  	}
++	return s.serveListener(listener)
++}
++
++func (s *Proxy) serveListener(listener net.Listener) error {
 +	// BirdSocks: Close may have run before the listener existed — the
 +	// engine stopped while this goroutine was starting — and must win.
 +	s.mu.Lock()
@@ -70,9 +94,15 @@
 +		s.mu.Unlock()
 +		return listener.Close()
 +	}
++	if s.closedCh == nil {
++		s.closedCh = make(chan struct{})
++	}
++	closedCh := s.closedCh
  	s.listener = listener
 +	s.mu.Unlock()
++	defer listener.Close()
  
++	var backoff time.Duration
  	for {
  		conn, err := listener.Accept()
  		if err != nil {
@@ -80,17 +110,51 @@
 +			s.mu.Lock()
 +			closed := s.closed
 +			s.mu.Unlock()
-+			if closed {
++			if closed || errors.Is(err, net.ErrClosed) {
  				return nil
  			}
- 			return err
-@@ -56,10 +74,11 @@
+-			return err
++			// BirdSocks: transient errors (EMFILE, ECONNRESET, ENOBUFS...)
++			// must not kill the accept loop while leaving the socket open in
++			// LISTEN with a growing backlog of CLOSE_WAIT connections.
++			if backoff == 0 {
++				backoff = 5 * time.Millisecond
++			} else {
++				backoff = min(backoff*2, time.Second)
++			}
++			log.Warnf("socks5 accept error (retrying in %v): %v", backoff, err)
++			timer := time.NewTimer(backoff)
++			select {
++			case <-closedCh:
++				timer.Stop()
++				return nil
++			case <-timer.C:
++			}
++			continue
++		}
++		backoff = 0
++
++		if tc, ok := conn.(*net.TCPConn); ok {
++			_ = tc.SetKeepAlive(true)
++			_ = tc.SetKeepAlivePeriod(30 * time.Second)
++		}
++		if socks5HandshakeTimeout > 0 {
++			_ = conn.SetDeadline(time.Now().Add(socks5HandshakeTimeout))
+ 		}
+ 
+ 		go func() {
+@@ -56,10 +121,16 @@
  }
  
  func (s *Proxy) Close() error {
 +	s.mu.Lock()
 +	defer s.mu.Unlock()
-+	s.closed = true
++	if !s.closed {
++		s.closed = true
++		if s.closedCh != nil {
++			close(s.closedCh)
++		}
++	}
  	if s.listener == nil {
  		return nil
  	}
@@ -98,6 +162,550 @@
 -	s.closed = true
  	return s.listener.Close()
  }
+--- netbird_orig/client/iface/netstack/proxy_test.go
++++ netbird_src/client/iface/netstack/proxy_test.go
+@@ -0,0 +1,359 @@
++package netstack
++
++import (
++	"bytes"
++	"context"
++	"errors"
++	"io"
++	"net"
++	"sync"
++	"sync/atomic"
++	"syscall"
++	"testing"
++	"time"
++
++	"github.com/things-go/go-socks5/statute"
++)
++
++type funcDialer func(ctx context.Context, network, addr string) (net.Conn, error)
++
++func (f funcDialer) Dial(ctx context.Context, network, addr string) (net.Conn, error) {
++	return f(ctx, network, addr)
++}
++
++func startTestProxy(t *testing.T, d Dialer) (*Proxy, string) {
++	t.Helper()
++	p, err := NewSocks5(d, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	ln, err := net.Listen("tcp4", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	done := make(chan error, 1)
++	go func() { done <- p.serveListener(ln) }()
++	t.Cleanup(func() {
++		_ = p.Close()
++		<-done
++	})
++	return p, ln.Addr().String()
++}
++
++func socks5Connect(t *testing.T, proxyAddr string, dst *net.TCPAddr) *net.TCPConn {
++	t.Helper()
++	raw, err := net.DialTimeout("tcp4", proxyAddr, 3*time.Second)
++	if err != nil {
++		t.Fatal(err)
++	}
++	c := raw.(*net.TCPConn)
++	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
++	if _, err := c.Write([]byte{5, 1, 0}); err != nil {
++		t.Fatal(err)
++	}
++	if b := readN(t, c, 2); !bytes.Equal(b, []byte{5, 0}) {
++		t.Fatalf("greeting reply %v", b)
++	}
++	ip4 := dst.IP.To4()
++	req := []byte{5, 1, 0, 1, ip4[0], ip4[1], ip4[2], ip4[3], byte(dst.Port >> 8), byte(dst.Port)}
++	if _, err := c.Write(req); err != nil {
++		t.Fatal(err)
++	}
++	rep := readN(t, c, 10)
++	if rep[1] != statute.RepSuccess {
++		t.Fatalf("connect reply %v", rep)
++	}
++	_ = c.SetDeadline(time.Time{})
++	return c
++}
++
++// Reproduces the CLOSE_WAIT leak (issue #4): a client closes its side while
++// the remote peer stays completely silent and never sends FIN. The proxy must
++// tear down both ends after socks5HalfCloseTimeout instead of blocking forever.
++func TestConnectClosesClientOnSilentTargetAfterEOF(t *testing.T) {
++	oldHalf := socks5HalfCloseTimeout
++	socks5HalfCloseTimeout = 100 * time.Millisecond
++	t.Cleanup(func() { socks5HalfCloseTimeout = oldHalf })
++
++	// Target accepts and reads client data, then stays open and silent forever.
++	silentLn, err := net.Listen("tcp4", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer silentLn.Close()
++	targetSawEOF := make(chan struct{})
++	go func() {
++		conn, err := silentLn.Accept()
++		if err != nil {
++			return
++		}
++		defer conn.Close()
++		_, _ = io.Copy(io.Discard, conn)
++		close(targetSawEOF)
++		// Deliberately keep conn open without sending FIN until test ends.
++		time.Sleep(5 * time.Second)
++	}()
++
++	_, proxyAddr := startTestProxy(t, hostDialer{})
++	client := socks5Connect(t, proxyAddr, silentLn.Addr().(*net.TCPAddr))
++	defer client.Close()
++
++	if _, err := client.Write([]byte("hello")); err != nil {
++		t.Fatal(err)
++	}
++	// Half-close like a client sending FIN: proxy should forward FIN to target,
++	// then close the client socket after socks5HalfCloseTimeout when target stays silent.
++	if err := client.CloseWrite(); err != nil {
++		t.Fatal(err)
++	}
++
++	select {
++	case <-targetSawEOF:
++	case <-time.After(2 * time.Second):
++		t.Fatal("target did not observe CloseWrite")
++	}
++
++	start := time.Now()
++	_ = client.SetReadDeadline(time.Now().Add(2 * time.Second))
++	buf := make([]byte, 16)
++	_, err = client.Read(buf)
++	if !errors.Is(err, io.EOF) {
++		t.Fatalf("expected proxy to close client socket (EOF), got %v", err)
++	}
++	if took := time.Since(start); took > time.Second {
++		t.Fatalf("proxy took %v to close silent half-closed connection", took)
++	}
++}
++
++// A legitimate half-close where the client closes its write side and the
++// server keeps streaming data longer than socks5HalfCloseTimeout must complete.
++func TestConnectHalfCloseAllowsActiveStream(t *testing.T) {
++	oldHalf := socks5HalfCloseTimeout
++	socks5HalfCloseTimeout = 120 * time.Millisecond
++	t.Cleanup(func() { socks5HalfCloseTimeout = oldHalf })
++
++	streamLn, err := net.Listen("tcp4", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer streamLn.Close()
++	go func() {
++		conn, err := streamLn.Accept()
++		if err != nil {
++			return
++		}
++		defer conn.Close()
++		_, _ = io.Copy(io.Discard, conn) // wait for client EOF
++		// Stream 4 chunks spaced 50ms apart (total 200ms > 120ms half-close timeout).
++		for i := 0; i < 4; i++ {
++			time.Sleep(50 * time.Millisecond)
++			_, _ = conn.Write([]byte("ok"))
++		}
++	}()
++
++	_, proxyAddr := startTestProxy(t, hostDialer{})
++	client := socks5Connect(t, proxyAddr, streamLn.Addr().(*net.TCPAddr))
++	defer client.Close()
++
++	if err := client.CloseWrite(); err != nil {
++		t.Fatal(err)
++	}
++	_ = client.SetReadDeadline(time.Now().Add(3 * time.Second))
++	got, err := io.ReadAll(client)
++	if err != nil {
++		t.Fatalf("ReadAll: %v", err)
++	}
++	if string(got) != "okokokok" {
++		t.Fatalf("got %q, want %q", got, "okokokok")
++	}
++}
++
++func TestConnectDialTimeoutBoundsHang(t *testing.T) {
++	oldDial := socks5DialTimeout
++	socks5DialTimeout = 100 * time.Millisecond
++	t.Cleanup(func() { socks5DialTimeout = oldDial })
++
++	hanging := funcDialer(func(ctx context.Context, network, addr string) (net.Conn, error) {
++		<-ctx.Done()
++		return nil, ctx.Err()
++	})
++	_, proxyAddr := startTestProxy(t, hanging)
++
++	c, err := net.DialTimeout("tcp4", proxyAddr, 3*time.Second)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer c.Close()
++	_ = c.SetDeadline(time.Now().Add(3 * time.Second))
++	_, _ = c.Write([]byte{5, 1, 0})
++	if b := readN(t, c, 2); !bytes.Equal(b, []byte{5, 0}) {
++		t.Fatalf("greeting reply %v", b)
++	}
++	start := time.Now()
++	_, _ = c.Write([]byte{5, 1, 0, 1, 192, 0, 2, 1, 0, 80})
++	rep := readN(t, c, 10)
++	if rep[1] != statute.RepHostUnreachable {
++		t.Fatalf("got reply %d, want RepHostUnreachable", rep[1])
++	}
++	if took := time.Since(start); took > time.Second {
++		t.Fatalf("dial timeout took %v", took)
++	}
++}
++
++func TestHandshakeTimeoutClosesIdleClient(t *testing.T) {
++	oldHS := socks5HandshakeTimeout
++	socks5HandshakeTimeout = 100 * time.Millisecond
++	t.Cleanup(func() { socks5HandshakeTimeout = oldHS })
++
++	_, proxyAddr := startTestProxy(t, hostDialer{})
++	c, err := net.DialTimeout("tcp4", proxyAddr, 3*time.Second)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer c.Close()
++
++	// Send nothing; the proxy must close the connection after socks5HandshakeTimeout.
++	start := time.Now()
++	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
++	_, err = c.Read(make([]byte, 8))
++	if !errors.Is(err, io.EOF) {
++		t.Fatalf("expected EOF on idle handshake timeout, got %v", err)
++	}
++	if took := time.Since(start); took > time.Second {
++		t.Fatalf("handshake timeout took %v", took)
++	}
++}
++
++type flakyListener struct {
++	net.Listener
++	failLeft atomic.Int32
++	closed   atomic.Bool
++}
++
++func (f *flakyListener) Accept() (net.Conn, error) {
++	if f.failLeft.Add(-1) >= 0 {
++		return nil, &net.OpError{Op: "accept", Net: "tcp", Err: syscall.EMFILE}
++	}
++	return f.Listener.Accept()
++}
++
++func (f *flakyListener) Close() error {
++	f.closed.Store(true)
++	return f.Listener.Close()
++}
++
++func TestAcceptLoopSurvivesTransientError(t *testing.T) {
++	echoLn, err := net.Listen("tcp4", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer echoLn.Close()
++	go func() {
++		conn, err := echoLn.Accept()
++		if err != nil {
++			return
++		}
++		defer conn.Close()
++		_, _ = io.Copy(conn, conn)
++	}()
++
++	rawLn, err := net.Listen("tcp4", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	flaky := &flakyListener{Listener: rawLn}
++	flaky.failLeft.Store(2)
++
++	p, err := NewSocks5(hostDialer{}, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var wg sync.WaitGroup
++	wg.Add(1)
++	go func() {
++		defer wg.Done()
++		_ = p.serveListener(flaky)
++	}()
++
++	client := socks5Connect(t, rawLn.Addr().String(), echoLn.Addr().(*net.TCPAddr))
++	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
++	if _, err := client.Write([]byte("ping")); err != nil {
++		t.Fatal(err)
++	}
++	if got := string(readN(t, client, 4)); got != "ping" {
++		t.Fatalf("got %q, want ping", got)
++	}
++	_ = client.Close()
++
++	_ = p.Close()
++	wg.Wait()
++	if !flaky.closed.Load() {
++		t.Fatal("listener was not closed on Proxy.Close")
++	}
++}
++
++func TestAssociateClearsHandshakeTimeout(t *testing.T) {
++	oldHS := socks5HandshakeTimeout
++	socks5HandshakeTimeout = 100 * time.Millisecond
++	t.Cleanup(func() { socks5HandshakeTimeout = oldHS })
++
++	echo, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer echo.Close()
++	go func() {
++		b := make([]byte, 1500)
++		for {
++			n, a, err := echo.ReadFromUDP(b)
++			if err != nil {
++				return
++			}
++			_, _ = echo.WriteToUDP(b[:n], a)
++		}
++	}()
++
++	_, proxyAddr := startTestProxy(t, hostDialer{})
++	ctrl, err := net.DialTimeout("tcp4", proxyAddr, 3*time.Second)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer ctrl.Close()
++	_ = ctrl.SetDeadline(time.Now().Add(3 * time.Second))
++	_, _ = ctrl.Write([]byte{5, 1, 0})
++	if b := readN(t, ctrl, 2); !bytes.Equal(b, []byte{5, 0}) {
++		t.Fatalf("greeting %v", b)
++	}
++	_, _ = ctrl.Write([]byte{5, 3, 0, 1, 0, 0, 0, 0, 0, 0})
++	rep := readN(t, ctrl, 10)
++	if rep[1] != statute.RepSuccess {
++		t.Fatalf("associate refused %v", rep)
++	}
++	_ = ctrl.SetDeadline(time.Time{})
++
++	// Sleep past socks5HandshakeTimeout: the association must still be alive.
++	time.Sleep(200 * time.Millisecond)
++
++	u, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IP(rep[4:8]), Port: int(rep[8])<<8 | int(rep[9])})
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer u.Close()
++	dg, err := statute.NewDatagram(echo.LocalAddr().String(), []byte("pong"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := u.Write(dg.Bytes()); err != nil {
++		t.Fatal(err)
++	}
++	_ = u.SetReadDeadline(time.Now().Add(2 * time.Second))
++	b := make([]byte, 1500)
++	n, err := u.Read(b)
++	if err != nil {
++		t.Fatalf("UDP relay died after handshake timeout: %v", err)
++	}
++	back, err := statute.ParseDatagram(b[:n])
++	if err != nil || string(back.Data) != "pong" {
++		t.Fatalf("got %q, %v", back.Data, err)
++	}
++}
+--- netbird_orig/client/iface/netstack/connect.go
++++ netbird_src/client/iface/netstack/connect.go
+@@ -0,0 +1,179 @@
++package netstack
++
++// connect.go — BirdSocks: SOCKS5 TCP CONNECT handler. go-socks5's own
++// handleConnect dials with an unbounded context and waits forever for both
++// copy directions when one side finishes cleanly (io.EOF): when a local
++// client closes a connection whose remote peer or netstack endpoint stays
++// silent, ServeConn never returns, defer conn.Close never runs, and accepted
++// sockets accumulate in CLOSE_WAIT. This handler clears the handshake
++// deadline, bounds the dial, propagates half-close with a bounded idle drain,
++// and closes both ends on error so neither sockets nor goroutines leak.
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"io"
++	"net"
++	"os"
++	"strings"
++	"sync"
++	"sync/atomic"
++	"time"
++
++	"github.com/things-go/go-socks5"
++	"github.com/things-go/go-socks5/statute"
++)
++
++var (
++	// socks5DialTimeout bounds outbound TCP dials (and UDP name dials) so an
++	// unreachable peer cannot hold an accepted client socket indefinitely.
++	socks5DialTimeout = 15 * time.Second
++
++	// socks5HalfCloseTimeout bounds how long the reverse direction may remain
++	// idle after one side cleanly closes (EOF). Active streaming refreshes the
++	// deadline; a silent peer is torn down so the client socket never stays in
++	// CLOSE_WAIT.
++	socks5HalfCloseTimeout = 5 * time.Second
++)
++
++var relayBufPool = sync.Pool{
++	New: func() any {
++		b := make([]byte, 32*1024)
++		return &b
++	},
++}
++
++type closeWriter interface {
++	CloseWrite() error
++}
++
++func connectHandler(dialer Dialer) func(ctx context.Context, w io.Writer, req *socks5.Request) error {
++	return func(ctx context.Context, w io.Writer, req *socks5.Request) error {
++		dialTimeout := socks5DialTimeout
++		halfCloseTimeout := socks5HalfCloseTimeout
++
++		clientConn, _ := w.(net.Conn)
++		if clientConn != nil {
++			_ = clientConn.SetDeadline(time.Time{})
++		}
++
++		dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
++		target, err := dialer.Dial(dialCtx, "tcp", req.DestAddr.String())
++		cancel()
++		if err != nil {
++			resp := statute.RepHostUnreachable
++			msg := err.Error()
++			if strings.Contains(msg, "refused") {
++				resp = statute.RepConnectionRefused
++			} else if strings.Contains(msg, "network is unreachable") {
++				resp = statute.RepNetworkUnreachable
++			}
++			if err := socks5.SendReply(w, resp, nil); err != nil {
++				return fmt.Errorf("failed to send reply, %v", err)
++			}
++			return fmt.Errorf("connect to %v failed, %v", req.RawDestAddr, err)
++		}
++		defer target.Close()
++
++		if err := socks5.SendReply(w, statute.RepSuccess, target.LocalAddr()); err != nil {
++			return fmt.Errorf("failed to send reply, %v", err)
++		}
++
++		return relayTCP(clientConn, w, req.Reader, target, halfCloseTimeout)
++	}
++}
++
++func relayTCP(clientConn net.Conn, clientWriter io.Writer, clientReader io.Reader, target net.Conn, halfCloseTimeout time.Duration) error {
++	var halfClosed atomic.Bool
++	var wg sync.WaitGroup
++	errCh := make(chan error, 2)
++
++	copyHalf := func(dst io.Writer, dstConn net.Conn, src io.Reader, srcConn net.Conn) {
++		defer wg.Done()
++		err := copyLoop(dst, dstConn, src, srcConn, &halfClosed, halfCloseTimeout)
++		if err == nil {
++			if cw, ok := dst.(closeWriter); ok {
++				_ = cw.CloseWrite()
++			}
++			halfClosed.Store(true)
++			deadline := time.Now().Add(halfCloseTimeout)
++			if dstConn != nil {
++				_ = dstConn.SetReadDeadline(deadline)
++			}
++			if srcConn != nil {
++				_ = srcConn.SetWriteDeadline(deadline)
++			}
++		} else {
++			_ = target.Close()
++			if clientConn != nil {
++				_ = clientConn.Close()
++			}
++		}
++		errCh <- err
++	}
++
++	wg.Add(2)
++	go copyHalf(target, target, clientReader, clientConn)
++	go copyHalf(clientWriter, clientConn, target, target)
++	wg.Wait()
++	close(errCh)
++
++	var firstErr error
++	for e := range errCh {
++		if e == nil {
++			continue
++		}
++		// An idle timeout after the peer already closed cleanly is expected
++		// half-close cleanup, not a proxy error.
++		if halfClosed.Load() && isTimeoutErr(e) {
++			continue
++		}
++		if errors.Is(e, net.ErrClosed) {
++			continue
++		}
++		if firstErr == nil {
++			firstErr = e
++		}
++	}
++	return firstErr
++}
++
++func copyLoop(dst io.Writer, dstConn net.Conn, src io.Reader, srcConn net.Conn, halfClosed *atomic.Bool, halfCloseTimeout time.Duration) error {
++	bp := relayBufPool.Get().(*[]byte)
++	defer relayBufPool.Put(bp)
++	buf := *bp
++
++	for {
++		if halfClosed.Load() && srcConn != nil {
++			_ = srcConn.SetReadDeadline(time.Now().Add(halfCloseTimeout))
++		}
++		n, rerr := src.Read(buf)
++		if n > 0 {
++			if halfClosed.Load() && dstConn != nil {
++				_ = dstConn.SetWriteDeadline(time.Now().Add(halfCloseTimeout))
++			}
++			nw, werr := dst.Write(buf[:n])
++			if werr != nil {
++				return werr
++			}
++			if nw != n {
++				return io.ErrShortWrite
++			}
++		}
++		if rerr != nil {
++			if errors.Is(rerr, io.EOF) {
++				return nil
++			}
++			return rerr
++		}
++	}
++}
++
++func isTimeoutErr(err error) bool {
++	if errors.Is(err, os.ErrDeadlineExceeded) {
++		return true
++	}
++	var ne net.Error
++	return errors.As(err, &ne) && ne.Timeout()
++}
 --- netbird_orig/client/iface/netstack/tun.go
 +++ netbird_src/client/iface/netstack/tun.go
 @@ -18,8 +18,11 @@
@@ -237,7 +845,7 @@
  	}
 --- netbird_orig/client/iface/netstack/route.go
 +++ netbird_src/client/iface/netstack/route.go
-@@ -0,0 +1,269 @@
+@@ -0,0 +1,271 @@
 +package netstack
 +
 +// route.go — BirdSocks: which destinations the SOCKS5 proxy sends through
@@ -464,7 +1072,9 @@
 +			return ctx, ip, nil
 +		}
 +	}
-+	ips, err := net.DefaultResolver.LookupIP(ctx, "ip", name)
++	tctx, cancel = context.WithTimeout(ctx, 5*time.Second)
++	ips, err := net.DefaultResolver.LookupIP(tctx, "ip", name)
++	cancel()
 +	if err != nil {
 +		return ctx, nil, err
 +	}
@@ -1739,7 +2349,7 @@
 +}
 --- netbird_orig/client/iface/netstack/associate.go
 +++ netbird_src/client/iface/netstack/associate.go
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,161 @@
 +package netstack
 +
 +// associate.go — BirdSocks: SOCKS5 UDP ASSOCIATE. go-socks5's own handler
@@ -1768,6 +2378,9 @@
 +
 +func associateHandler(dialer Dialer) func(ctx context.Context, w io.Writer, req *socks5.Request) error {
 +	return func(ctx context.Context, w io.Writer, req *socks5.Request) error {
++		if c, ok := w.(net.Conn); ok {
++			_ = c.SetDeadline(time.Time{})
++		}
 +		local, _ := req.LocalAddr.(*net.TCPAddr)
 +		client, _ := req.RemoteAddr.(*net.TCPAddr)
 +		if local == nil || client == nil {
@@ -1860,7 +2473,9 @@
 +		t, ok := targets[key]
 +		mu.Unlock()
 +		if !ok {
-+			conn, err := dialer.Dial(ctx, "udp", pk.DstAddr.String())
++			dialCtx, cancel := context.WithTimeout(ctx, socks5DialTimeout)
++			conn, err := dialer.Dial(dialCtx, "udp", pk.DstAddr.String())
++			cancel()
 +			if err != nil {
 +				log.Debugf("socks5 udp: %s: %v", pk.DstAddr.String(), err)
 +				continue
@@ -2262,7 +2877,7 @@
 +
 +// dialFunc is the plain dial a fallback dial is made of; tests replace it.
 +var dialFunc = func(ctx context.Context, network, addr string) (net.Conn, error) {
-+	var d net.Dialer
++	d := net.Dialer{Timeout: socks5DialTimeout}
 +	return d.DialContext(ctx, network, addr)
 +}
 +
@@ -2458,7 +3073,7 @@
 +}
 --- netbird_orig/client/iface/netstack/front.go
 +++ netbird_src/client/iface/netstack/front.go
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,205 @@
 +package netstack
 +
 +// front.go — BirdSocks: the SOCKS5 proxy and the DNS proxy belong to the
@@ -2645,7 +3260,9 @@
 +	if b := waitBackend(ctx, backendWaitDial); b != nil {
 +		return b.resolver.Resolve(ctx, name)
 +	}
-+	ips, err := net.DefaultResolver.LookupIP(ctx, "ip", name)
++	tctx, cancel := context.WithTimeout(ctx, 5*time.Second)
++	ips, err := net.DefaultResolver.LookupIP(tctx, "ip", name)
++	cancel()
 +	if err != nil {
 +		return ctx, nil, err
 +	}

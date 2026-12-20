@@ -34,6 +34,8 @@ make_patch() {
 make_patch 01-socks5-birdsocks.patch \
     client/iface/netstack/env.go \
     client/iface/netstack/proxy.go \
+    client/iface/netstack/proxy_test.go \
+    client/iface/netstack/connect.go \
     client/iface/netstack/tun.go \
     client/iface/netstack/dialer.go \
     client/iface/netstack/route.go \
