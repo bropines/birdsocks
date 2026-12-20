@@ -33,11 +33,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,7 +50,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -65,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.AppIcons
 import io.github.bropines.birdsocks.core.launchIO
+import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.HelpText
 import io.github.bropines.birdsocks.ui.rememberFullSheetState
 import kotlinx.coroutines.launch
@@ -113,23 +111,12 @@ internal fun AppIconRow() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppIconSheet(selected: AppIcons.Variant, onPick: (AppIcons.Variant) -> Unit, onDismiss: () -> Unit) {
-    // The parent's, all three: the sheet's own window answers in the system
-    // language — see wrapContextWithLocale().
-    val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val resources = LocalResources.current
     val sheetState = rememberFullSheetState()
     val scope = rememberCoroutineScope()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        CompositionLocalProvider(
-            LocalContext provides context,
-            LocalConfiguration provides configuration,
-            LocalResources provides resources
-        ) {
-            AppIconSheetContent(selected) { v ->
-                onPick(v)
-                scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
-            }
+    AppModalSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        AppIconSheetContent(selected) { v ->
+            onPick(v)
+            scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
         }
     }
 }

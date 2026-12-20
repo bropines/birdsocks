@@ -59,6 +59,7 @@ fun DiagnosticToolsCard(running: Boolean) {
  * details in one archive — uploaded to NetBird for support (the key goes to
  * the clipboard) or saved as a zip. Anonymized by default.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DebugBundleDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -103,24 +104,37 @@ fun DebugBundleDialog(onDismiss: () -> Unit) {
         }
     }
 
-    AlertDialog(
+    val sheetState = rememberGuardedSheetState { target -> !busy || target != SheetValue.Hidden }
+    AppModalSheet(
         onDismissRequest = { if (!busy) onDismiss() },
-        icon = { Icon(Icons.Default.Inventory2, null) },
-        title = { Text(context.getString(R.string.nb_bundle_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(context.getString(R.string.nb_bundle_desc), style = MaterialTheme.typography.bodyMedium)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = anonymize, onCheckedChange = { anonymize = it }, enabled = !busy)
-                    Text(context.getString(R.string.nb_bundle_anonymize))
-                }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        sheetState = sheetState,
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = !busy,
+            shouldDismissOnClickOutside = !busy,
+        ),
+    ) {
+        SheetHeader(
+            title = context.getString(R.string.nb_bundle_title),
+            onClose = if (!busy) onDismiss else null,
+            closeContentDescription = context.getString(R.string.action_close),
+        )
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(context.getString(R.string.nb_bundle_desc), style = MaterialTheme.typography.bodyMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = anonymize, onCheckedChange = { anonymize = it }, enabled = !busy)
+                Text(context.getString(R.string.nb_bundle_anonymize))
             }
-        },
-        confirmButton = { TextButton(enabled = !busy, onClick = { build(upload = true) }) { Text(context.getString(R.string.nb_bundle_upload)) } },
-        dismissButton = { TextButton(enabled = !busy, onClick = { build(upload = false) }) { Text(context.getString(R.string.nb_bundle_save)) } }
-    )
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
+        SheetActionRow {
+            TextButton(enabled = !busy, onClick = { build(upload = false) }) { Text(context.getString(R.string.nb_bundle_save)) }
+            Button(enabled = !busy, onClick = { build(upload = true) }) { Text(context.getString(R.string.nb_bundle_upload)) }
+        }
+    }
 }
 
 private val CAPTURE_SECONDS = listOf(10, 30, 60, 120)
@@ -129,6 +143,7 @@ private val CAPTURE_SECONDS = listOf(10, 30, 60, 120)
  * Records the tunnel's packets for a while as a .pcap file — what Wireshark
  * opens — and saves it where the user picks.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CaptureDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -186,35 +201,43 @@ fun CaptureDialog(onDismiss: () -> Unit) {
         }
     }
 
-    AlertDialog(
+    val sheetState = rememberGuardedSheetState { target -> !running || target != SheetValue.Hidden }
+    AppModalSheet(
         onDismissRequest = { if (!running) onDismiss() },
-        icon = { Icon(Icons.Default.Sensors, null) },
-        title = { Text(context.getString(R.string.nb_capture_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(context.getString(R.string.nb_capture_desc), style = MaterialTheme.typography.bodySmall)
-                SlidingSegmentedChips(
-                    options = CAPTURE_SECONDS.map { context.getString(R.string.nb_capture_seconds, it) },
-                    selectedIndex = CAPTURE_SECONDS.indexOf(seconds).coerceAtLeast(0),
-                    onOptionSelected = { if (!running) seconds = CAPTURE_SECONDS[it] },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = filter, onValueChange = { filter = it }, enabled = !running, singleLine = true,
-                    label = { Text(context.getString(R.string.nb_capture_filter)) },
-                    supportingText = { Text(context.getString(R.string.nb_capture_filter_desc)) }
-                )
-                if (running) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(context.getString(R.string.nb_capture_progress, bytes / 1024), style = MaterialTheme.typography.bodySmall)
-                }
-                message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        sheetState = sheetState,
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = !running,
+            shouldDismissOnClickOutside = !running,
+        ),
+    ) {
+        SheetHeader(title = context.getString(R.string.nb_capture_title))
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(context.getString(R.string.nb_capture_desc), style = MaterialTheme.typography.bodySmall)
+            SlidingSegmentedChips(
+                options = CAPTURE_SECONDS.map { context.getString(R.string.nb_capture_seconds, it) },
+                selectedIndex = CAPTURE_SECONDS.indexOf(seconds).coerceAtLeast(0),
+                onOptionSelected = { if (!running) seconds = CAPTURE_SECONDS[it] },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = filter, onValueChange = { filter = it }, enabled = !running, singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(context.getString(R.string.nb_capture_filter)) },
+                supportingText = { Text(context.getString(R.string.nb_capture_filter_desc)) }
+            )
+            if (running) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(context.getString(R.string.nb_capture_progress, bytes / 1024), style = MaterialTheme.typography.bodySmall)
             }
-        },
-        confirmButton = {
+            message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        }
+        SheetActionRow {
+            TextButton(enabled = !running, onClick = onDismiss) { Text(context.getString(R.string.action_cancel)) }
             if (running) TextButton(enabled = sub != null, onClick = { sub?.cancel() }) { Text(context.getString(R.string.nb_capture_stop)) }
-            else TextButton(onClick = ::start) { Text(context.getString(R.string.nb_capture_start)) }
-        },
-        dismissButton = { TextButton(enabled = !running, onClick = onDismiss) { Text(context.getString(R.string.action_cancel)) } }
-    )
+            else Button(onClick = ::start) { Text(context.getString(R.string.nb_capture_start)) }
+        }
+    }
 }

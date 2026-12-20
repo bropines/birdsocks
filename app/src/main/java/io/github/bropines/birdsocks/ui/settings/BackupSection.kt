@@ -33,8 +33,13 @@ import io.github.bropines.birdsocks.core.BirdSocksApp
 import io.github.bropines.birdsocks.core.AppLanguages
 import io.github.bropines.birdsocks.core.AppLocale
 import io.github.bropines.birdsocks.core.GlobalSettings
+import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.SettingsCard
 import io.github.bropines.birdsocks.ui.SettingsClickableItem
+import io.github.bropines.birdsocks.ui.SheetActionRow
+import io.github.bropines.birdsocks.ui.SheetHeader
+import io.github.bropines.birdsocks.ui.SheetScrollBody
+import io.github.bropines.birdsocks.ui.rememberGuardedSheetState
 import io.github.bropines.birdsocks.ui.theme.findActivity
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -49,6 +54,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * app's scope (core/Backup.kt), so leaving the screen does not cut a restore
  * in half; reading a picked file only looks, and runs in the screen's.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun BackupSection(env: SettingsEnv) {
     val context = LocalContext.current
@@ -235,35 +241,34 @@ internal fun BackupSection(env: SettingsEnv) {
         val strEverything = stringResource(R.string.backup_scope_everything)
         val strEverythingDesc = stringResource(R.string.backup_scope_everything_desc)
         val strWarning = stringResource(R.string.backup_scope_warning)
-        AlertDialog(
-            onDismissRequest = { full = null },
-            icon = { Icon(Icons.Default.SettingsBackupRestore, null) },
-            title = { Text(strTitle) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(strText, style = MaterialTheme.typography.bodyMedium)
-                    Column(Modifier.selectableGroup().padding(top = 8.dp)) {
-                        ScopeOption(!everything, strSettings, strSettingsDesc) { everything = false }
-                        ScopeOption(everything, strEverything, strEverythingDesc) { everything = true }
-                    }
-                    if (everything) {
-                        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Top) {
-                            Icon(Icons.Default.Warning, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
-                            Spacer(Modifier.width(8.dp))
-                            Text(strWarning, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                        }
+        AppModalSheet(onDismissRequest = { full = null }) {
+            SheetHeader(title = strTitle)
+            SheetScrollBody(
+                modifier = Modifier.weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(strText, style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.selectableGroup().padding(top = 8.dp)) {
+                    ScopeOption(!everything, strSettings, strSettingsDesc) { everything = false }
+                    ScopeOption(everything, strEverything, strEverythingDesc) { everything = true }
+                }
+                if (everything) {
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Top) {
+                        Icon(Icons.Default.Warning, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.width(8.dp))
+                        Text(strWarning, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
+            }
+            SheetActionRow {
+                TextButton(onClick = { full = null }) { Text(strCancel) }
+                Button(onClick = {
                     full = null
                     if (everything) restore(banner = false) { Backup.restoreEverything(context, backup) }
                     else restore(banner = true) { Backup.restoreSettings(context, backup.prefs, secrets = true) }
                 }) { Text(strRestore) }
-            },
-            dismissButton = { TextButton(onClick = { full = null }) { Text(strCancel) } }
-        )
+            }
+        }
     }
 }
 
@@ -292,6 +297,7 @@ private fun ScopeOption(selected: Boolean, title: String, description: String, o
  * cannot be recovered, so a typo in it would lose the backup. Strings come in
  * resolved, as for every dialog here.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PasswordDialog(
     title: String,
@@ -314,51 +320,57 @@ private fun PasswordDialog(
     val ready = !busy && password.isNotEmpty() && (repeatLabel == null || repeat == password)
     val transformation = if (visible) VisualTransformation.None else PasswordVisualTransformation()
     val keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false)
-    AlertDialog(
+    val sheetState = rememberGuardedSheetState(confirmValueChange = { !busy || it != SheetValue.Hidden })
+    AppModalSheet(
         onDismissRequest = { if (!busy) onDismiss() },
-        icon = { Icon(Icons.Default.Key, null) },
-        title = { Text(title) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(text, style = MaterialTheme.typography.bodyMedium)
+        sheetState = sheetState,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !busy),
+    ) {
+        SheetHeader(title = title)
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(text, style = MaterialTheme.typography.bodyMedium)
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text(label) },
+                singleLine = true,
+                enabled = !busy,
+                isError = error != null,
+                visualTransformation = transformation,
+                keyboardOptions = keyboard,
+                trailingIcon = {
+                    IconButton(onClick = { visible = !visible }) {
+                        Icon(if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility, showLabel)
+                    }
+                },
+                supportingText = error?.let { { Text(it) } },
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (repeatLabel != null) {
                 OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text(label) },
+                    value = repeat,
+                    onValueChange = { repeat = it },
+                    label = { Text(repeatLabel) },
                     singleLine = true,
-                    enabled = !busy,
-                    isError = error != null,
+                    isError = differs,
                     visualTransformation = transformation,
                     keyboardOptions = keyboard,
-                    trailingIcon = {
-                        IconButton(onClick = { visible = !visible }) {
-                            Icon(if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility, showLabel)
-                        }
-                    },
-                    supportingText = error?.let { { Text(it) } },
+                    supportingText = if (differs) { { Text(mismatch) } } else null,
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (repeatLabel != null) {
-                    OutlinedTextField(
-                        value = repeat,
-                        onValueChange = { repeat = it },
-                        label = { Text(repeatLabel) },
-                        singleLine = true,
-                        isError = differs,
-                        visualTransformation = transformation,
-                        keyboardOptions = keyboard,
-                        supportingText = if (differs) { { Text(mismatch) } } else null,
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-        },
-        confirmButton = { TextButton(enabled = ready, onClick = { onConfirm(password.toCharArray()) }) { Text(confirm) } },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(cancel) } }
-    )
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        SheetActionRow {
+            TextButton(enabled = !busy, onClick = onDismiss) { Text(cancel) }
+            Button(enabled = ready, onClick = { onConfirm(password.toCharArray()) }) { Text(confirm) }
+        }
+    }
 }
 
 /** For file names: 2026-10-04. */

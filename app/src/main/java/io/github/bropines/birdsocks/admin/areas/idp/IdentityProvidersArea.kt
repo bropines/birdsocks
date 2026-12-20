@@ -9,20 +9,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -43,7 +42,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.admin.AdminHost
@@ -64,8 +62,11 @@ import io.github.bropines.birdsocks.admin.ui.ErrorCard
 import io.github.bropines.birdsocks.admin.ui.ListSort
 import io.github.bropines.birdsocks.admin.ui.LoadableContent
 import io.github.bropines.birdsocks.admin.ui.PreviewAdminHost
-import io.github.bropines.birdsocks.admin.ui.rememberParentLocals
+import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.HelpText
+import io.github.bropines.birdsocks.ui.SheetActionRow
+import io.github.bropines.birdsocks.ui.SheetHeader
+import io.github.bropines.birdsocks.ui.SheetScrollBody
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 
 /** Identity providers: where people sign in. Read-mostly; client secrets are sent, never shown. */
@@ -150,10 +151,10 @@ internal fun IdentityProvidersContent(host: AdminHost, creating: Boolean = false
 }
 
 /** A new provider, or [existing] changed; the client secret is asked for each time (the API requires it and never returns it). */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProviderDialog(host: AdminHost, existing: ApiIdentityProvider?, onDismiss: () -> Unit, onSave: (ApiIdentityProviderRequest) -> Unit) {
     val ctx = LocalContext.current
-    val parent = rememberParentLocals()
     var type by remember { mutableStateOf(existing?.type?.takeIf { it in IdentityProviderChanges.TYPES } ?: "oidc") }
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var issuer by remember { mutableStateOf(existing?.issuer.orEmpty()) }
@@ -161,38 +162,40 @@ private fun ProviderDialog(host: AdminHost, existing: ApiIdentityProvider?, onDi
     var secret by remember { mutableStateOf("") }
     SecureWindow()
     val request = ApiIdentityProviderRequest(type, name.trim(), issuer.trim(), clientId.trim(), secret)
-    AlertDialog(
+    AppModalSheet(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = { Text(ctx.getString(if (existing == null) R.string.admin_idp_create else R.string.admin_idp_edit)) },
-        text = {
-            parent.Provide {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.admin_idp_type), Modifier.weight(1f))
-                        RolePicker(type, IdentityProviderChanges.TYPES, enabled = true, onPick = { type = it })
-                    }
-                    OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.admin_idp_name)) }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(
-                        issuer, { issuer = it }, singleLine = true, label = { Text(stringResource(R.string.admin_idp_issuer)) },
-                        isError = issuer.isNotBlank() && !IdentityProviderChanges.issuerOk(issuer),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(clientId, { clientId = it }, singleLine = true, label = { Text(stringResource(R.string.admin_idp_client_id)) }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(
-                        secret, { secret = it }, singleLine = true, label = { Text(stringResource(R.string.admin_idp_client_secret)) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    HelpText(stringResource(if (existing == null) R.string.admin_idp_secret_note else R.string.admin_idp_secret_again), lines = 3)
-                }
+        properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
+    ) {
+        SheetHeader(title = ctx.getString(if (existing == null) R.string.admin_idp_create else R.string.admin_idp_edit))
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.Top,
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.admin_idp_type), Modifier.weight(1f))
+                RolePicker(type, IdentityProviderChanges.TYPES, enabled = true, onPick = { type = it })
             }
-        },
-        confirmButton = { TextButton(enabled = IdentityProviderChanges.requestOk(request) && !host.changeBusy, onClick = { onSave(request) }) { Text(ctx.getString(R.string.action_save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) } },
-    )
+            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.admin_idp_name)) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                issuer, { issuer = it }, singleLine = true, label = { Text(stringResource(R.string.admin_idp_issuer)) },
+                isError = issuer.isNotBlank() && !IdentityProviderChanges.issuerOk(issuer),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(clientId, { clientId = it }, singleLine = true, label = { Text(stringResource(R.string.admin_idp_client_id)) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                secret, { secret = it }, singleLine = true, label = { Text(stringResource(R.string.admin_idp_client_secret)) },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            HelpText(stringResource(if (existing == null) R.string.admin_idp_secret_note else R.string.admin_idp_secret_again), lines = 3)
+        }
+        SheetActionRow {
+            TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) }
+            TextButton(enabled = IdentityProviderChanges.requestOk(request) && !host.changeBusy, onClick = { onSave(request) }) { Text(ctx.getString(R.string.action_save)) }
+        }
+    }
 }
 
 @Preview

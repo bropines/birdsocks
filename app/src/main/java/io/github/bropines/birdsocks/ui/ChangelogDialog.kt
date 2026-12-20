@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
  * when the app is and that file has the version. Shown once after an update from
  * MainActivity, and on demand from the About dialog.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ChangelogDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -37,47 +37,51 @@ fun ChangelogDialog(onDismiss: () -> Unit) {
         section = withContext(Dispatchers.IO) { Changelog.latest(context, language) }
         loaded = true
     }
-    val maxHeight = (configuration.screenHeightDp * 0.6f).dp
+    val sheetState = if (configuration.screenHeightDp >= 520) {
+        rememberBottomSheetState(
+            initialValue = if (LocalDemo.current != null) SheetValue.Expanded else SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
+        )
+    } else {
+        rememberFullSheetState()
+    }
 
-    // Strings come from the parent context, not stringResource(): the dialog is a window
-    // of its own, where that follows the system language — see wrapContextWithLocale().
-    AlertDialog(
+    AppModalSheet(
         onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.NewReleases, null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    val s = section
-                    Text(if (s != null) context.getString(R.string.whats_new_title, s.version) else context.getString(R.string.about_whats_new))
-                    s?.date?.takeIf { it.isNotEmpty() }?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-                    }
+        sheetState = sheetState,
+    ) {
+        val s = section
+        SheetHeader(
+            title = if (s != null) context.getString(R.string.whats_new_title, s.version) else context.getString(R.string.about_whats_new),
+            subtitle = s?.date?.takeIf { it.isNotEmpty() },
+            onClose = onDismiss,
+            closeContentDescription = context.getString(R.string.action_close),
+        )
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when {
+                !loaded -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    LoadingIndicator(modifier = Modifier.size(24.dp))
+                }
+                s == null -> Text(context.getString(R.string.whats_new_unavailable), color = MaterialTheme.colorScheme.outline)
+                else -> Column(Modifier.fillMaxWidth()) {
+                    ChangelogSectionBody(s)
                 }
             }
-        },
-        text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState())) {
-                val s = section
-                when {
-                    !loaded -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                        LoadingIndicator(modifier = Modifier.size(24.dp))
-                    }
-                    s == null -> Text(context.getString(R.string.whats_new_unavailable), color = MaterialTheme.colorScheme.outline)
-                    else -> ChangelogSectionBody(s)
-                }
+            TextButton(
+                onClick = {
+                    openUrl(context, if (language == "ru") Changelog.FULL_CHANGELOG_URL_RU else Changelog.FULL_CHANGELOG_URL)
+                    onDismiss()
+                },
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                Text(context.getString(R.string.whats_new_full))
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                openUrl(context, if (language == "ru") Changelog.FULL_CHANGELOG_URL_RU else Changelog.FULL_CHANGELOG_URL)
-                onDismiss()
-            }) { Text(context.getString(R.string.whats_new_full)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(context.getString(R.string.action_close)) }
         }
-    )
+        SheetFooterSpacer()
+    }
 }
 
 /** One changelog section: its groups as headings, its items as bullets, inline `code` and **bold**. */

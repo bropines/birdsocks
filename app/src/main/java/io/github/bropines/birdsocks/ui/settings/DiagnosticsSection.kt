@@ -1,13 +1,14 @@
 package io.github.bropines.birdsocks.ui.settings
 
 import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,6 +29,7 @@ import io.github.bropines.birdsocks.core.LinkMtu
 import io.github.bropines.birdsocks.core.Netbird
 import io.github.bropines.birdsocks.core.NetbirdState
 import io.github.bropines.birdsocks.core.SlidingSegmentedChips
+import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.DiagnosticsActivity
 import io.github.bropines.birdsocks.ui.HelpText
 import io.github.bropines.birdsocks.ui.LogsActivity
@@ -36,6 +38,10 @@ import io.github.bropines.birdsocks.ui.SettingsCard
 import io.github.bropines.birdsocks.ui.SettingsClickableItem
 import io.github.bropines.birdsocks.ui.SettingsEditItem
 import io.github.bropines.birdsocks.ui.SettingsSwitchItem
+import io.github.bropines.birdsocks.ui.SheetActionRow
+import io.github.bropines.birdsocks.ui.SheetFooterSpacer
+import io.github.bropines.birdsocks.ui.SheetHeader
+import io.github.bropines.birdsocks.ui.SheetScrollBody
 import io.github.bropines.birdsocks.ui.settingAnchor
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.put
@@ -45,6 +51,7 @@ import kotlinx.serialization.json.put
  * environment, whether the server may ask for a debug bundle, and the way to
  * the Diagnostics screen and the logs.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun DiagnosticsSection(env: SettingsEnv) {
     val context = LocalContext.current
@@ -104,29 +111,31 @@ internal fun DiagnosticsSection(env: SettingsEnv) {
 
         if (showExposure) {
             val items = remember { Exposure.read(context) }
-            AlertDialog(
-                onDismissRequest = { showExposure = false },
-                title = { Text(context.getString(R.string.nb_settings_exposure)) },
-                text = {
-                    Column {
-                        items.forEach { item ->
-                            Text(
-                                "[${item.scope}] ${item.label}: ${item.detail}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (item.active && item.scope == Exposure.Scope.LAN && !item.authenticated)
-                                    MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(vertical = 3.dp)
-                            )
-                        }
+            val title = stringResource(R.string.nb_settings_exposure)
+            AppModalSheet(onDismissRequest = { showExposure = false }) {
+                SheetHeader(title = title, onClose = { showExposure = false })
+                SheetScrollBody(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items.forEach { item ->
+                        Text(
+                            "[${item.scope}] ${item.label}: ${item.detail}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (item.active && item.scope == Exposure.Scope.LAN && !item.authenticated)
+                                MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
                     }
-                },
-                confirmButton = {
-                    TextButton(onClick = { showExposure = false }) { Text(context.getString(android.R.string.ok)) }
                 }
-            )
+                SheetFooterSpacer()
+            }
         }
 
         if (showReport) {
+            val title = stringResource(R.string.nb_report_title)
+            val shareLabel = stringResource(R.string.nb_report_share)
+            val copyLabel = stringResource(R.string.nb_report_copy)
             val report = remember {
                 buildString {
                     appendLine("BirdSocks ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH})")
@@ -142,23 +151,22 @@ internal fun DiagnosticsSection(env: SettingsEnv) {
                     appendLine(Exposure.summaryText(context))
                 }
             }
-            AlertDialog(
-                onDismissRequest = { showReport = false },
-                title = { Text(context.getString(R.string.nb_report_title)) },
-                text = { Text(report, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) },
-                dismissButton = {
+            AppModalSheet(onDismissRequest = { showReport = false }) {
+                SheetHeader(title = title, onClose = { showReport = false })
+                SheetScrollBody(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(report, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                }
+                SheetActionRow {
                     TextButton(onClick = {
                         val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
-                        context.startActivity(Intent.createChooser(share, context.getString(R.string.nb_report_title)))
-                    }) { Text(context.getString(R.string.nb_report_share)) }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
+                        context.startActivity(Intent.createChooser(share, title))
+                    }) { Text(shareLabel) }
+                    Button(onClick = {
                         SensitiveClipboard.copy(context, "BirdSocks diagnostics", report, sensitive = false)
                         showReport = false
-                    }) { Text(context.getString(R.string.nb_report_copy)) }
+                    }) { Text(copyLabel) }
                 }
-            )
+            }
         }
     }
 }

@@ -122,6 +122,7 @@ private class PermEntry(
  * The ask itself: a modal, so it costs no dashboard space, and three answers, so
  * "no" can be said once and for good.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AutostartAskDialog(onAnswered: () -> Unit) {
     val context = LocalContext.current
@@ -139,60 +140,62 @@ fun AutostartAskDialog(onAnswered: () -> Unit) {
     val strPermAskAll = stringResource(R.string.perm_ask_all)
     val strPermAskGrant = stringResource(R.string.perm_ask_grant)
     val strPermAskLater = stringResource(R.string.perm_ask_later)
-    AlertDialog(
-        onDismissRequest = { answer() },
-        icon = { Icon(Icons.Default.PowerSettingsNew, contentDescription = null) },
-        title = { Text(strPermAskTitle) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(strPermAskText, style = MaterialTheme.typography.bodyMedium)
-                // The whole row toggles, so the label is a target too, not just
-                // the 20dp box.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable { neverAgain = !neverAgain }
-                        .padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(checked = neverAgain, onCheckedChange = { neverAgain = it })
-                    Text(
-                        strPermAskNever,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(start = 4.dp)
-                    )
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                // Leaves for another screen of ours, so a chevron rather than the
-                // outward arrow the system-settings action carries.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable {
-                            answer()
-                            context.startActivity(Intent(context, PermissionsActivity::class.java))
-                        }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        strPermAskAll,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+    AppModalSheet(onDismissRequest = { answer() }) {
+        SheetHeader(title = strPermAskTitle)
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(strPermAskText, style = MaterialTheme.typography.bodyMedium)
+            // The whole row toggles, so the label is a target too, not just
+            // the 20dp box.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable { neverAgain = !neverAgain }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(checked = neverAgain, onCheckedChange = { neverAgain = it })
+                Text(
+                    strPermAskNever,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
             }
-        },
-        confirmButton = {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            // Leaves for another screen of ours, so a chevron rather than the
+            // outward arrow the system-settings action carries.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable {
+                        answer()
+                        context.startActivity(Intent(context, PermissionsActivity::class.java))
+                    }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    strPermAskAll,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        SheetActionRow {
+            TextButton(onClick = { answer() }) {
+                Text(strPermAskLater)
+            }
             // Filled, because it is the answer we want, and marked as leaving the
             // app: it lands in the system's own autostart screen.
             Button(onClick = {
@@ -208,13 +211,8 @@ fun AutostartAskDialog(onAnswered: () -> Unit) {
                         .size(16.dp)
                 )
             }
-        },
-        dismissButton = {
-            TextButton(onClick = { answer() }) {
-                Text(strPermAskLater)
-            }
         }
-    )
+    }
 }
 
 class PermissionsActivity : ComponentActivity() {

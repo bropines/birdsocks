@@ -38,8 +38,12 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.BackEventCompat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.Color
+import io.github.bropines.birdsocks.ui.theme.findActivity
+import kotlinx.coroutines.coroutineScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -359,12 +363,41 @@ fun CompactSearchBar(
 private val BackGestureEasing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
 private const val BACK_MIN_SCALE = 0.9f
 private const val BACK_MAX_X_SHIFT_FRACTION = 1f / 20f
+private const val BACK_EXIT_MS = 200
 private val BackMaxCornerRadius = 28.dp
 private val BackMaxShadow = 8.dp
 private val BackSettleSpec = spring<Float>(
     dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = Spring.StiffnessMediumLow
+    stiffness = Spring.StiffnessLow
 )
+
+/**
+ * True when the platform draws its own predictive-back animation for Activity
+ * transitions (Android 14+ with `enable_back_animation` not set to `"0"`).
+ * HyperOS ships `"0"`, so we fall back to our own slide-out over [BackUnderlay].
+ */
+fun systemAnimatesBack(context: Context): Boolean {
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+    val flag = runCatching {
+        Settings.Global.getString(context.contentResolver, "enable_back_animation")
+    }.getOrNull()
+    return flag != "0"
+}
+
+/**
+ * Ends [activity] without playing its closing transition, so a screen that
+ * already animated off does not flash or fade a second time.
+ */
+@Suppress("DEPRECATION")
+fun finishSoftly(activity: android.app.Activity, finish: () -> Unit) {
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        activity.overrideActivityTransition(android.app.Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        finish()
+    } else {
+        finish()
+        activity.overridePendingTransition(0, 0)
+    }
+}
 
 /**
  * True when the user (or a test harness) has turned system animations off, which is this
@@ -389,15 +422,14 @@ private fun rememberReducedMotion(): Boolean {
  * Wraps a full-screen destination and deals with the predictive back gesture. There are two
  * very different modes and [popsInAppState] picks between them:
  *
- * * **`false` — back merely closes the Activity.** No back callback is installed at all, so the
- *   platform keeps the gesture and plays its own cross-activity animation: the *real* previous
- *   Activity is revealed behind the shrinking window and the system finishes this one. Anything
- *   the screen has to persist before it disappears must happen in a lifecycle hook, because
- *   [onBack] is no longer on the gesture path (it is still used by the toolbar arrow).
+ * * **`false` — back closes the Activity.** When the system animates back itself
+ *   ([systemAnimatesBack]), no callback is installed and the platform runs its own
+ *   cross-activity transition. When it does not (Android < 14, or HyperOS with
+ *   `enable_back_animation = 0`), we intercept the gesture and slide the page off over
+ *   the translucent [BackUnderlay] revealing the real previous Activity.
  * * **`true` (default) — back pops state inside this screen.** The gesture is intercepted and the
- *   transition is drawn here, over a real destination: [previousContent] when the caller can
- *   render the screen underneath, otherwise a calm [targetIcon] + [targetTitle] hint so the user
- *   still sees where back is going. A cancelled gesture springs back to rest instead of snapping.
+ *   transition is drawn here, over [previousContent] when supplied or a calm
+ *   [targetIcon] + [targetTitle] hint. A cancelled gesture springs back to rest instead of snapping.
  */
 @Composable
 fun PredictiveBackContainer(
@@ -409,16 +441,23 @@ fun PredictiveBackContainer(
     popsInAppState: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    if (onBack == null || !popsInAppState) {
-        // Nothing to pop: stay out of the way so the system can animate Activity -> Activity.
+    val context = LocalContext.current
+    val systemAnimates = remember(context) { systemAnimatesBack(context) }
+    if (onBack == null || (!popsInAppState && systemAnimates)) {
+        // Nothing to pop and the platform animates Activity -> Activity itself.
         Box(modifier, propagateMinConstraints = true) { content() }
         return
     }
+
+    val leavesActivity = !popsInAppState
+    val activity = remember(context) { context.findActivity() }
+    val underlay = remember(activity) { leavesActivity && BackUnderlay.showsThrough(activity) }
 
     // The gesture coroutine is cancelled when the user changes their mind, so the settle
     // animation has to run somewhere that survives that.
     val settleScope = rememberCoroutineScope()
     val progress = remember { Animatable(0f) }
+    val exit = remember { Animatable(0f) }
     var swipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
     val reducedMotion = rememberReducedMotion()
 
@@ -428,10 +467,29 @@ fun PredictiveBackContainer(
                 swipeEdge = backEvent.swipeEdge
                 progress.snapTo(backEvent.progress)
             }
-            onBack()
-            settleScope.launch { progress.snapTo(0f) }
+            if (reducedMotion) {
+                if (leavesActivity && activity != null) finishSoftly(activity, onBack) else onBack()
+            } else {
+                coroutineScope {
+                    launch { progress.animateTo(1f, tween(BACK_EXIT_MS, easing = FastOutSlowInEasing)) }
+                    launch { exit.animateTo(1f, tween(BACK_EXIT_MS, easing = FastOutSlowInEasing)) }
+                }
+                if (leavesActivity && activity != null) {
+                    // Leave progress/exit at 1f while the window finishes so it never flashes back.
+                    finishSoftly(activity, onBack)
+                } else {
+                    onBack()
+                    settleScope.launch {
+                        progress.snapTo(0f)
+                        exit.snapTo(0f)
+                    }
+                }
+            }
         } catch (cancelled: CancellationException) {
-            settleScope.launch { progress.animateTo(0f, BackSettleSpec) }
+            settleScope.launch {
+                launch { progress.animateTo(0f, BackSettleSpec) }
+                launch { exit.animateTo(0f, BackSettleSpec) }
+            }
         }
     }
 
@@ -440,14 +498,23 @@ fun PredictiveBackContainer(
     val easedProgress: () -> Float = {
         if (reducedMotion) 0f else BackGestureEasing.transform(progress.value.coerceIn(0f, 1f))
     }
-    val gestureInFlight by remember { derivedStateOf { progress.value > 0.001f } }
+    val gestureInFlight by remember { derivedStateOf { progress.value > 0.001f || exit.value > 0.001f } }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .then(if (underlay) Modifier else Modifier.background(MaterialTheme.colorScheme.background))
     ) {
-        if (gestureInFlight && !reducedMotion) {
+        if (underlay && gestureInFlight && !reducedMotion) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = (easedProgress() * (1f - exit.value)).coerceIn(0f, 1f)
+                    }
+                    .background(Color.Black.copy(alpha = 0.35f))
+            )
+        } else if (gestureInFlight && !reducedMotion) {
             if (previousContent != null) {
                 Box(
                     modifier = Modifier
@@ -476,11 +543,12 @@ fun PredictiveBackContainer(
                     scaleX = scale
                     scaleY = scale
                     val awayFromEdge = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-                    translationX = awayFromEdge * size.width * BACK_MAX_X_SHIFT_FRACTION * p
-                    shape = RoundedCornerShape(BackMaxCornerRadius * p)
+                    translationX = awayFromEdge * size.width * (BACK_MAX_X_SHIFT_FRACTION * p + exit.value)
+                    shape = RoundedCornerShape(BackMaxCornerRadius * (p * 4f).coerceAtMost(1f))
                     clip = true
                     shadowElevation = BackMaxShadow.toPx() * p
                 }
+                .then(if (underlay) Modifier.background(MaterialTheme.colorScheme.background) else Modifier)
         ) {
             content()
         }

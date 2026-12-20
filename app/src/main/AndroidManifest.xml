@@ -210,18 +210,18 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
 
-        <activity android:name=".ui.SettingsActivity" android:exported="false" />
-        <activity android:name=".ui.PermissionsActivity" android:exported="false" />
-        <activity android:name=".ui.LogsActivity" android:exported="false" />
-        <activity android:name=".ui.PeersActivity" android:exported="false" />
+        <activity android:name=".ui.SettingsActivity" android:exported="false" android:theme="@style/Theme.Tailscaled.Page" />
+        <activity android:name=".ui.PermissionsActivity" android:exported="false" android:theme="@style/Theme.Tailscaled.Page" />
+        <activity android:name=".ui.LogsActivity" android:exported="false" android:theme="@style/Theme.Tailscaled.Page" />
+        <activity android:name=".ui.PeersActivity" android:exported="false" android:theme="@style/Theme.Tailscaled.Page" />
         <!-- The admin panel (admin/): reached through AdminPanel and birdsocks://admin, never from outside directly. -->
-        <activity android:name=".admin.AdminActivity" android:exported="false" />
-        <activity android:name=".ui.NetworksActivity" android:exported="false" />
-        <activity android:name=".ui.DnsActivity" android:exported="false" />
-        <activity android:name=".ui.DiagnosticsActivity" android:exported="false" />
-        <activity android:name=".ui.TraceActivity" android:exported="false" />
-        <activity android:name=".ui.LicensesActivity" android:exported="false" />
-        <activity android:name=".ui.ExposeActivity" android:exported="false" />
+        <activity android:name=".admin.AdminActivity" android:exported="false" android:theme="@style/Theme.Tailscaled.Page" />
+        <activity android:name=".ui.NetworksActivity" android:exported="false" android:theme="@style/Theme.Tailscaled.Page" />
+        <activity android:name=".ui.DnsActivity" android:exported="false" android:theme="@style/Theme.Tailscaled.Page" />
+        <activity android:name=".ui.DiagnosticsActivity" android:exported="false" android:theme="@style/Theme.Tailscaled.Page" />
+        <activity android:name=".ui.TraceActivity" android:exported="false" android:theme="@style/Theme.Tailscaled.Page" />
+        <activity android:name=".ui.LicensesActivity" android:exported="false" android:theme="@style/Theme.Tailscaled.Page" />
+        <activity android:name=".ui.ExposeActivity" android:exported="false" android:theme="@style/Theme.Tailscaled.Page" />
         <!-- A task of its own, so a tap on the shortcut or the switch widget does not bring the
              app's task to the front behind it. -->
         <activity android:name=".ui.ToggleActivity" android:exported="false" android:theme="@android:style/Theme.NoDisplay" android:excludeFromRecents="true" android:taskAffinity="" />
@@ -239,7 +239,7 @@
             </intent-filter>
         </service>
         <activity android:name=".core.TunPermissionActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:taskAffinity="" />
-        <activity android:name=".ui.TunExcludedAppsActivity" android:exported="false" />
+        <activity android:name=".ui.TunExcludedAppsActivity" android:exported="false" android:theme="@style/Theme.Tailscaled.Page" />
 
         <service android:name=".core.ProxyTileService" android:exported="true" android:label="BirdSocks" android:icon="@drawable/ic_qs_tile" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

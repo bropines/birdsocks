@@ -11,9 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Delete
@@ -23,7 +21,6 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -76,11 +73,14 @@ import io.github.bropines.birdsocks.admin.ui.MemberField
 import io.github.bropines.birdsocks.admin.ui.MemberOptions
 import io.github.bropines.birdsocks.admin.ui.PreviewAdminHost
 import io.github.bropines.birdsocks.admin.ui.StatusBadge
-import io.github.bropines.birdsocks.admin.ui.rememberParentLocals
 import io.github.bropines.birdsocks.core.SlidingSegmentedChips
+import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.EmptyState
 import io.github.bropines.birdsocks.ui.HelpText
 import io.github.bropines.birdsocks.ui.SettingsSwitchItem
+import io.github.bropines.birdsocks.ui.SheetActionRow
+import io.github.bropines.birdsocks.ui.SheetHeader
+import io.github.bropines.birdsocks.ui.SheetScrollBody
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 
 /** Users: people of the account, their roles and state; link invites on a second tab. [AreaScope.arg] opens one by id. */
@@ -370,10 +370,10 @@ private fun InviteRow(inv: ApiUserInvite, groups: List<ApiGroup>, canRegenerate:
     )
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun InviteDialog(host: AdminHost, onDismiss: () -> Unit, onCreated: (ApiUserInvite) -> Unit) {
     val ctx = LocalContext.current
-    val parent = rememberParentLocals()
     var email by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var role by remember { mutableStateOf(ApiRoles.USER) }
@@ -383,40 +383,38 @@ private fun InviteDialog(host: AdminHost, onDismiss: () -> Unit, onCreated: (Api
     val h = hours.toLongOrNull()
     val hoursOk = h != null && h in 1..(24 * 30)
     val emailOk = email.trim().let { '@' in it && !it.startsWith('@') && !it.endsWith('@') && ' ' !in it }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(ctx.getString(R.string.admin_invite_create)) },
-        text = {
-            parent.Provide {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(email, { email = it }, singleLine = true, label = { Text(stringResource(R.string.admin_user_email)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.admin_user_name)) }, modifier = Modifier.fillMaxWidth())
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.admin_user_role), Modifier.weight(1f))
-                        RolePicker(role, UserRules.grantableRoles, enabled = true, onPick = { role = it })
-                    }
-                    OutlinedTextField(
-                        hours, { hours = it.filter(Char::isDigit).take(3) }, singleLine = true,
-                        label = { Text(stringResource(R.string.admin_invite_hours)) },
-                        isError = !hoursOk,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    MemberField(stringResource(R.string.admin_user_auto_groups), groupOptions, chosen, { chosen = it }, emptyText = stringResource(R.string.admin_user_auto_groups_none))
-                    Spacer(Modifier.height(4.dp))
-                    HelpText(stringResource(R.string.admin_invite_bearer_warning))
-                }
+    AppModalSheet(onDismissRequest = onDismiss) {
+        SheetHeader(title = ctx.getString(R.string.admin_invite_create))
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.Top,
+        ) {
+            OutlinedTextField(email, { email = it }, singleLine = true, label = { Text(stringResource(R.string.admin_user_email)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.admin_user_name)) }, modifier = Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.admin_user_role), Modifier.weight(1f))
+                RolePicker(role, UserRules.grantableRoles, enabled = true, onPick = { role = it })
             }
-        },
-        confirmButton = {
+            OutlinedTextField(
+                hours, { hours = it.filter(Char::isDigit).take(3) }, singleLine = true,
+                label = { Text(stringResource(R.string.admin_invite_hours)) },
+                isError = !hoursOk,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            MemberField(stringResource(R.string.admin_user_auto_groups), groupOptions, chosen, { chosen = it }, emptyText = stringResource(R.string.admin_user_auto_groups_none))
+            Spacer(Modifier.height(4.dp))
+            HelpText(stringResource(R.string.admin_invite_bearer_warning))
+        }
+        SheetActionRow {
+            TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) }
             TextButton(enabled = emailOk && name.isNotBlank() && hoursOk && !host.changeBusy, onClick = {
                 val request = ApiUserInviteCreateRequest(email.trim(), name.trim(), role, chosen, h!! * 3600)
                 host.propose(UserChanges.createInvite(ctx, request, MemberOptions.labels(groupOptions, chosen), onCreated))
             }) { Text(ctx.getString(R.string.admin_invite_create_action)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) } },
-    )
+        }
+    }
 }
 
 @Preview

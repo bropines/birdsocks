@@ -12,22 +12,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Stream
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -50,6 +49,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.SecureFlagPolicy
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.admin.AdminHost
 import io.github.bropines.birdsocks.admin.api.ApiIntegration
@@ -67,8 +67,11 @@ import io.github.bropines.birdsocks.admin.ui.DetailField
 import io.github.bropines.birdsocks.admin.ui.ErrorCard
 import io.github.bropines.birdsocks.admin.ui.LoadableContent
 import io.github.bropines.birdsocks.admin.ui.PreviewAdminHost
-import io.github.bropines.birdsocks.admin.ui.rememberParentLocals
+import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.HelpText
+import io.github.bropines.birdsocks.ui.SheetActionRow
+import io.github.bropines.birdsocks.ui.SheetHeader
+import io.github.bropines.birdsocks.ui.SheetScrollBody
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 
 /** Event streaming (cloud): copies of the audit log to Datadog, S3, Firehose or an HTTP endpoint. Never cached. */
@@ -163,30 +166,28 @@ private fun StreamSheet(host: AdminHost, i: ApiIntegration, onDismiss: () -> Uni
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CreateStreamDialog(host: AdminHost, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var platform by remember { mutableStateOf<String?>(null) }
     val p = platform
     if (p == null) {
-        val parent = rememberParentLocals()
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text(ctx.getString(R.string.admin_stream_create)) },
-            text = {
-                parent.Provide {
-                    Column {
-                        HelpText(stringResource(R.string.admin_stream_pick_platform))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            EventStreamChanges.PLATFORMS.forEach { FilterChip(selected = false, onClick = { platform = it }, label = { Text(it) }) }
-                        }
-                    }
+        AppModalSheet(onDismissRequest = onDismiss) {
+            SheetHeader(title = ctx.getString(R.string.admin_stream_create))
+            SheetScrollBody(
+                modifier = Modifier.weight(1f, fill = false),
+                verticalArrangement = Arrangement.Top,
+            ) {
+                HelpText(stringResource(R.string.admin_stream_pick_platform))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    EventStreamChanges.PLATFORMS.forEach { FilterChip(selected = false, onClick = { platform = it }, label = { Text(it) }) }
                 }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) } },
-        )
+            }
+            SheetActionRow {
+                TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) }
+            }
+        }
     } else ConfigDialog(
         title = ctx.getString(R.string.admin_stream_create_for, p),
         keys = EventStreamChanges.presetKeys(p),
@@ -203,44 +204,46 @@ private fun CreateStreamDialog(host: AdminHost, onDismiss: () -> Unit) {
  * the window is kept out of screenshots. Editing an existing stream, a blank
  * value leaves that key as the server has it.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ConfigDialog(title: String, keys: List<String>, editingExisting: Boolean, busy: Boolean, onDismiss: () -> Unit, onSave: (Map<String, String>) -> Unit) {
     val ctx = LocalContext.current
-    val parent = rememberParentLocals()
     val rows = remember { mutableStateListOf<Pair<String, String>>().apply { addAll((keys.ifEmpty { listOf("") }).map { it to "" }) } }
     SecureWindow()
     val result = rows.filter { it.first.isNotBlank() && it.second.isNotEmpty() }.associate { it.first.trim() to it.second }
-    AlertDialog(
+    AppModalSheet(
         onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
-        title = { Text(title) },
-        text = {
-            parent.Provide {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (editingExisting) HelpText(stringResource(R.string.admin_stream_edit_note), lines = 3)
-                    rows.forEachIndexed { idx, (k, v) ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                OutlinedTextField(k, { rows[idx] = it to v }, singleLine = true, label = { Text(stringResource(R.string.admin_stream_key)) }, modifier = Modifier.fillMaxWidth())
-                                OutlinedTextField(
-                                    v, { rows[idx] = k to it }, singleLine = true,
-                                    label = { Text(stringResource(R.string.admin_stream_value)) },
-                                    placeholder = if (editingExisting) ({ Text(stringResource(R.string.admin_stream_unchanged)) }) else null,
-                                    visualTransformation = if (EventStreamChanges.isSecret(k)) PasswordVisualTransformation() else VisualTransformation.None,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            IconButton(onClick = { rows.removeAt(idx) }) { Icon(Icons.Default.Clear, stringResource(R.string.action_clear)) }
-                        }
-                        Spacer(Modifier.height(8.dp))
+        properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
+    ) {
+        SheetHeader(title = title)
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.Top,
+        ) {
+            if (editingExisting) HelpText(stringResource(R.string.admin_stream_edit_note), lines = 3)
+            rows.forEachIndexed { idx, (k, v) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        OutlinedTextField(k, { rows[idx] = it to v }, singleLine = true, label = { Text(stringResource(R.string.admin_stream_key)) }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(
+                            v, { rows[idx] = k to it }, singleLine = true,
+                            label = { Text(stringResource(R.string.admin_stream_value)) },
+                            placeholder = if (editingExisting) ({ Text(stringResource(R.string.admin_stream_unchanged)) }) else null,
+                            visualTransformation = if (EventStreamChanges.isSecret(k)) PasswordVisualTransformation() else VisualTransformation.None,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
-                    TextButton(onClick = { rows.add("" to "") }) { Icon(Icons.Default.Add, null); Text(stringResource(R.string.admin_stream_add_key)) }
+                    IconButton(onClick = { rows.removeAt(idx) }) { Icon(Icons.Default.Clear, stringResource(R.string.action_clear)) }
                 }
+                Spacer(Modifier.height(8.dp))
             }
-        },
-        confirmButton = { TextButton(enabled = result.isNotEmpty() && !busy, onClick = { onSave(result) }) { Text(ctx.getString(R.string.action_save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) } },
-    )
+            TextButton(onClick = { rows.add("" to "") }) { Icon(Icons.Default.Add, null); Text(stringResource(R.string.admin_stream_add_key)) }
+        }
+        SheetActionRow {
+            TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) }
+            TextButton(enabled = result.isNotEmpty() && !busy, onClick = { onSave(result) }) { Text(ctx.getString(R.string.action_save)) }
+        }
+    }
 }
 
 @Preview

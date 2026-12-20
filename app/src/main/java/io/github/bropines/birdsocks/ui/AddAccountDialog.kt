@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
  * management URL and the key; signing in starts from there. An invite link
  * fills it in with the initial values ("" server: NetBird Cloud).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddAccountDialog(
     existing: Collection<String>,
@@ -72,60 +73,61 @@ fun AddAccountDialog(
     val strConfirm = stringResource(if (unreachable != null) R.string.nb_accounts_add_anyway else R.string.nb_accounts_add_sign_in)
     val strCancel = stringResource(R.string.action_cancel)
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(strTitle) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SlidingSegmentedChips(
-                    items = listOf(SegmentedChipItem(strCloud, Icons.Default.Cloud), SegmentedChipItem(strOwn, Icons.Default.Dns)),
-                    selectedIndex = if (own) 1 else 0,
-                    onOptionSelected = { own = it == 1; unreachable = null },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (own) {
-                    OutlinedTextField(
-                        value = server,
-                        onValueChange = { server = it.trim(); unreachable = null },
-                        label = { Text(strServer) },
-                        placeholder = { Text("https://netbird.example.com") },
-                        singleLine = true,
-                        enabled = !probing,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+    AppModalSheet(onDismissRequest = onDismiss) {
+        SheetHeader(title = strTitle)
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SlidingSegmentedChips(
+                items = listOf(SegmentedChipItem(strCloud, Icons.Default.Cloud), SegmentedChipItem(strOwn, Icons.Default.Dns)),
+                selectedIndex = if (own) 1 else 0,
+                onOptionSelected = { own = it == 1; unreachable = null },
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (own) {
                 OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(strName) },
-                    placeholder = { if (suggested.isNotEmpty()) Text(suggested) },
+                    value = server,
+                    onValueChange = { server = it.trim(); unreachable = null },
+                    label = { Text(strServer) },
+                    placeholder = { Text("https://netbird.example.com") },
                     singleLine = true,
                     enabled = !probing,
-                    isError = taken && finalName.isNotEmpty(),
-                    supportingText = if (taken && finalName.isNotEmpty()) { { Text(strTaken) } } else null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = useKey, onCheckedChange = { useKey = it }, enabled = !probing)
-                    Text(strUseKey)
-                }
-                if (useKey) {
-                    OutlinedTextField(
-                        value = setupKey,
-                        onValueChange = { setupKey = it.trim() },
-                        label = { Text(strKey) },
-                        singleLine = true,
-                        enabled = !probing,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                strUnreachable?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
-        },
-        confirmButton = {
-            TextButton(
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(strName) },
+                placeholder = { if (suggested.isNotEmpty()) Text(suggested) },
+                singleLine = true,
+                enabled = !probing,
+                isError = taken && finalName.isNotEmpty(),
+                supportingText = if (taken && finalName.isNotEmpty()) { { Text(strTaken) } } else null,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = useKey, onCheckedChange = { useKey = it }, enabled = !probing)
+                Text(strUseKey)
+            }
+            if (useKey) {
+                OutlinedTextField(
+                    value = setupKey,
+                    onValueChange = { setupKey = it.trim() },
+                    label = { Text(strKey) },
+                    singleLine = true,
+                    enabled = !probing,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            strUnreachable?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        }
+        SheetActionRow {
+            TextButton(onClick = onDismiss) { Text(strCancel) }
+            Button(
                 enabled = valid && !probing,
                 onClick = {
                     val key = setupKey.takeIf { useKey }
@@ -145,9 +147,8 @@ fun AddAccountDialog(
                 }
                 Text(strConfirm)
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(strCancel) } }
-    )
+        }
+    }
 }
 
 /**

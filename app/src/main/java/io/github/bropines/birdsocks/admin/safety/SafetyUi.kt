@@ -2,6 +2,7 @@ package io.github.bropines.birdsocks.admin.safety
 
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +54,9 @@ import io.github.bropines.birdsocks.admin.secure.AdminWriteGate
 import io.github.bropines.birdsocks.admin.secure.UnlockFailure
 import io.github.bropines.birdsocks.admin.secure.UnlockResult
 import io.github.bropines.birdsocks.admin.ui.TextDiffView
+import io.github.bropines.birdsocks.ui.AppModalSheet
+import io.github.bropines.birdsocks.ui.SheetActionRow
+import io.github.bropines.birdsocks.ui.SheetHeader
 
 /*
  * The gates on screen. Every string here is read through the Context of the
@@ -168,24 +172,25 @@ fun TypedConfirmationField(ctx: Context, expected: String, value: String, onValu
 }
 
 /** The review gate: what, on what, what it does; the diff and the typed name for HIGH. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ChangeConfirmDialog(ctx: Context, change: AdminChange, onConfirm: (typedName: String?) -> Unit, onDismiss: () -> Unit) {
     var typed by rememberSaveable(change.target.id, change.kind.id) { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(if (change.isHighRisk) Icons.Default.Warning else Icons.Default.Lock, null) },
-        title = { Text(change.title) },
-        text = { ChangeConfirmContent(ctx, change, typed) { typed = it } },
-        confirmButton = {
-            val nameOk = !change.needsTypedConfirmation || typed.trim() == change.confirmText.trim()
+    val nameOk = !change.needsTypedConfirmation || typed.trim() == change.confirmText.trim()
+    AppModalSheet(onDismissRequest = onDismiss) {
+        SheetHeader(title = change.title)
+        Box(Modifier.weight(1f, fill = false).padding(horizontal = 24.dp)) {
+            ChangeConfirmContent(ctx, change, typed) { typed = it }
+        }
+        SheetActionRow {
+            TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) }
             Button(
                 onClick = { onConfirm(if (change.needsTypedConfirmation) typed else null) },
                 enabled = nameOk,
                 colors = if (change.isHighRisk) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error) else ButtonDefaults.buttonColors(),
             ) { Text(ctx.getString(R.string.admin_change_apply)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) } },
-    )
+        }
+    }
 }
 
 /** The review dialog's body, apart so a preview can draw it without a dialog window. */

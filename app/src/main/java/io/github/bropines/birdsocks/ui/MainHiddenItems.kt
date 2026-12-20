@@ -23,7 +23,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -134,7 +133,7 @@ private fun MainHiddenSheet(
     val none = stringResource(R.string.main_hidden_none)
     val restoreLabel = stringResource(R.string.main_hidden_restore)
     val openLabel = stringResource(R.string.main_hidden_open)
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    AppModalSheet(onDismissRequest = onDismiss) {
         MainHiddenContent(rows, title, desc, none, restoreLabel, openLabel, onOpen, onRestore, Modifier.navigationBarsPadding())
     }
 }

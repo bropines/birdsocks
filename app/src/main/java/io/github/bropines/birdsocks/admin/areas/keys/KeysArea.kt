@@ -21,20 +21,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -55,7 +55,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.admin.AdminHost
@@ -78,10 +77,14 @@ import io.github.bropines.birdsocks.admin.ui.ListSort
 import io.github.bropines.birdsocks.admin.ui.LoadableContent
 import io.github.bropines.birdsocks.admin.ui.PreviewAdminHost
 import io.github.bropines.birdsocks.admin.ui.StatusBadge
-import io.github.bropines.birdsocks.admin.ui.rememberParentLocals
 import io.github.bropines.birdsocks.core.SlidingSegmentedChips
+import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.DeepLinks
 import io.github.bropines.birdsocks.ui.HelpText
+import io.github.bropines.birdsocks.ui.SheetActionRow
+import io.github.bropines.birdsocks.ui.SheetHeader
+import io.github.bropines.birdsocks.ui.SheetScrollBody
+import io.github.bropines.birdsocks.ui.rememberGuardedSheetState
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 
 /** Setup keys: create (shown once, with an invite QR), revoke. `page=keys` still opens it. */
@@ -249,11 +252,10 @@ private fun KeyDetails(host: AdminHost, key: ApiSetupKey, state: KeyQuery.State,
 }
 
 /** A new setup key: name, one-off or reusable, days valid, groups, a usage limit for a reusable one, ephemeral peers. */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CreateKeyDialog(host: AdminHost, onDismiss: () -> Unit, onCreated: (ApiSetupKey) -> Unit) {
     val ctx = LocalContext.current
-    val parent = rememberParentLocals()
     var name by remember { mutableStateOf("") }
     var reusable by remember { mutableStateOf(false) }
     var days by remember { mutableStateOf("7") }
@@ -267,62 +269,61 @@ private fun CreateKeyDialog(host: AdminHost, onDismiss: () -> Unit, onCreated: (
     val limitValue = if (reusable) limit.toIntOrNull() ?: if (limit.isBlank()) 0 else -1 else 0
     val valid = name.isNotBlank() && daysOk && limitValue >= 0
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(ctx.getString(R.string.admin_key_create)) },
-        text = {
-            parent.Provide {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.admin_key_name)) }, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(12.dp))
-                    SlidingSegmentedChips(
-                        options = listOf(stringResource(R.string.admin_key_one_off), stringResource(R.string.admin_key_reusable)),
-                        selectedIndex = if (reusable) 1 else 0,
-                        onOptionSelected = { reusable = it == 1 },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    HelpText(stringResource(if (reusable) R.string.admin_key_reusable_desc else R.string.admin_key_one_off_desc), Modifier.padding(top = 4.dp))
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        days, { days = it.filter(Char::isDigit).take(3) }, singleLine = true,
-                        label = { Text(stringResource(R.string.admin_key_days)) },
-                        supportingText = { Text(stringResource(R.string.admin_key_days_hint)) },
-                        isError = !daysOk,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (reusable) {
-                        OutlinedTextField(
-                            limit, { limit = it.filter(Char::isDigit).take(6) }, singleLine = true,
-                            label = { Text(stringResource(R.string.admin_key_limit)) },
-                            supportingText = { Text(stringResource(R.string.admin_key_limit_hint)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.admin_key_ephemeral), Modifier.weight(1f))
-                        Switch(ephemeral, { ephemeral = it })
-                    }
-                    HelpText(stringResource(R.string.admin_key_ephemeral_desc))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.admin_key_extra_dns), Modifier.weight(1f))
-                        Switch(extraDns, { extraDns = it })
-                    }
-                    HelpText(stringResource(R.string.admin_key_extra_dns_desc))
-                    if (groups.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(stringResource(R.string.admin_key_groups), style = MaterialTheme.typography.labelLarge)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            groups.forEach { g ->
-                                FilterChip(selected = g.id in chosen, onClick = { chosen = if (g.id in chosen) chosen - g.id else chosen + g.id }, label = { Text(g.name) })
-                            }
-                        }
+    AppModalSheet(onDismissRequest = onDismiss) {
+        SheetHeader(title = ctx.getString(R.string.admin_key_create))
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.Top,
+        ) {
+            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.admin_key_name)) }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(12.dp))
+            SlidingSegmentedChips(
+                options = listOf(stringResource(R.string.admin_key_one_off), stringResource(R.string.admin_key_reusable)),
+                selectedIndex = if (reusable) 1 else 0,
+                onOptionSelected = { reusable = it == 1 },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            HelpText(stringResource(if (reusable) R.string.admin_key_reusable_desc else R.string.admin_key_one_off_desc), Modifier.padding(top = 4.dp))
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                days, { days = it.filter(Char::isDigit).take(3) }, singleLine = true,
+                label = { Text(stringResource(R.string.admin_key_days)) },
+                supportingText = { Text(stringResource(R.string.admin_key_days_hint)) },
+                isError = !daysOk,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (reusable) {
+                OutlinedTextField(
+                    limit, { limit = it.filter(Char::isDigit).take(6) }, singleLine = true,
+                    label = { Text(stringResource(R.string.admin_key_limit)) },
+                    supportingText = { Text(stringResource(R.string.admin_key_limit_hint)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.admin_key_ephemeral), Modifier.weight(1f))
+                Switch(ephemeral, { ephemeral = it })
+            }
+            HelpText(stringResource(R.string.admin_key_ephemeral_desc))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.admin_key_extra_dns), Modifier.weight(1f))
+                Switch(extraDns, { extraDns = it })
+            }
+            HelpText(stringResource(R.string.admin_key_extra_dns_desc))
+            if (groups.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                Text(stringResource(R.string.admin_key_groups), style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    groups.forEach { g ->
+                        FilterChip(selected = g.id in chosen, onClick = { chosen = if (g.id in chosen) chosen - g.id else chosen + g.id }, label = { Text(g.name) })
                     }
                 }
             }
-        },
-        confirmButton = {
+        }
+        SheetActionRow {
+            TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) }
             TextButton(enabled = valid && !host.changeBusy, onClick = {
                 val request = ApiCreateSetupKey(
                     name = name.trim(),
@@ -336,9 +337,8 @@ private fun CreateKeyDialog(host: AdminHost, onDismiss: () -> Unit, onCreated: (
                 val names = groups.filter { it.id in chosen }.map { it.name }
                 host.propose(KeyChanges.create(ctx, request, names, onCreated))
             }) { Text(ctx.getString(R.string.admin_key_create_action)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) } },
-    )
+        }
+    }
 }
 
 /**
@@ -346,37 +346,42 @@ private fun CreateKeyDialog(host: AdminHost, onDismiss: () -> Unit, onCreated: (
  * itself and a QR of the BirdSocks invite link, so another phone joins with
  * one scan. Out of screenshots while it is open.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NewKeyDialog(host: AdminHost, key: ApiSetupKey, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    val parent = rememberParentLocals()
     val link = remember(key.key) { DeepLinks.inviteLink(host.account?.managementUrl.orEmpty(), "", key.key) }
     var showLink by remember { mutableStateOf(false) }
-    AlertDialog(
+    val sheetState = rememberGuardedSheetState { it != SheetValue.Hidden }
+    AppModalSheet(
         onDismissRequest = {},
-        properties = DialogProperties(dismissOnClickOutside = false, securePolicy = SecureFlagPolicy.SecureOn),
-        icon = { Icon(Icons.Default.Key, null) },
-        title = { Text(ctx.getString(R.string.admin_key_new_title, key.name)) },
-        text = {
-            parent.Provide {
-                Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(R.string.admin_key_new_once), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                    Spacer(Modifier.height(12.dp))
-                    QrCodeImage(link, stringResource(R.string.admin_key_qr), Modifier.fillMaxWidth(0.8f))
-                    HelpText(stringResource(R.string.admin_key_qr_desc), Modifier.padding(top = 8.dp))
-                    Spacer(Modifier.height(12.dp))
-                    SelectionContainer { Text(key.key, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { copySecret(ctx, key.name, key.key) }) { Text(stringResource(R.string.admin_key_copy)) }
-                        TextButton(onClick = { copySecret(ctx, key.name, link) }) { Text(stringResource(R.string.admin_key_copy_link)) }
-                    }
-                    if (showLink) Text(link, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                    else TextButton(onClick = { showLink = true }) { Text(stringResource(R.string.admin_key_show_link)) }
+        sheetState = sheetState,
+        properties = ModalBottomSheetProperties(shouldDismissOnClickOutside = false, securePolicy = SecureFlagPolicy.SecureOn),
+    ) {
+        SheetHeader(title = ctx.getString(R.string.admin_key_new_title, key.name))
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.Top,
+        ) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(R.string.admin_key_new_once), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.height(12.dp))
+                QrCodeImage(link, stringResource(R.string.admin_key_qr), Modifier.fillMaxWidth(0.8f))
+                HelpText(stringResource(R.string.admin_key_qr_desc), Modifier.padding(top = 8.dp))
+                Spacer(Modifier.height(12.dp))
+                SelectionContainer { Text(key.key, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { copySecret(ctx, key.name, key.key) }) { Text(stringResource(R.string.admin_key_copy)) }
+                    TextButton(onClick = { copySecret(ctx, key.name, link) }) { Text(stringResource(R.string.admin_key_copy_link)) }
                 }
+                if (showLink) Text(link, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                else TextButton(onClick = { showLink = true }) { Text(stringResource(R.string.admin_key_show_link)) }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.admin_key_new_done)) } },
-    )
+        }
+        SheetActionRow {
+            TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.admin_key_new_done)) }
+        }
+    }
 }
 
 @Preview

@@ -6,6 +6,8 @@
 
     <style name="Theme.Tailscaled" parent="Base.Theme.Tailscaled" />
 
+    <style name="Theme.Tailscaled.Page" parent="Theme.Tailscaled" />
+
     <style name="Theme.Tailscaled.Transparent" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsTranslucent">true</item>

@@ -754,7 +754,7 @@ internal fun PeerDetailsModal(
     /** An arrow exists exactly when there is a page to turn to, and turns to that page. */
     fun turnTo(target: PeerPage?): (() -> Unit)? = target?.let { { onSelectPage(it) } }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    AppModalSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Box(
             Modifier
                 .fillMaxWidth()

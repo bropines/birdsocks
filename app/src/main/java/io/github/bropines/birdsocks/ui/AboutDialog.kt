@@ -39,65 +39,71 @@ import kotlinx.coroutines.launch
  * pages, the credits and the licenses. Opened from the Info button on the main
  * screen and from Settings → About.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutDialog(onDismiss: () -> Unit) {
-    // The screen's context: everything below draws in the dialog's own window, where a
-    // stringResource() follows the system language. Its strings, and those of the blocks
-    // it calls, are read through this one instead — see wrapContextWithLocale().
+    // The screen's context is also carried into the sheet's window by AppModalSheet,
+    // and reading strings through it keeps the app locale consistent everywhere.
     val context = LocalContext.current
     val selfUpdate = remember { UpdateChannel.selfUpdate(context) }
     val core = remember { runCatching { Appctr.coreVersion() }.getOrDefault("?") }
     var showChangelog by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { AppIconImage(remember { AppIcons.current(context) }, 56.dp) },
-        title = { Text(context.getString(R.string.app_name)) },
-        text = {
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Identity and update state, one block a step above the dialog's own ground.
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(context.getString(R.string.about_version, "${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH})"), style = MaterialTheme.typography.bodyMedium)
-                        Text(context.getString(R.string.about_core_version, core), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        // A copy a store keeps up to date has no GitHub check to offer.
-                        if (selfUpdate) {
-                            Spacer(Modifier.height(12.dp))
-                            UpdateBlock(context)
+    AppModalSheet(onDismissRequest = onDismiss) {
+        SheetHeader(
+            title = context.getString(R.string.app_name),
+            onClose = onDismiss,
+            closeContentDescription = context.getString(R.string.action_close),
+        )
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Identity and update state, one block a step above the sheet's own ground.
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AppIconImage(remember { AppIcons.current(context) }, 56.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(context.getString(R.string.about_version, "${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH})"), style = MaterialTheme.typography.bodyMedium)
+                            Text(context.getString(R.string.about_core_version, core), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    // A copy a store keeps up to date has no GitHub check to offer.
+                    if (selfUpdate) {
+                        Spacer(Modifier.height(12.dp))
+                        UpdateBlock(context)
+                    }
                 }
-
-                ButtonPair(
-                    Triple(context.getString(R.string.about_whats_new), Icons.Default.NewReleases) { showChangelog = true },
-                    Triple(context.getString(R.string.about_releases), Icons.AutoMirrored.Filled.OpenInNew) { openUrl(context, Updater.RELEASES_URL) }
-                )
-                ButtonPair(
-                    Triple(context.getString(R.string.nb_about_source), Icons.Default.Code) { openUrl(context, Updater.REPO_URL) },
-                    Triple(context.getString(R.string.about_docs), Icons.AutoMirrored.Filled.MenuBook) { openUrl(context, "https://docs.netbird.io/") }
-                )
-
-                Credits(context)
-
-                FilledTonalButton(onClick = { openUrl(context, Updater.DONATE_URL) }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Default.Favorite, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(context.getString(R.string.about_donate))
-                }
-
-                OutlinedButton(onClick = { context.startActivity(android.content.Intent(context, LicensesActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Default.Gavel, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(context.getString(R.string.nb_about_licenses))
-                }
-                Text(context.getString(R.string.about_license_line), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(context.getString(R.string.action_close)) } }
-    )
+
+            ButtonPair(
+                Triple(context.getString(R.string.about_whats_new), Icons.Default.NewReleases) { showChangelog = true },
+                Triple(context.getString(R.string.about_releases), Icons.AutoMirrored.Filled.OpenInNew) { openUrl(context, Updater.RELEASES_URL) }
+            )
+            ButtonPair(
+                Triple(context.getString(R.string.nb_about_source), Icons.Default.Code) { openUrl(context, Updater.REPO_URL) },
+                Triple(context.getString(R.string.about_docs), Icons.AutoMirrored.Filled.MenuBook) { openUrl(context, "https://docs.netbird.io/") }
+            )
+
+            Credits(context)
+
+            FilledTonalButton(onClick = { openUrl(context, Updater.DONATE_URL) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Favorite, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(context.getString(R.string.about_donate))
+            }
+
+            OutlinedButton(onClick = { context.startActivity(android.content.Intent(context, LicensesActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Gavel, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(context.getString(R.string.nb_about_licenses))
+            }
+            Text(context.getString(R.string.about_license_line), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        SheetFooterSpacer()
+    }
 
     if (showChangelog) ChangelogDialog(onDismiss = { showChangelog = false })
 }

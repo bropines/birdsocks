@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -74,8 +72,11 @@ import io.github.bropines.birdsocks.admin.ui.MemberOption
 import io.github.bropines.birdsocks.admin.ui.MemberOptions
 import io.github.bropines.birdsocks.admin.ui.PreviewAdminHost
 import io.github.bropines.birdsocks.admin.ui.StatusBadge
-import io.github.bropines.birdsocks.admin.ui.rememberParentLocals
+import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.HelpText
+import io.github.bropines.birdsocks.ui.SheetActionRow
+import io.github.bropines.birdsocks.ui.SheetHeader
+import io.github.bropines.birdsocks.ui.SheetScrollBody
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 import kotlinx.coroutines.launch
 
@@ -329,45 +330,43 @@ private fun GroupDetails(host: AdminHost, g: ApiGroup, onRename: () -> Unit, onD
 }
 
 /** A new group: a name (unique, not "All") and, optionally, its peers. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CreateGroupDialog(host: AdminHost, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    val parent = rememberParentLocals()
     var name by rememberSaveable { mutableStateOf("") }
     var members by rememberSaveable { mutableStateOf(listOf<String>()) }
     val peers = host.data.items(AdminKeys.PEERS)
     val taken = host.data.items(AdminKeys.GROUPS).any { it.name.equals(name.trim(), ignoreCase = true) } || name.trim() == ApiGroup.ALL
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(ctx.getString(R.string.admin_group_create)) },
-        text = {
-            parent.Provide {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(
-                        name, { name = it }, singleLine = true,
-                        label = { Text(stringResource(R.string.admin_group_name)) },
-                        isError = taken,
-                        supportingText = if (taken) ({ Text(stringResource(R.string.admin_group_name_taken)) }) else null,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    MemberField(
-                        label = stringResource(R.string.admin_group_peers_label),
-                        options = MemberOptions.peers(peers),
-                        selected = members,
-                        onChange = { members = it },
-                        emptyText = stringResource(R.string.admin_group_no_peers),
-                    )
-                }
-            }
-        },
-        confirmButton = {
+    AppModalSheet(onDismissRequest = onDismiss) {
+        SheetHeader(title = ctx.getString(R.string.admin_group_create))
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.Top,
+        ) {
+            OutlinedTextField(
+                name, { name = it }, singleLine = true,
+                label = { Text(stringResource(R.string.admin_group_name)) },
+                isError = taken,
+                supportingText = if (taken) ({ Text(stringResource(R.string.admin_group_name_taken)) }) else null,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            MemberField(
+                label = stringResource(R.string.admin_group_peers_label),
+                options = MemberOptions.peers(peers),
+                selected = members,
+                onChange = { members = it },
+                emptyText = stringResource(R.string.admin_group_no_peers),
+            )
+        }
+        SheetActionRow {
+            TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) }
             TextButton(enabled = name.isNotBlank() && !taken && !host.changeBusy, onClick = {
                 val names = members.map { id -> peers.firstOrNull { it.id == id }?.name ?: id }
                 if (host.propose(GroupChanges.create(ctx, name, members, names))) onDismiss()
             }) { Text(ctx.getString(R.string.admin_group_create_action)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) } },
-    )
+        }
+    }
 }
 
 @Preview

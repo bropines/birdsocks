@@ -36,7 +36,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -265,7 +264,7 @@ internal fun MainPaletteSheet(items: List<MainItem>, onAdd: (MainItem) -> Unit, 
     val title = stringResource(R.string.main_layout_palette_title)
     val empty = stringResource(R.string.main_layout_palette_empty)
     val add = stringResource(R.string.main_layout_add)
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    AppModalSheet(onDismissRequest = onDismiss) {
         MainPaletteContent(rows, title, empty, add, onAdd, Modifier.navigationBarsPadding())
     }
 }

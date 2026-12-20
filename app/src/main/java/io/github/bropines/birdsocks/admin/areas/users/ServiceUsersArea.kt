@@ -1,6 +1,7 @@
 package io.github.bropines.birdsocks.admin.areas.users
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,14 +11,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -62,8 +60,11 @@ import io.github.bropines.birdsocks.admin.ui.MemberField
 import io.github.bropines.birdsocks.admin.ui.MemberOptions
 import io.github.bropines.birdsocks.admin.ui.PreviewAdminHost
 import io.github.bropines.birdsocks.admin.ui.StatusBadge
-import io.github.bropines.birdsocks.admin.ui.rememberParentLocals
+import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.HelpText
+import io.github.bropines.birdsocks.ui.SheetActionRow
+import io.github.bropines.birdsocks.ui.SheetHeader
+import io.github.bropines.birdsocks.ui.SheetScrollBody
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 
 /** Service users: identities for scripts, each with its personal access tokens. */
@@ -174,38 +175,36 @@ private fun ServiceUserSheet(host: AdminHost, user: ApiUser, all: List<ApiUser>,
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CreateServiceUserDialog(host: AdminHost, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    val parent = rememberParentLocals()
     var name by remember { mutableStateOf("") }
     var role by remember { mutableStateOf(ApiRoles.USER) }
     var chosen by remember { mutableStateOf(listOf<String>()) }
     val groupOptions = MemberOptions.groups(host.data.items(AdminKeys.GROUPS), includeAll = false)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(ctx.getString(R.string.admin_svc_create)) },
-        text = {
-            parent.Provide {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.admin_user_name)) }, modifier = Modifier.fillMaxWidth())
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.admin_user_role), Modifier.weight(1f))
-                        RolePicker(role, UserRules.grantableRoles, enabled = true, onPick = { role = it })
-                    }
-                    MemberField(stringResource(R.string.admin_user_auto_groups), groupOptions, chosen, { chosen = it }, emptyText = stringResource(R.string.admin_user_auto_groups_none))
-                    Spacer(Modifier.height(4.dp))
-                    HelpText(stringResource(R.string.admin_svc_desc), lines = 4)
-                }
+    AppModalSheet(onDismissRequest = onDismiss) {
+        SheetHeader(title = ctx.getString(R.string.admin_svc_create))
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.Top,
+        ) {
+            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.admin_user_name)) }, modifier = Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.admin_user_role), Modifier.weight(1f))
+                RolePicker(role, UserRules.grantableRoles, enabled = true, onPick = { role = it })
             }
-        },
-        confirmButton = {
+            MemberField(stringResource(R.string.admin_user_auto_groups), groupOptions, chosen, { chosen = it }, emptyText = stringResource(R.string.admin_user_auto_groups_none))
+            Spacer(Modifier.height(4.dp))
+            HelpText(stringResource(R.string.admin_svc_desc), lines = 4)
+        }
+        SheetActionRow {
+            TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) }
             TextButton(enabled = name.isNotBlank() && !host.changeBusy, onClick = {
                 if (host.propose(UserChanges.createServiceUser(ctx, name.trim(), role, chosen, MemberOptions.labels(groupOptions, chosen)))) onDismiss()
             }) { Text(ctx.getString(R.string.admin_svc_create_action)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) } },
-    )
+        }
+    }
 }
 
 @Preview

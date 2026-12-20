@@ -10,10 +10,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -21,19 +19,21 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,7 +53,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.admin.AdminHost
@@ -70,8 +69,12 @@ import io.github.bropines.birdsocks.admin.state.Loadable
 import io.github.bropines.birdsocks.admin.ui.ErrorCard
 import io.github.bropines.birdsocks.admin.ui.PreviewAdminHost
 import io.github.bropines.birdsocks.admin.ui.StatusBadge
-import io.github.bropines.birdsocks.admin.ui.rememberParentLocals
+import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.HelpText
+import io.github.bropines.birdsocks.ui.SheetActionRow
+import io.github.bropines.birdsocks.ui.SheetHeader
+import io.github.bropines.birdsocks.ui.SheetScrollBody
+import io.github.bropines.birdsocks.ui.rememberGuardedSheetState
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -107,30 +110,37 @@ internal fun RolePicker(current: String, choices: List<String>, enabled: Boolean
  * and nowhere else, out of screenshots, copied as sensitive. Nothing keeps it
  * after the dialog closes.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SecretOnceDialog(title: String, secret: String, note: String, copyLabel: String, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    val parent = rememberParentLocals()
     SecureWindow()
-    AlertDialog(
+    val sheetState = rememberGuardedSheetState { it != SheetValue.Hidden }
+    AppModalSheet(
         onDismissRequest = {},
-        properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = false, securePolicy = SecureFlagPolicy.SecureOn),
-        icon = { Icon(Icons.Default.Key, null) },
-        title = { Text(title) },
-        text = {
-            parent.Provide {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                    Spacer(Modifier.height(12.dp))
-                    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                        SelectionContainer { Text(secret, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(8.dp)) }
-                    }
-                    TextButton(onClick = { copySecret(ctx, title, secret) }) { Text(copyLabel) }
-                }
+        sheetState = sheetState,
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = false,
+            shouldDismissOnClickOutside = false,
+            securePolicy = SecureFlagPolicy.SecureOn,
+        ),
+    ) {
+        SheetHeader(title = title)
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.Top,
+        ) {
+            Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            Spacer(Modifier.height(12.dp))
+            Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                SelectionContainer { Text(secret, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(8.dp)) }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.admin_secret_done)) } },
-    )
+            TextButton(onClick = { copySecret(ctx, title, secret) }) { Text(copyLabel) }
+        }
+        SheetActionRow {
+            TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.admin_secret_done)) }
+        }
+    }
 }
 
 /** When a token stops working, in words. */
@@ -253,36 +263,36 @@ private fun TokenRow(t: ApiPersonalAccessToken, now: Long, isOwn: Boolean, maybe
     )
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun NewTokenDialog(busy: Boolean, onDismiss: () -> Unit, onCreate: (String, Int) -> Unit) {
     val ctx = LocalContext.current
-    val parent = rememberParentLocals()
     var name by remember { mutableStateOf("") }
     var days by remember { mutableStateOf("90") }
     val d = days.toIntOrNull()
     val daysOk = d != null && d in ApiPersonalAccessTokenRequest.MIN_DAYS..ApiPersonalAccessTokenRequest.MAX_DAYS
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(ctx.getString(R.string.admin_pat_create)) },
-        text = {
-            parent.Provide {
-                Column {
-                    OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.admin_pat_name)) }, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        days, { days = it.filter(Char::isDigit).take(3) }, singleLine = true,
-                        label = { Text(stringResource(R.string.admin_pat_days)) },
-                        supportingText = { Text(stringResource(R.string.admin_pat_days_hint)) },
-                        isError = !daysOk,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        },
-        confirmButton = { TextButton(enabled = name.isNotBlank() && daysOk && !busy, onClick = { onCreate(name.trim(), d!!) }) { Text(ctx.getString(R.string.admin_pat_create_action)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) } },
-    )
+    AppModalSheet(onDismissRequest = onDismiss) {
+        SheetHeader(title = ctx.getString(R.string.admin_pat_create))
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.Top,
+        ) {
+            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.admin_pat_name)) }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                days, { days = it.filter(Char::isDigit).take(3) }, singleLine = true,
+                label = { Text(stringResource(R.string.admin_pat_days)) },
+                supportingText = { Text(stringResource(R.string.admin_pat_days_hint)) },
+                isError = !daysOk,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        SheetActionRow {
+            TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) }
+            TextButton(enabled = name.isNotBlank() && daysOk && !busy, onClick = { onCreate(name.trim(), d!!) }) { Text(ctx.getString(R.string.admin_pat_create_action)) }
+        }
+    }
 }
 
 /**

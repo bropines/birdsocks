@@ -2,6 +2,7 @@ package io.github.bropines.birdsocks.admin.areas.settings
 
 import android.content.Context
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -57,12 +57,15 @@ import io.github.bropines.birdsocks.admin.ui.LoadableContent
 import io.github.bropines.birdsocks.admin.ui.MemberField
 import io.github.bropines.birdsocks.admin.ui.MemberOptions
 import io.github.bropines.birdsocks.admin.ui.PreviewAdminHost
-import io.github.bropines.birdsocks.admin.ui.rememberParentLocals
 import io.github.bropines.birdsocks.core.SlidingSegmentedChips
+import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.EmptyState
 import io.github.bropines.birdsocks.ui.HelpText
 import io.github.bropines.birdsocks.ui.SettingsCard
 import io.github.bropines.birdsocks.ui.SettingsSwitchItem
+import io.github.bropines.birdsocks.ui.SheetActionRow
+import io.github.bropines.birdsocks.ui.SheetHeader
+import io.github.bropines.birdsocks.ui.SheetScrollBody
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -210,10 +213,10 @@ private fun ValueRow(label: String, value: String, help: String, enabled: Boolea
 }
 
 /** One typed value: a text, names separated by commas, or a duration in hours or days. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun EditValueDialog(spec: SettingSpec, current: JsonElement, onDismiss: () -> Unit, onSave: (JsonElement) -> Unit) {
     val ctx = LocalContext.current
-    val parent = rememberParentLocals()
     val seconds = spec.type == SettingType.SECONDS
     val cur = AccountSettingsChanges.asLong(current)
     var inDays by remember { mutableStateOf(!seconds || cur == 0L || cur % 86_400 == 0L) }
@@ -232,34 +235,34 @@ private fun EditValueDialog(spec: SettingSpec, current: JsonElement, onDismiss: 
         else -> JsonPrimitive(text.trim())
     }
     val problem = AccountSettingsChanges.problem(spec, value)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(ctx.getString(spec.label)) },
-        text = {
-            parent.Provide {
-                Column {
-                    HelpText(stringResource(spec.help), lines = 6)
-                    Spacer(Modifier.height(8.dp))
-                    if (seconds) SlidingSegmentedChips(
-                        options = listOf(stringResource(R.string.admin_acct_unit_hours), stringResource(R.string.admin_acct_unit_days)),
-                        selectedIndex = if (inDays) 1 else 0,
-                        onOptionSelected = { inDays = it == 1 },
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    )
-                    OutlinedTextField(
-                        text, { text = if (seconds) it.filter(Char::isDigit).take(5) else it },
-                        singleLine = true,
-                        isError = problem != null,
-                        supportingText = problem?.let { { Text(stringResource(it)) } },
-                        keyboardOptions = if (seconds) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        },
-        confirmButton = { TextButton(enabled = problem == null, onClick = { onSave(value) }) { Text(ctx.getString(R.string.action_save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) } },
-    )
+    AppModalSheet(onDismissRequest = onDismiss) {
+        SheetHeader(title = ctx.getString(spec.label))
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.Top,
+        ) {
+            HelpText(stringResource(spec.help), lines = 6)
+            Spacer(Modifier.height(8.dp))
+            if (seconds) SlidingSegmentedChips(
+                options = listOf(stringResource(R.string.admin_acct_unit_hours), stringResource(R.string.admin_acct_unit_days)),
+                selectedIndex = if (inDays) 1 else 0,
+                onOptionSelected = { inDays = it == 1 },
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            )
+            OutlinedTextField(
+                text, { text = if (seconds) it.filter(Char::isDigit).take(5) else it },
+                singleLine = true,
+                isError = problem != null,
+                supportingText = problem?.let { { Text(stringResource(it)) } },
+                keyboardOptions = if (seconds) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        SheetActionRow {
+            TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) }
+            TextButton(enabled = problem == null, onClick = { onSave(value) }) { Text(ctx.getString(R.string.action_save)) }
+        }
+    }
 }
 
 @Preview

@@ -9,16 +9,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,15 +31,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.admin.AdminHost
 import io.github.bropines.birdsocks.admin.AdminNote
 import io.github.bropines.birdsocks.admin.safety.PlannedChange
 import io.github.bropines.birdsocks.admin.ui.JsonEditorDialog
 import io.github.bropines.birdsocks.admin.ui.JsonText
-import io.github.bropines.birdsocks.admin.ui.rememberParentLocals
+import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.HelpText
+import io.github.bropines.birdsocks.ui.SheetActionRow
+import io.github.bropines.birdsocks.ui.SheetHeader
+import io.github.bropines.birdsocks.ui.SheetScrollBody
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -49,6 +50,7 @@ import kotlinx.serialization.json.JsonObject
  * above the buttons, and the optional JSON and Delete buttons sit on the left.
  * Strings passed in are resolved.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FormDialog(
     title: String,
@@ -61,31 +63,32 @@ fun FormDialog(
     onDelete: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val parent = rememberParentLocals()
     val cancel = stringResource(R.string.action_cancel)
     val json = stringResource(R.string.admin_routing_json)
     val delete = stringResource(R.string.admin_routing_delete)
-    AlertDialog(
+    AppModalSheet(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(dismissOnClickOutside = false),
-        title = { Text(title) },
-        text = {
-            parent.Provide {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    content()
-                    problems.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                    if (onJson != null || onDelete != null) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (onJson != null) TextButton(onClick = onJson) { Icon(Icons.Default.Code, null, Modifier.size(18.dp)); Text(" $json") }
-                        if (onDelete != null) TextButton(onClick = onDelete, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                            Icon(Icons.Default.Delete, null, Modifier.size(18.dp)); Text(" $delete")
-                        }
-                    }
+        properties = ModalBottomSheetProperties(shouldDismissOnClickOutside = false),
+    ) {
+        SheetHeader(title = title)
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.Top,
+        ) {
+            content()
+            problems.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            if (onJson != null || onDelete != null) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onJson != null) TextButton(onClick = onJson) { Icon(Icons.Default.Code, null, Modifier.size(18.dp)); Text(" $json") }
+                if (onDelete != null) TextButton(onClick = onDelete, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Icon(Icons.Default.Delete, null, Modifier.size(18.dp)); Text(" $delete")
                 }
             }
-        },
-        confirmButton = { TextButton(enabled = confirmEnabled, onClick = onConfirm) { Text(confirmLabel) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(cancel) } },
-    )
+        }
+        SheetActionRow {
+            TextButton(onClick = onDismiss) { Text(cancel) }
+            TextButton(enabled = confirmEnabled, onClick = onConfirm) { Text(confirmLabel) }
+        }
+    }
 }
 
 /** A labelled switch with an optional line under it. */

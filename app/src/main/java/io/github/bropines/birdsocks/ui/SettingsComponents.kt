@@ -225,6 +225,7 @@ fun SettingsSwitchItem(
  * [error] says what is wrong with a typed value, under the field, and Save
  * waits until nothing is.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsEditItem(
     title: String,
@@ -283,49 +284,46 @@ fun SettingsEditItem(
     }
     if (showDialog) {
         val problem = error?.invoke(text)
-        AlertDialog(
-            onDismissRequest = { showDialog = false },
-            title = { Text(title) },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        maxLines = 1,
-                        shape = MaterialTheme.shapes.medium,
-                        label = { if (placeholder.isNotEmpty()) Text(ctx.getString(R.string.settings_field_example, placeholder)) },
-                        placeholder = { if (placeholder.isNotEmpty()) Text(placeholder) },
-                        isError = problem != null,
-                        supportingText = problem?.let { { Text(it) } },
-                        trailingIcon = if (onAction != null && actionIcon != null) {
-                            { IconButton(onClick = { text = onAction() }) { Icon(actionIcon, ctx.getString(R.string.action_generate)) } }
-                        } else null
-                    )
-                    if (suggestions.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(ctx.getString(R.string.settings_suggested), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            suggestions.forEach { item ->
-                                val current = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-                                FilterChip(
-                                    selected = item in current,
-                                    onClick = { text = (if (item in current) current - item else current + item).joinToString(", ") },
-                                    label = { Text(item) }
-                                )
-                            }
+        AppModalSheet(onDismissRequest = { showDialog = false }) {
+            SheetHeader(title = title)
+            SheetScrollBody(modifier = Modifier.weight(1f, fill = false)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    maxLines = 1,
+                    shape = MaterialTheme.shapes.medium,
+                    label = { if (placeholder.isNotEmpty()) Text(ctx.getString(R.string.settings_field_example, placeholder)) },
+                    placeholder = { if (placeholder.isNotEmpty()) Text(placeholder) },
+                    isError = problem != null,
+                    supportingText = problem?.let { { Text(it) } },
+                    trailingIcon = if (onAction != null && actionIcon != null) {
+                        { IconButton(onClick = { text = onAction() }) { Icon(actionIcon, ctx.getString(R.string.action_generate)) } }
+                    } else null
+                )
+                if (suggestions.isNotEmpty()) {
+                    Text(ctx.getString(R.string.settings_suggested), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        suggestions.forEach { item ->
+                            val current = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                            FilterChip(
+                                selected = item in current,
+                                onClick = { text = (if (item in current) current - item else current + item).joinToString(", ") },
+                                label = { Text(item) }
+                            )
                         }
                     }
                 }
-            },
-            confirmButton = { Button(onClick = { onSave(text); showDialog = false }, enabled = problem == null) { Text(ctx.getString(R.string.action_save)) } },
-            dismissButton = { TextButton(onClick = { showDialog = false }) { Text(ctx.getString(R.string.action_cancel)) } }
-        )
+            }
+            SheetActionRow {
+                TextButton(onClick = { showDialog = false }) { Text(ctx.getString(R.string.action_cancel)) }
+                Button(onClick = { onSave(text); showDialog = false }, enabled = problem == null) { Text(ctx.getString(R.string.action_save)) }
+            }
+        }
     }
 }
 

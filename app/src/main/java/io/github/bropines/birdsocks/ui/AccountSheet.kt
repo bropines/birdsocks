@@ -130,7 +130,7 @@ fun AccountSheet(onDismiss: () -> Unit) {
     val strRemove = stringResource(R.string.nb_accounts_remove)
     val strCancel = stringResource(R.string.action_cancel)
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberFullSheetState()) {
+    AppModalSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(

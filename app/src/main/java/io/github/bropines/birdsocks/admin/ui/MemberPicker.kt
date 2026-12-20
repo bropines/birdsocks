@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,20 +26,17 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Workspaces
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +54,7 @@ import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.admin.api.ApiGroup
 import io.github.bropines.birdsocks.admin.api.ApiPeer
 import io.github.bropines.birdsocks.admin.api.ApiUser
+import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 
 /** What a picker offers. [OTHER] is for anything else an area lists (posture checks, networks). */
@@ -154,7 +154,7 @@ fun MemberField(
  * Picks from peers, groups, users or anything else, with a search and, when
  * there is more than one kind, a chip per kind. [single] picks one and closes.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun MemberPickerSheet(
     title: String,
@@ -164,9 +164,8 @@ fun MemberPickerSheet(
     onDismiss: () -> Unit,
     single: Boolean = false,
 ) {
-    val parent = rememberParentLocals()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        parent.Provide { MemberPickerContent(title, options, selected, onDone, single) }
+    AppModalSheet(onDismissRequest = onDismiss) {
+        MemberPickerContent(title, options, selected, onDone, single)
     }
 }
 
@@ -180,7 +179,7 @@ fun MemberPickerContent(title: String, options: List<MemberOption>, selected: Se
     val shown = remember(options, query, kind) {
         options.filter { o -> (kind == null || o.kind == kind) && (query.isBlank() || o.label.contains(query, true) || o.detail.contains(query, true) || o.id.equals(query.trim(), true)) }
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             if (!single) Button(onClick = { onDone(chosen.toSet()) }) { Text(stringResource(R.string.admin_picker_done, chosen.size)) }

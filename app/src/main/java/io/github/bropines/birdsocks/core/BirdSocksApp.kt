@@ -22,6 +22,7 @@ class BirdSocksApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        BackUnderlay.watch(this)
         TaskRecents.watch(this)
         // A Root helper that died without its teardown left rules routing into nothing.
         RootTun.sweepIfStale(this)

@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -77,10 +76,13 @@ import io.github.bropines.birdsocks.admin.ui.ListFilter
 import io.github.bropines.birdsocks.admin.ui.LoadableContent
 import io.github.bropines.birdsocks.admin.ui.PreviewAdminHost
 import io.github.bropines.birdsocks.admin.ui.StatusBadge
-import io.github.bropines.birdsocks.admin.ui.rememberParentLocals
 import io.github.bropines.birdsocks.core.SlidingSegmentedChips
+import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.ExposeActivity
 import io.github.bropines.birdsocks.ui.HelpText
+import io.github.bropines.birdsocks.ui.SheetActionRow
+import io.github.bropines.birdsocks.ui.SheetHeader
+import io.github.bropines.birdsocks.ui.SheetScrollBody
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -335,11 +337,10 @@ private fun DomainRow(d: ApiReverseProxyDomain, checking: Boolean, canDelete: Bo
 }
 
 /** A custom domain: its name and the proxy cluster it points at (a CNAME), the clusters read from the server. */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun AddDomainDialog(host: AdminHost, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    val parent = rememberParentLocals()
     var domain by remember { mutableStateOf("") }
     var cluster by remember { mutableStateOf("") }
     var clusters by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -349,34 +350,32 @@ private fun AddDomainDialog(host: AdminHost, onDismiss: () -> Unit) {
         if (cluster.isEmpty()) clusters.firstOrNull()?.let { cluster = it }
     }
     val domainOk = SettingsInput.isDomain(domain) && '.' in domain.trim()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(ctx.getString(R.string.admin_rp_domain_add)) },
-        text = {
-            parent.Provide {
-                Column {
-                    OutlinedTextField(
-                        domain, { domain = it.trim() }, singleLine = true,
-                        label = { Text(stringResource(R.string.admin_rp_domain)) },
-                        isError = domain.isNotEmpty() && !domainOk,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(cluster, { cluster = it.trim() }, singleLine = true, label = { Text(stringResource(R.string.admin_rp_cluster)) }, modifier = Modifier.fillMaxWidth())
-                    if (clusters.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        clusters.forEach { c -> FilterChip(selected = c == cluster, onClick = { cluster = c }, label = { Text(c) }) }
-                    }
-                    HelpText(stringResource(R.string.admin_rp_domain_help), lines = 4)
-                }
+    AppModalSheet(onDismissRequest = onDismiss) {
+        SheetHeader(title = ctx.getString(R.string.admin_rp_domain_add))
+        SheetScrollBody(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.Top,
+        ) {
+            OutlinedTextField(
+                domain, { domain = it.trim() }, singleLine = true,
+                label = { Text(stringResource(R.string.admin_rp_domain)) },
+                isError = domain.isNotEmpty() && !domainOk,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(cluster, { cluster = it.trim() }, singleLine = true, label = { Text(stringResource(R.string.admin_rp_cluster)) }, modifier = Modifier.fillMaxWidth())
+            if (clusters.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                clusters.forEach { c -> FilterChip(selected = c == cluster, onClick = { cluster = c }, label = { Text(c) }) }
             }
-        },
-        confirmButton = {
+            HelpText(stringResource(R.string.admin_rp_domain_help), lines = 4)
+        }
+        SheetActionRow {
+            TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) }
             TextButton(enabled = domainOk && cluster.isNotBlank() && !host.changeBusy, onClick = {
                 if (host.propose(ProxyChanges.addDomain(ctx, domain, cluster))) onDismiss()
             }) { Text(ctx.getString(R.string.admin_rp_domain_add)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(ctx.getString(R.string.action_cancel)) } },
-    )
+        }
+    }
 }
 
 @Preview
