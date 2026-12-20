@@ -1,14 +1,14 @@
 --- netbird_orig/client/internal/engine.go
 +++ netbird_src/client/internal/engine.go
-@@ -4,6 +4,7 @@
- 	"context"
- 	"errors"
- 	"fmt"
+@@ -37,6 +37,7 @@
+ 	"github.com/netbirdio/netbird/client/iface/wgaddr"
+ 	"github.com/netbirdio/netbird/client/iface/wgbackend"
+ 	"github.com/netbirdio/netbird/client/internal/acl"
 +	"github.com/netbirdio/netbird/client/internal/anet"
- 	"math/rand"
- 	"net"
- 	"net/netip"
-@@ -456,6 +457,10 @@
+ 	"github.com/netbirdio/netbird/client/internal/approval"
+ 	"github.com/netbirdio/netbird/client/internal/certproof"
+ 	"github.com/netbirdio/netbird/client/internal/debug"
+@@ -491,6 +492,10 @@
  // step is nil-guarded. It does not wait on shutdownWg — the caller does that
  // after releasing the lock, since the goroutines also take syncMsgMux.
  func (e *Engine) stopLocked() {
@@ -19,7 +19,7 @@
  	if e.connMgr != nil {
  		e.connMgr.Close()
  	}
-@@ -626,6 +631,15 @@
+@@ -764,6 +769,15 @@
  		return fmt.Errorf("create dns server: %w", err)
  	}
  	e.dnsServer = dnsServer
@@ -35,7 +35,7 @@
  
  	// Populate DNS cache with NetbirdConfig and management URL for early resolution
  	if err := e.PopulateNetbirdConfig(netbirdConfig, mgmtURL); err != nil {
-@@ -1646,6 +1660,10 @@
+@@ -1833,6 +1847,10 @@
  	}
  
  	dnsConfig := toDNSConfig(protoDNSConfig, e.wgInterface.Address())
@@ -46,7 +46,7 @@
  
  	done := e.phase("dns_server")
  	if err := e.dnsServer.UpdateDNSServer(serial, dnsConfig); err != nil {
-@@ -2824,7 +2842,7 @@
+@@ -3062,7 +3080,7 @@
  }
  
  func getInterfacePrefixes() ([]netip.Prefix, error) {
@@ -55,7 +55,7 @@
  	if err != nil {
  		return nil, fmt.Errorf("get interfaces: %w", err)
  	}
-@@ -2833,7 +2851,7 @@
+@@ -3071,7 +3089,7 @@
  	var merr *multierror.Error
  
  	for _, iface := range ifaces {

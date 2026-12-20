@@ -1280,16 +1280,16 @@
 +}
 --- netbird_orig/client/firewall/uspfilter/filter.go
 +++ netbird_src/client/firewall/uspfilter/filter.go
-@@ -1930,6 +1930,12 @@
- func (m *Manager) shouldForward(d *decoder, dstIP netip.Addr) bool {
- 	// not enabled, never forward
- 	if !m.localForwarding {
-+		return false
-+	}
-+
-+	// BirdSocks: with the app's VPN attached the device has a native
-+	// interface after all; packets for it go there, with the peer's address.
-+	if m.netstack && netstack.VPNAttached() {
+@@ -1938,6 +1938,12 @@
  		return false
  	}
  
++	// BirdSocks: with the app's VPN attached the device has a native
++	// interface after all; packets for it go there, with the peer's address.
++	if m.netstack && netstack.VPNAttached() {
++		return false
++	}
++
+ 	// netstack always needs to forward because it's lacking a native interface
+ 	// exception for registered netstack services, those should go to netstack listeners
+ 	if m.netstack {

@@ -12,8 +12,8 @@
  
  	systemHostname, _ := os.Hostname()
  
-@@ -65,6 +70,12 @@
- 		SystemManufacturer: si.SystemManufacturer,
+@@ -66,6 +71,12 @@
+ 		SystemHardwareUUID: si.SystemHardwareUUID,
  		Environment:        si.Environment,
  	}
 +	if v := os.Getenv("NB_ANDROID_MODEL"); v != "" {

@@ -68,6 +68,7 @@ appctr/tailscale_src/tmp/
 *.txt
 # The licence texts the APK ships (About → Licenses → Full texts).
 !app/src/main/assets/*.txt
+!scripts/licenses/texts/*.txt
 *.Zone.Identifier
 status.json
 .kotlin/

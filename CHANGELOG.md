@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- NetBird v0.85.2.
+
 ### Fixed
 - SOCKS5 proxy: close half-closed connections when the remote end stays silent (stopping `CLOSE_WAIT` socket leaks), time out stalled handshakes and dials, and recover from transient `Accept` errors instead of dropping the listener loop.
 

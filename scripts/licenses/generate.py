@@ -84,7 +84,7 @@ def go_buildinfo(data):
         if f[0] == "dep" and len(f) >= 3:
             last = [f[1], f[2], None]; deps.append(last)
         elif f[0] == "=>" and last is not None:
-            last[2] = f[1]
+            last[2] = (f[1], f[2] if len(f) >= 3 else "")
     return gover, [tuple(d) for d in deps]
 
 def go_modules():
@@ -234,7 +234,8 @@ def generate():
             d = os.path.join(ROOT, GO_LOCAL[path])
             files = license_files(d, nested=False)
         else:
-            d = module_dir(modcache, path, ver)
+            rpath, rver = repl if repl and repl[1] else (path, ver)
+            d = module_dir(modcache, rpath, rver)
             files = license_files(d) if os.path.isdir(d) else []
         if not files: missing.append(f"{path}@{ver}"); continue
         ids, kinds = [], []
