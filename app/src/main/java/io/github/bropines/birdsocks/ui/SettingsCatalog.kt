@@ -181,6 +181,8 @@ object SettingsCatalog {
         row("tun_excluded_apps", SettingsPage.TUNNEL, R.string.nb_tun_apps_title, R.string.search_sum_tun_excluded_apps, R.string.search_kw_tun_excluded_apps, vpn, needs = Need.TUN_MODE)
         row("tun_excluded_cidrs", SettingsPage.TUNNEL, R.string.nb_tun_cidrs_title, R.string.nb_tun_cidrs_desc, R.string.search_kw_tun_excluded_cidrs, vpn, needs = Need.TUN_MODE)
         row("tun_address", SettingsPage.TUNNEL, R.string.nb_tun_address_title, R.string.nb_tun_address_desc, R.string.search_kw_tun_address, vpn, needs = Need.TUN_SOCKS)
+        row("tun_proxy_listeners", SettingsPage.TUNNEL, R.string.tunnel_proxy_listeners_title, R.string.tunnel_proxy_note, R.string.search_kw_tun_proxy_listeners, R.string.nb_tun_mode_proxy)
+        row("tun_uses_socks", SettingsPage.TUNNEL, R.string.settings_tun_uses_socks_title, R.string.nb_tun_engine_socks_desc, R.string.search_kw_tun_uses_socks, vpn, needs = Need.TUN_SOCKS)
 
         // ─── Local proxies ───────────────────────────────────────────────────────────────
         val socks = R.string.nb_socks_title

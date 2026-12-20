@@ -68,7 +68,13 @@ class AdminActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         val page = intent.getStringExtra(AdminPanel.EXTRA_PAGE)
         if (savedInstanceState == null) model.start()
-        setContent { BirdSocksTheme { AdminScreen(model, page, firstLaunch = savedInstanceState == null, onBack = { finish() }) } }
+        setContent {
+            BirdSocksTheme {
+                io.github.bropines.birdsocks.core.PredictiveBackContainer(onBack = { finish() }, popsInAppState = false) {
+                    AdminScreen(model, page, firstLaunch = savedInstanceState == null, onBack = { finish() })
+                }
+            }
+        }
     }
 }
 

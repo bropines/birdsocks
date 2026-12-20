@@ -54,6 +54,8 @@
     <string name="search_kw_tun_excluded_apps">split tunneling, bypass apps, app list, exclude apps, per-app vpn</string>
     <string name="search_kw_tun_excluded_cidrs">split tunneling, bypass ranges, exclude subnets, cidr, lan ranges</string>
     <string name="search_kw_tun_address">interface address, tun ip, 198.18.0.1, vpn ip</string>
+    <string name="search_kw_tun_proxy_listeners">local proxy, socks5, listen address, proxy settings</string>
+    <string name="search_kw_tun_uses_socks">local socks5, forward proxy, hev, proxy settings</string>
 
     <!-- Local proxies -->
     <string name="search_kw_socks_address">socks port, listen address, 127.0.0.1, 1080, proxy port, port</string>

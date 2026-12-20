@@ -34,7 +34,13 @@ class NetworksActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { BirdSocksTheme { NetworksScreen(onBack = { finish() }) } }
+        setContent {
+            BirdSocksTheme {
+                io.github.bropines.birdsocks.core.PredictiveBackContainer(onBack = { finish() }, popsInAppState = false) {
+                    NetworksScreen(onBack = { finish() })
+                }
+            }
+        }
     }
 }
 

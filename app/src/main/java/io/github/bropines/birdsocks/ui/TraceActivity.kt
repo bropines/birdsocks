@@ -43,7 +43,13 @@ class TraceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val peer = intent.getStringExtra(EXTRA_PEER_IP).orEmpty()
-        setContent { BirdSocksTheme { TraceScreen(peer, onBack = { finish() }) } }
+        setContent {
+            BirdSocksTheme {
+                io.github.bropines.birdsocks.core.PredictiveBackContainer(onBack = { finish() }, popsInAppState = false) {
+                    TraceScreen(peer, onBack = { finish() })
+                }
+            }
+        }
     }
 }
 

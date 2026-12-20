@@ -280,7 +280,7 @@ fun SettingsScreen(onBack: () -> Unit, appearance: Appearance, initialSection: S
                             SettingsSections.APPEARANCE -> AppearanceSection(appearance)
                             SettingsSections.ACCOUNT -> AccountSection(env)
                             // TUN: the section's content is the TUN work's (ui/TunnelSection.kt).
-                            SettingsSections.TUNNEL -> TunnelSettings()
+                            SettingsSections.TUNNEL -> TunnelSettings(onOpenProxies = { openSection = SettingsSections.PROXIES })
                             SettingsSections.PROXIES -> ProxiesSection(env)
                             SettingsSections.DNS -> DnsSection(env)
                             SettingsSections.ACCESS -> AccessSection(env)
@@ -324,9 +324,11 @@ fun SettingsScreen(onBack: () -> Unit, appearance: Appearance, initialSection: S
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) { settingsSurface(shown, false, true, true) }
             }
         } else {
-            // The crossfade sits outside the back container, so that opening a section
-            // still fades and each level keeps its own container: the one drawn for a
-            // section installs the gesture, the one drawn for the hub does not.
+            // Leaving Settings from the hub: drawn here, around both levels and the ground they
+            // fade over, so the whole screen slides off over MainActivity where the platform does
+            // not animate predictive back itself (HyperOS). A section's own back handler inside
+            // answers while a section is open.
+            PredictiveBackContainer(onBack = onBack, popsInAppState = false) {
             AnimatedContent(
                 targetState = openSection,
                 transitionSpec = {
@@ -366,6 +368,7 @@ fun SettingsScreen(onBack: () -> Unit, appearance: Appearance, initialSection: S
                 ) {
                     settingsSurface(section, true, true, section == openSection)
                 }
+            }
             }
         }
     }

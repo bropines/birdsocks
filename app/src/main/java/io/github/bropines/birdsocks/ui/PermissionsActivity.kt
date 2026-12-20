@@ -224,7 +224,9 @@ class PermissionsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             BirdSocksTheme {
-                PermissionsScreen(onBack = { finish() })
+                io.github.bropines.birdsocks.core.PredictiveBackContainer(onBack = { finish() }, popsInAppState = false) {
+                    PermissionsScreen(onBack = { finish() })
+                }
             }
         }
     }

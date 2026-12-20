@@ -273,4 +273,11 @@
     <string name="nb_mode_active">Активен</string>
     <string name="nb_mode_switch_to">Переключить на %1$s</string>
     <string name="nb_mode_activate">Включить %1$s</string>
+    <string name="copy_username">Логин</string>
+    <string name="copy_password">Пароль</string>
+    <string name="copy_endpoint">Адрес и порт</string>
+    <string name="copy_bad_host">Укажите корректное имя хоста или IP-адрес</string>
+    <string name="copy_ip_address">IP-адрес</string>
+    <string name="settings_control_proxy_port">Порт</string>
+    <string name="serve_editor_port_invalid">Каждый порт должен быть от 1 до 65535</string>
 </resources>

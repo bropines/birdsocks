@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.bropines.birdsocks.R
 
 /** Equal-height row of [ModeTile] cards (ported from TailSocks). */
@@ -74,7 +76,7 @@ internal fun ModeTile(
     title: String,
     icon: ImageVector,
     active: Boolean,
-    viewing: Boolean = active,
+    @Suppress("UNUSED_PARAMETER") viewing: Boolean = false,
     danger: Boolean = false,
     busy: Boolean = false,
     nested: Boolean = false,
@@ -86,7 +88,6 @@ internal fun ModeTile(
         when {
             active && danger -> scheme.errorContainer
             active -> scheme.primaryContainer
-            viewing -> scheme.secondaryContainer
             else -> scheme.surfaceContainerHigh
         },
         label = "modeTileBg"
@@ -94,19 +95,10 @@ internal fun ModeTile(
     val contentColor = when {
         active && danger -> scheme.onErrorContainer
         active -> scheme.onPrimaryContainer
-        viewing -> scheme.onSecondaryContainer
         else -> scheme.onSurfaceVariant
     }
-    val accent = when {
-        danger -> scheme.error
-        active || viewing -> scheme.primary
-        else -> scheme.onSurfaceVariant
-    }
-    val border = when {
-        active -> null
-        viewing -> BorderStroke(1.5.dp, if (danger) scheme.error else scheme.primary)
-        else -> BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.6f))
-    }
+    val accent = if (danger) scheme.error else scheme.primary
+    val border = if (active) null else BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.6f))
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -123,7 +115,7 @@ internal fun ModeTile(
         border = border,
         modifier = modifier
             .fillMaxHeight()
-            .heightIn(min = if (nested) 84.dp else 104.dp)
+            .heightIn(min = if (nested) 88.dp else 108.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .semantics {
                 selected = active
@@ -168,17 +160,19 @@ internal fun ModeTile(
             Text(
                 title,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (active || viewing) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                 color = contentColor,
                 maxLines = if (nested) 2 else 1,
-                textAlign = TextAlign.Center
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp),
+                textAlign = TextAlign.Center,
+                softWrap = nested
             )
             if (!nested) {
                 AnimatedVisibility(active) {
                     Text(
                         stringResource(R.string.nb_mode_active),
                         style = MaterialTheme.typography.labelSmall,
-                        color = contentColor.copy(alpha = 0.85f),
+                        color = contentColor.copy(alpha = 0.8f),
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }

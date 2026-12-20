@@ -15,7 +15,9 @@
 - Notification: status tint, uptime chronometer, expandable text, and Android 16 Live Update chip while connecting.
 - Mode selectors (Tunnel mode, Server connection, Sleep mode, ML-KEM): equal-height icon tiles with animated active fill and per-mode pre-configuration tabs before switching.
 - Large modals and pickers across the app and admin panel now open as bottom sheets through a shared `AppModalSheet` (locale-safe on HyperOS, height-bounded for landscape/drag smoothness, with keyboard and navigation bar insets), leaving compact `AlertDialog`s for quick confirmations and single-field edits.
-- Predictive back on Android 13+ / HyperOS (`enable_back_animation = 0`): translucent page windows (`BackUnderlay` + `Theme.Tailscaled.Page`) slide off smoothly over the real previous screen with dimming scrim and no closing flash.
+- Predictive back on Android 13+ / HyperOS (`enable_back_animation = 0`): translucent page windows (`BackUnderlay` + `Theme.Tailscaled.Page`) slide off smoothly over the real previous screen with dimming scrim and no closing flash across Settings and secondary screens.
+- Tunnel mode screen rebuilt to match TailSocks: top `ModeTileRow` with `ModeSwitchSheet`, separate "Settings of each mode" segmented tabs, inactive-mode banner, and quick links to Local proxies from both Proxy and VPN tabs.
+- Proxy & DNS copying UI (`ConnectionCopy`): Local / Wi-Fi tabs, separate editable IP and Port fields with copy actions, masked credentials copy, Host & port / SagerNet Link buttons with checkmark feedback, and animated LAN endpoints.
 
 ### Fixed
 - SOCKS5 proxy: close half-closed connections when the remote end stays silent (stopping `CLOSE_WAIT` socket leaks), time out stalled handshakes and dials, and recover from transient `Accept` errors instead of dropping the listener loop.

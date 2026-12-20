@@ -6,6 +6,37 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
+import android.widget.Toast
+import io.github.bropines.birdsocks.R
+
+/**
+ * Puts [text] on the clipboard under [label] and says so with [confirmation] in a toast
+ * (a long one when [longToast]). Call it on the main thread.
+ *
+ * A clip goes to the system through a binder transaction, and a large one can still be
+ * refused with an exception: that is an error toast and false, never a crash.
+ */
+fun copyToClipboard(
+    context: Context,
+    label: String,
+    text: String,
+    confirmation: String,
+    longToast: Boolean = false,
+    sensitive: Boolean = false,
+): Boolean = try {
+    if (sensitive) SensitiveClipboard.copy(context, label, text, sensitive = true)
+    else (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+        .setPrimaryClip(ClipData.newPlainText(label, text))
+    Toast.makeText(context, confirmation, if (longToast) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+    true
+} catch (e: Exception) {
+    Toast.makeText(
+        context,
+        context.getString(R.string.error_generic, if (sensitive) e.javaClass.simpleName else e.message),
+        Toast.LENGTH_LONG
+    ).show()
+    false
+}
 
 /**
  * Copies text to the system clipboard, marking credentials, passwords, tokens

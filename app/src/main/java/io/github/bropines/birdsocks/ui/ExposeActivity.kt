@@ -38,7 +38,13 @@ class ExposeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { BirdSocksTheme { ExposeScreen(onBack = { finish() }) } }
+        setContent {
+            BirdSocksTheme {
+                io.github.bropines.birdsocks.core.PredictiveBackContainer(onBack = { finish() }, popsInAppState = false) {
+                    ExposeScreen(onBack = { finish() })
+                }
+            }
+        }
     }
 }
 

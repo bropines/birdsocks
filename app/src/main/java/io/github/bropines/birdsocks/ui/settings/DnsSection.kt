@@ -2,21 +2,29 @@ package io.github.bropines.birdsocks.ui.settings
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.GlobalSettings
+import io.github.bropines.birdsocks.ui.ConnectionCopy
 import io.github.bropines.birdsocks.ui.DnsActivity
 import io.github.bropines.birdsocks.ui.HelpText
 import io.github.bropines.birdsocks.ui.SettingsCard
 import io.github.bropines.birdsocks.ui.SettingsClickableItem
 import io.github.bropines.birdsocks.ui.SettingsEditItem
 import io.github.bropines.birdsocks.ui.SettingsSwitchItem
+import io.github.bropines.birdsocks.ui.localEndpoint
+import io.github.bropines.birdsocks.ui.settingAnchor
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -60,14 +68,34 @@ internal fun DnsSection(env: SettingsEnv) {
         SettingsSwitchItem(stringResource(R.string.nb_settings_dns_proxy), stringResource(R.string.nb_settings_dns_proxy_desc), Icons.Default.Dns, enabled) {
             env.startSetting { GlobalSettings.setDnsProxyEnabled(context, it); enabled = it }
         }
-        SettingsEditItem(stringResource(R.string.nb_settings_dns_proxy_address), address, Icons.Default.SettingsEthernet,
-            placeholder = GlobalSettings.DEFAULT_DNS_PROXY, description = stringResource(R.string.nb_settings_loopback_desc), enabled = enabled,
-            onAction = { GlobalSettings.randomLoopback(GlobalSettings.getDnsProxyAddress(context).substringAfterLast(':').toIntOrNull() ?: 48153) },
-            actionIcon = Icons.Default.Casino
-        ) { v ->
-            if (!GlobalSettings.isLoopbackAddress(v.trim())) {
-                Toast.makeText(context, context.getString(R.string.nb_settings_bad_loopback), Toast.LENGTH_SHORT).show()
-            } else env.startSetting { GlobalSettings.setDnsProxyAddress(context, v); address = GlobalSettings.getDnsProxyAddress(context) }
+        if (localEndpoint(address) != null) {
+            Text(
+                stringResource(R.string.nb_settings_dns_proxy_address),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            ConnectionCopy(
+                scope = "DNS",
+                address = address,
+                modifier = Modifier.settingAnchor(stringResource(R.string.nb_settings_dns_proxy_address)),
+                onAddress = if (enabled) ({ v ->
+                    env.startSetting {
+                        GlobalSettings.setDnsProxyAddress(context, v)
+                        address = GlobalSettings.getDnsProxyAddress(context)
+                    }
+                }) else null
+            )
+        } else {
+            SettingsEditItem(
+                stringResource(R.string.nb_settings_dns_proxy_address), address, Icons.Default.SettingsEthernet,
+                placeholder = GlobalSettings.DEFAULT_DNS_PROXY, description = stringResource(R.string.nb_settings_loopback_desc), enabled = enabled,
+                onAction = { GlobalSettings.randomLoopback(GlobalSettings.getDnsProxyAddress(context).substringAfterLast(':').toIntOrNull() ?: 48153) },
+                actionIcon = Icons.Default.Casino
+            ) { v ->
+                if (!GlobalSettings.isLoopbackAddress(v.trim())) {
+                    Toast.makeText(context, context.getString(R.string.nb_settings_bad_loopback), Toast.LENGTH_SHORT).show()
+                } else env.startSetting { GlobalSettings.setDnsProxyAddress(context, v); address = GlobalSettings.getDnsProxyAddress(context) }
+            }
         }
         SettingsEditItem(stringResource(R.string.nb_settings_dns_upstream), upstream, Icons.AutoMirrored.Filled.CallSplit,
             placeholder = stringResource(R.string.nb_settings_dns_upstream_hint), description = stringResource(R.string.nb_settings_dns_upstream_desc)

@@ -42,6 +42,8 @@
     <string name="search_kw_tun_excluded_apps">раздельное туннелирование, исключения, приложения в обход, список приложений, мимо vpn</string>
     <string name="search_kw_tun_excluded_cidrs">раздельное туннелирование, исключить подсети, диапазоны, cidr, локальная сеть мимо vpn</string>
     <string name="search_kw_tun_address">адрес интерфейса, ip туннеля, 198.18.0.1, ip vpn</string>
+    <string name="search_kw_tun_proxy_listeners">локальные прокси, socks5, адрес прослушивания, настройки прокси</string>
+    <string name="search_kw_tun_uses_socks">локальный socks5, пересылка, hev, настройки прокси</string>
 
     <!-- Локальные прокси -->
     <string name="search_kw_socks_address">порт socks, порт прокси, адрес прослушивания, 127.0.0.1, 1080, порт</string>

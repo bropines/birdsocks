@@ -64,7 +64,13 @@ class LicensesActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { BirdSocksTheme { LicensesScreen(onBack = { finish() }) } }
+        setContent {
+            BirdSocksTheme {
+                io.github.bropines.birdsocks.core.PredictiveBackContainer(onBack = { finish() }, popsInAppState = false) {
+                    LicensesScreen(onBack = { finish() })
+                }
+            }
+        }
     }
 }
 

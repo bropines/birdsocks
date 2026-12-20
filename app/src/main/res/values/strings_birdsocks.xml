@@ -281,4 +281,11 @@
     <string name="nb_mode_active">Active</string>
     <string name="nb_mode_switch_to">Switch to %1$s</string>
     <string name="nb_mode_activate">Activate %1$s</string>
+    <string name="copy_username">Username</string>
+    <string name="copy_password">Password</string>
+    <string name="copy_endpoint">Host and port</string>
+    <string name="copy_bad_host">Enter a valid host or IP address</string>
+    <string name="copy_ip_address">IP address</string>
+    <string name="settings_control_proxy_port">Port</string>
+    <string name="serve_editor_port_invalid">Each port must be 1–65535</string>
 </resources>
