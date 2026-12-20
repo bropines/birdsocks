@@ -19,12 +19,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.bropines.birdsocks.R
+import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.SegmentedChipItem
 import io.github.bropines.birdsocks.core.SlidingSegmentedChips
 import io.github.bropines.birdsocks.ui.MainHiddenRow
 import io.github.bropines.birdsocks.ui.MainLayoutRow
+import io.github.bropines.birdsocks.ui.ModeTile
+import io.github.bropines.birdsocks.ui.ModeTileRow
 import io.github.bropines.birdsocks.ui.SettingsCard
 import io.github.bropines.birdsocks.ui.SettingsSwitchItem
+import io.github.bropines.birdsocks.ui.theme.findActivity
+import androidx.compose.ui.platform.LocalContext
 
 /** The theme the Activity draws with, and how to change it; held by the Activity so a change repaints at once. */
 class Appearance(
@@ -39,28 +44,58 @@ data class PresetItem(val id: String, val color: Color, val name: String)
 /** Settings → Appearance & language. */
 @Composable
 internal fun AppearanceSection(a: Appearance) {
+    val context = LocalContext.current
     SettingsCard(stringResource(R.string.settings_sect_personalization)) {
         val themes = listOf(
             Triple("system", Icons.Default.Settings, stringResource(R.string.settings_theme_system)),
             Triple("light", Icons.Default.LightMode, stringResource(R.string.settings_theme_light)),
             Triple("dark", Icons.Default.DarkMode, stringResource(R.string.settings_theme_dark))
         )
+        val selectedThemeIdx = themes.indexOfFirst { it.first == a.theme }.coerceAtLeast(0)
         Column(Modifier.settingAnchor(stringResource(R.string.settings_theme_title), outset = 6.dp)) {
             Text(stringResource(R.string.settings_theme_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
-            SlidingSegmentedChips(
-                items = themes.map { SegmentedChipItem(it.third, it.second) },
-                selectedIndex = themes.indexOfFirst { it.first == a.theme }.coerceAtLeast(0),
-                onOptionSelected = { a.onTheme(themes[it].first) },
-                modifier = Modifier.fillMaxWidth(),
-                height = 38.dp
-            )
+            ModeTileRow {
+                themes.forEachIndexed { index, (value, icon, title) ->
+                    ModeTile(
+                        title = title,
+                        icon = icon,
+                        active = index == selectedThemeIdx,
+                        nested = true,
+                        modifier = Modifier.weight(1f),
+                        onClick = { if (index != selectedThemeIdx) a.onTheme(value) }
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.settings_lang_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
         LanguagePicker()
+
+        var currentScale by remember { mutableStateOf(GlobalSettings.getUiScale(context)) }
+        Spacer(Modifier.height(12.dp))
+        Column(Modifier.settingAnchor(stringResource(R.string.settings_ui_scale_title), outset = 6.dp)) {
+            Text(stringResource(R.string.settings_ui_scale_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(2.dp))
+            Text(stringResource(R.string.settings_ui_scale_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            SlidingSegmentedChips(
+                items = GlobalSettings.UI_SCALES.map { SegmentedChipItem("$it%") },
+                selectedIndex = GlobalSettings.UI_SCALES.indexOf(currentScale).coerceAtLeast(0),
+                onOptionSelected = { idx ->
+                    val percent = GlobalSettings.UI_SCALES[idx]
+                    if (percent != currentScale) {
+                        currentScale = percent
+                        GlobalSettings.setUiScale(context, percent)
+                        context.findActivity()?.recreate()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                height = 38.dp
+            )
+        }
 
         if (!a.dynamicColor || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
             val presets = listOf(

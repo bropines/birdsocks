@@ -342,6 +342,11 @@ object GlobalSettings {
     /** The NetBird network's prefixes last seen under [profile], so the VPN can come up before the first status. */
     fun getTunOverlay(context: Context, profile: String): String = getString(context, "tun_overlay_$profile", "")
     fun setTunOverlay(context: Context, profile: String, prefixes: String) = setString(context, "tun_overlay_$profile", prefixes)
+    val UI_SCALES = listOf(80, 90, 100, 110, 120)
+    fun getUiScale(context: Context): Int =
+        getString(context, "ui_scale", "100").toIntOrNull()?.takeIf { it in UI_SCALES } ?: 100
+    fun setUiScale(context: Context, percent: Int) = setString(context, "ui_scale", percent.toString())
+
     /** A unique-local IPv6 address for the VPN, made once: it keeps IPv6 working for apps inside it. */
     fun getTunUla(context: Context): String {
         getString(context, "tun_ula", "").takeIf { it.isNotEmpty() }?.let { return it }

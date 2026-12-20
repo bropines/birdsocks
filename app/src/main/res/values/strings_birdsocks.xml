@@ -248,6 +248,8 @@
     <string name="nb_settings_dns_no_fallback_desc">Do not fall back to network or public DNS when NetBird DNS fails or refuses.</string>
     <string name="nb_settings_dns_keep_order">Keep DNS upstream order</string>
     <string name="nb_settings_dns_keep_order_desc">Query configured upstreams strictly in order (NetBird 0.85.2+).</string>
+    <string name="settings_ui_scale_title">Interface scale</string>
+    <string name="settings_ui_scale_desc">The whole app — text, buttons and spacing — larger or smaller than the system\'s display size. 100% follows the system.</string>
     <string name="nb_settings_watchdog">Service watchdog</string>
     <string name="nb_settings_watchdog_desc">Periodically check and revive BirdSocks if the system killed it.</string>
     <string name="nb_settings_sleep_mode">Keep awake in background</string>

@@ -124,4 +124,5 @@
     <string name="search_kw_exit_guard_auto">авто напрямую, автоматическая пауза узла, выходной узел, офлайн</string>
     <string name="search_kw_exposure">открыто, безопасность, аудит, порты, lan</string>
     <string name="search_kw_report_issue">проблема, баг, отчёт, сводка, диагностика, поделиться</string>
+    <string name="search_kw_ui_scale">масштаб, размер, шрифт, плотность, мельче, крупнее</string>
 </resources>

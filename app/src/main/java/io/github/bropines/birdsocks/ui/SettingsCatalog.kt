@@ -148,6 +148,7 @@ object SettingsCatalog {
         val look = R.string.settings_sect_personalization
         row("theme_mode", SettingsPage.APPEARANCE, R.string.settings_theme_title, R.string.search_sum_theme, R.string.search_kw_theme_mode, look)
         row("language", SettingsPage.APPEARANCE, R.string.settings_lang_title, R.string.search_sum_language, R.string.search_kw_language, look, suggested = true)
+        row("ui_scale", SettingsPage.APPEARANCE, R.string.settings_ui_scale_title, R.string.settings_ui_scale_desc, R.string.search_kw_ui_scale, look)
         row("palette", SettingsPage.APPEARANCE, R.string.settings_palette_title, R.string.search_sum_palette, R.string.search_kw_palette, look, needs = Need.STATIC_COLORS)
         row("dynamic_color", SettingsPage.APPEARANCE, R.string.settings_dynamic_color_title, R.string.settings_dynamic_color_desc, R.string.search_kw_dynamic_color, look, needs = Need.ANDROID_12)
         row("amoled", SettingsPage.APPEARANCE, R.string.settings_amoled_black_title, R.string.settings_amoled_black_desc, R.string.search_kw_amoled, look)
