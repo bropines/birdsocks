@@ -1,0 +1,1 @@
+Fixes #4 (SOCKS5 CLOSE_WAIT leaks and accept errors), updates NetBird to v0.85.2 (ML-KEM, strict DNS, upstream order), and adds AppModalSheet bottom sheets, TailSocks-style mode tiles, ConnectionCopy proxy/DNS UI, theme tiles with 80–120% interface scale, swipe gestures, HyperOS predictive back, tap-to-ping RTT, background reliability guards, and Android 16+ AppFunctions.

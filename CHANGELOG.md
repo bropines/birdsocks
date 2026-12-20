@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.6.0] - 2026-12-20
 
 ### Added
 - Post-quantum ML-KEM toggle (`Off` / `Permissive` / `Strict`) in Settings → Access (NetBird 0.85+).
