@@ -1,0 +1,30 @@
+<resources>
+    <string name="nb_settings_mlkem_off">オフ</string>
+    <string name="mlkem_unknown">利用不可</string>
+    <string name="pq_mode_label">%1$s · %2$s</string>
+    <string name="nb_settings_mlkem">耐量子鍵交換</string>
+    <string name="nb_settings_mlkem_desc">このプロファイルで使用する実験的な方式を ML-KEM と Rosenpass から 1 つ選択してください。</string>
+    <string name="nb_settings_mlkem_permissive">柔軟</string>
+    <string name="nb_settings_mlkem_strict">厳格</string>
+    <string name="mlkem_profile">保存済み</string>
+    <string name="mlkem_effective">このノード</string>
+    <string name="mlkem_compatibility">WireGuard ピア向けの X25519 と ML-KEM-1024 によるハイブリッド鍵交換です。柔軟モードでは ML-KEM 非対応のピアも許可します。</string>
+    <string name="mlkem_policy">端末のポリシーやデーモンの環境変数がプロファイルの設定を上書きする場合があります。管理サーバーが ML-KEM を必須とする場合は Rosenpass より優先されます。</string>
+    <string name="mlkem_mismatch">動作中のノードから別のモードが報告されています。</string>
+    <string name="mlkem_confirm_body">厳格な ML-KEM モードでは、各ピアとの鍵交換が成功するまで通信をブロックします。非対応のピアと、そのピアを経由する経路は利用できません。</string>
+    <string name="pq_rp_help">Rosenpass には BirdSocks のユーザー空間ネットワークスタックが必要です。柔軟モードでは Rosenpass 非対応のピアも許可します。ノードの状態だけでは各ピアとの鍵交換の成功を確認できません。</string>
+    <string name="pq_rp_strict">厳格な Rosenpass モードではピア側の対応が必要です。非対応のピアとその経路が利用できなくなる場合があります。鍵交換の完了前に通信が始まることがあります。</string>
+    <string name="pq_conflict">プロファイルで両方の方式が有効です。保存する前にどちらか一方を選ぶか、両方をオフにしてください。</string>
+    <string name="pq_both">ML-KEM + Rosenpass</string>
+    <string name="pq_confirm_title">鍵交換方式を変更しますか？</string>
+    <string name="pq_confirm_change">現在の設定は %1$s、保存後は %2$s です。BirdSocks はこのノードを再接続します。</string>
+    <string name="pq_confirm_switch">このプロファイルで以前の方式が無効になります。その方式を使うピアとの接続が切れる場合があります。</string>
+    <string name="pq_confirm_off">プロファイルで両方の方式をオフにします。ポリシーにより ML-KEM が引き続き必須となる場合があります。</string>
+    <string name="pq_confirm">保存して再接続</string>
+    <string name="psk_configured">鍵が設定されています。新しい鍵を入力するか、保存済みの鍵を削除してください。</string>
+    <string name="psk_remove">鍵を削除</string>
+    <string name="psk_remove_title">保存済みの鍵を削除しますか？</string>
+    <string name="psk_remove_warning">この鍵を必要とするピアに接続できなくなります。</string>
+    <string name="mlkem_config_missing">現在、プロファイル設定を利用できません。</string>
+    <string name="mlkem_reconnect">モード変更時に再接続します</string>
+</resources>

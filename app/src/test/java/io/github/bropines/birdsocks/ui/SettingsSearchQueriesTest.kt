@@ -30,6 +30,20 @@ class SettingsSearchQueriesTest {
     }
 
     @Test
+    fun japaneseSearchUsesTheCurrentLocaleAlongsideEnglishAndRussian() {
+        val localized = languages + language(stringsOf("values-ja"))
+        val search = SearchEngine(searchEntries(SettingsCatalog.entries, localized), searchStopWords(localized))
+        for ((query, id) in listOf(
+            "ダークモード" to "theme_mode",
+            "ネットワークプロファイル" to "network_profiles",
+            "フェイルオーバー" to "exit_failover",
+            "鍵の確認" to "rosenpass_guard",
+        )) {
+            assertEquals(query, id, search.search(query).hits.firstOrNull()?.id)
+        }
+    }
+
+    @Test
     fun theEngineHasEveryEntryInBothLanguages() {
         assertEquals(SettingsCatalog.entries.size, searchEntries(SettingsCatalog.entries, languages).size)
         // Each entry is found by its own title, in English and in Russian.

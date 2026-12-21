@@ -50,4 +50,4 @@ A language appears in Settings → Appearance & language once it has a translate
 ## What is not on Weblate
 
 - **The changelog.** `CHANGELOG.md` and its Russian twin `CHANGELOG_RU.md` are written together by hand; "What's new" shows the Russian one in a Russian interface and English everywhere else.
-- **Store texts.** `fastlane/metadata/android/` has `en-US` and `ru`. Weblate can take them later as an extra component (format *Fastlane metadata*); until then a new language there is a pull request.
+- **Store texts.** `fastlane/metadata/android/` has `en-US`, `ru` and `ja`. Weblate can take them later as an extra component (format *Fastlane metadata*); until then a new language there is a pull request.

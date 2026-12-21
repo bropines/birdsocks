@@ -1,0 +1,26 @@
+<resources>
+    <string name="gestures_section">ジェスチャー</string>
+    <string name="gestures_back_title">プレビュー付きの戻る操作</string>
+    <string name="gestures_to_end">右にスワイプ</string>
+    <string name="gestures_to_start">左にスワイプ</string>
+    <string name="gestures_peer_desc">デバイス一覧で</string>
+    <string name="gestures_status_title">ステータスカードでのスワイプ</string>
+    <string name="gestures_status_desc">メイン画面で</string>
+    <string name="gestures_summary">右: %1$s · 左: %2$s</string>
+    <string name="gesture_none">なし</string>
+    <string name="gesture_peer_copy_ip">IP をコピー</string>
+    <string name="gesture_peer_copy_name">名前をコピー</string>
+    <string name="gesture_peer_copy_as">形式を指定してコピー…</string>
+    <string name="gesture_peer_details">詳細</string>
+    <string name="gesture_status_next_account">次のアカウント</string>
+    <string name="gesture_status_prev_account">前のアカウント</string>
+    <string name="gesture_status_reconnect">再接続</string>
+    <string name="gesture_status_open_logs">ログを開く</string>
+    <string name="gesture_status_open_settings">設定を開く</string>
+    <string name="gestures_back_desc">画面内で戻るジェスチャーを使うと、指の動きに合わせてページが縮小します。戻り先を確認し、操作を取り消すこともできます。Android 14 以降で利用できます。</string>
+    <string name="gestures_peer_title">ピアをスワイプ</string>
+    <string name="gesture_status_open_peers">ピアを開く</string>
+    <string name="gesture_status_open_networks">ネットワークを開く</string>
+    <string name="gesture_status_open_dns">DNS を開く</string>
+    <string name="gesture_status_open_diagnostics">診断を開く</string>
+</resources>

@@ -1,0 +1,22 @@
+<resources>
+    <string name="proxy_rules_section">ルーティング</string>
+    <string name="proxy_rules_title">プロキシポートとドメインルール</string>
+    <string name="proxy_rules_desc">ローカルの SOCKS5 と HTTP CONNECT のポートを追加したり、特定のドメインの経路を選択したりできます。</string>
+    <string name="search_kw_proxy_rules">追加ポート, HTTP CONNECT, SOCKS5, ドメインルール, サブドメイン, 直接接続, NetBird, 出口, 経路</string>
+    <string name="proxy_rules_summary">HTTP CONNECT: %1$s · 追加の SOCKS5 ポート: %2$d · ドメインルール: %3$d</string>
+    <string name="proxy_rules_local">Wi-Fi 共有が有効でも追加ポートは 127.0.0.1 でのみ待ち受けます。メインの SOCKS5 と同じ認証情報を使います。無効にするには欄を空にしてください。</string>
+    <string name="proxy_rules_http">HTTP CONNECT ポート</string>
+    <string name="proxy_rules_socks">追加の SOCKS5 ポート</string>
+    <string name="proxy_rules_domains">ドメインルール</string>
+    <string name="proxy_rules_modes">1 行に 1 つずつ「ポート:モード」を入力します。ドメインルールに従う場合は auto、端末のネットワークを使う場合は direct、NetBird のみを使う場合は netbird を指定します。キルスイッチはすべてのモードより優先されます。</string>
+    <string name="proxy_rules_match">1 行に 1 つずつ「ドメイン:モード」を入力します。ルールはサブドメインにも適用され、最も具体的な名前が優先されます。メインの SOCKS5、HTTP CONNECT、auto ポートでは、クライアントが IP アドレスの代わりに名前を送信した場合のみ適用されます。</string>
+    <string name="proxy_rules_bad_http">1024～65535 のポート番号を指定してください。</string>
+    <string name="proxy_rules_bad_socks">1024～65535 の異なるポートを最大 8 個指定し、それぞれに auto、direct、netbird のいずれかを設定してください。例: 1081:direct</string>
+    <string name="proxy_rules_bad_domain">異なるドメインを最大 256 個指定し、それぞれに auto、direct、netbird のいずれかを設定してください。例: example.org:netbird</string>
+    <string name="proxy_rules_conflict">HTTP CONNECT、メインの SOCKS5、追加の各 SOCKS5 プロキシには異なるポートを指定してください。</string>
+    <string name="proxy_qr_title">SOCKS5 の QR コード</string>
+    <string name="proxy_qr_local">このアドレスはこの端末でのみ使用できます。他の端末から接続するには、共有を有効にして Wi-Fi を選択してください。</string>
+    <string name="proxy_qr_credentials">このコードにはユーザー名とパスワードが含まれます。スキャンした人は誰でも両方を読み取れます。</string>
+    <string name="proxy_qr_show">コードを表示</string>
+    <string name="proxy_qr_too_long">プロキシのリンクが長すぎるため QR コードに収まりません。</string>
+</resources>

@@ -58,6 +58,7 @@ private fun KeyExchangePreview(config: NbConfig, local: NbLocalPeer) {
 }
 
 @PreviewTest
+@Preview(name = "ja", device = "spec:width=360dp,height=1580dp,dpi=420", locale = "ja", fontScale = 1.15f)
 @Preview(name = "ru", device = "spec:width=360dp,height=1580dp,dpi=420", locale = "ru", fontScale = 1.15f)
 @Preview(name = "en", device = "spec:width=412dp,height=1300dp,dpi=420", locale = "en")
 @Composable

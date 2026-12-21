@@ -48,6 +48,7 @@ class AppLanguagesTest {
 
     @Test
     fun namesAreTheLanguagesOwn() {
+        assertEquals("日本語", AppLanguages.nativeName("ja"))
         assertEquals("Русский", AppLanguages.nativeName("ru"))
         assertEquals("English", AppLanguages.nativeName("en"))
         assertEquals("繁體中文", AppLanguages.nativeName("zh-TW"))
@@ -57,6 +58,7 @@ class AppLanguagesTest {
 
     @Test
     fun aPlatformLanguageMapsOntoAnOfferedTag() {
+        assertEquals("ja", AppLanguages.fromPlatform("ja-JP"))
         assertEquals("ru", AppLanguages.fromPlatform("ru"))
         assertEquals("ru", AppLanguages.fromPlatform("ru-RU"))
         assertEquals("en", AppLanguages.fromPlatform("en-GB"))

@@ -1,0 +1,15 @@
+<resources>
+    <string name="diag_verified">確認</string>
+    <string name="diag_failed">失敗</string>
+    <string name="diag_refused">ブロック済み</string>
+    <string name="diag_export_failed">ファイルを保存できませんでした。別の保存先を選択してください。</string>
+    <string name="diag_upload_key">アップロードしました。サポートキー: %1$s</string>
+    <string name="diag_bad_port">1～65535 のポート番号を入力してください。</string>
+    <string name="diag_copy_summary">概要をコピー</string>
+    <string name="diag_local_tab">この端末</string>
+    <string name="diag_local_hint">現在のアカウントでこの端末から要求した変更です。</string>
+    <string name="diag_local_empty">この端末からの変更はまだありません</string>
+    <string name="diag_applied">適用済み、未確認</string>
+    <string name="diag_mismatch">確認結果が一致しません</string>
+    <string name="diag_audit_failed">一部の変更を端末のログに記録できませんでした。</string>
+</resources>

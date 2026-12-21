@@ -1,0 +1,28 @@
+<resources>
+    <string name="rp_expired">キーの期限切れ</string>
+    <string name="peer_pq_mlkem_mode">ML-KEM · %1$s</string>
+    <string name="peer_pq_local">この端末の耐量子モード</string>
+    <string name="peer_pq_key">耐量子鍵</string>
+    <string name="peer_pq_confirmed">PQ 確認済み</string>
+    <string name="peer_pq_confirmed_detail">NetBird がこの接続の耐量子鍵を報告しました。</string>
+    <string name="peer_pq_unconfirmed">PQ 未確認</string>
+    <string name="peer_pq_unconfirmed_detail">NetBird は耐量子鍵をまだ確認していません。鍵交換が進行中の可能性があります。</string>
+    <string name="peer_pq_disconnected">PQ · 未接続</string>
+    <string name="peer_pq_disconnected_detail">ピアに接続すると鍵の状態を確認できます。</string>
+    <string name="peer_pq_summary">接続中の %2$d 台のうち %1$d 台で PQ 確認済み</string>
+    <string name="peer_pq_no_connections">接続中のピアはありません</string>
+    <string name="peer_pq_unavailable">PQ 状態不明</string>
+    <string name="peer_pq_unavailable_detail">このノードで有効な耐量子方式は報告されていません。</string>
+    <string name="rp_installed">鍵を設定済み</string>
+    <string name="rp_installed_detail">設定した鍵を確認するため、新しい WireGuard ハンドシェイクを待っています。</string>
+    <string name="rp_expired_detail">Rosenpass が期限内に鍵を更新できませんでした。次の鍵交換を待っています。</string>
+    <string name="rp_failed">鍵の更新に失敗</string>
+    <string name="rp_failed_detail">デーモンが新しい鍵を適用できませんでした。接続とピアの設定を確認してください。</string>
+    <string name="rp_rotating_summary">PQ · 更新中 %1$d · 確認済み %2$d/%3$d</string>
+    <string name="rp_rotating">PQ · 鍵の更新中</string>
+    <string name="rp_rotating_detail">Rosenpass は動作中です。以前の鍵は WireGuard が確認済みです。新しい鍵は設定済みで、次のハンドシェイクを待っています。</string>
+    <string name="rp_previous_handshake">以前の鍵の確認日時</string>
+    <string name="rp_latest_handshake">現在の鍵の確認日時</string>
+    <string name="rp_updated">最後に鍵を設定した日時</string>
+    <string name="ins_rp_summary">Rosenpass · %1$s · 確認済み %2$d/%3$d · ハンドシェイク待ち %4$d · 更新中 %7$d · 期限切れ %5$d · 失敗 %6$d</string>
+</resources>

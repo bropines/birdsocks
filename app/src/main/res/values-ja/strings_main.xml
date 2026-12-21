@@ -52,7 +52,7 @@
     <string name="tile_vpn">VPN モード</string>
     <string name="tile_vpn_desc">設定 → トンネルモードと同じように VPN モードを切り替えます</string>
     <string name="tile_tunnel_desc">プロキシ、VPN、Root とトンネルの設定</string>
-    <string name="tile_app_split_desc">VPN モードをバイパスするアプリ</string>
+    <string name="tile_app_split_desc">VPN を使うアプリを選択</string>
     <string name="tile_proxies_desc">SOCKS5 と DNS プロキシのアドレスとパスワード</string>
     <string name="tile_dns_settings">DNS 設定</string>
     <string name="tile_dns_settings_desc">DNS プロキシとアップストリーム</string>
@@ -73,4 +73,5 @@
     <string name="main_cd_admin_panel">管理パネル</string>
     <string name="tile_admin">管理パネル</string>
     <string name="tile_admin_desc">このネットワークのピア、セットアップキー、グループ</string>
+    <string name="tun_app_routing">アプリ別の経路設定</string>
 </resources>

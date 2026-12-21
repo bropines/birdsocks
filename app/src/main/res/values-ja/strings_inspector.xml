@@ -1,0 +1,36 @@
+<resources>
+    <string name="ins_title">プロキシ</string>
+    <string name="ins_check">確認</string>
+    <string name="ins_direct">直接</string>
+    <string name="ins_blocked">ブロック済み</string>
+    <string name="ins_health">メインの SOCKS5 リスナー</string>
+    <string name="ins_ok">応答あり</string>
+    <string name="ins_bad">応答なし</string>
+    <string name="ins_counts">アクティブ %1$d · CLOSE_WAIT %2$d\n接続 %3$d · エラー %4$d · タイムアウト %5$d\n再起動 %6$d · 平均接続時間 %7$.1f ms\n↑ %8$s    ↓ %9$s\nGo ヒープ %10$s · FD %11$d/%12$d\nゴルーチン %13$d</string>
+    <string name="ins_restart">リスナーを再起動</string>
+    <string name="ins_privacy">レポートにはバージョン、カウンター、日時付きのネットワーク履歴が含まれます。アドレス、アプリ、ログは含まれません。</string>
+    <string name="ins_save">診断レポートを保存</string>
+    <string name="ins_error">操作を完了できませんでした</string>
+    <string name="ins_apps">アプリ別の VPN 通信量</string>
+    <string name="ins_sample">このタブを表示している間の推定値です。短い接続や共有 UID は、アプリを特定できなかったりまとめて表示されたりする場合があります。</string>
+    <string name="ins_requires">Android 10 以降でネイティブ VPN を有効にする必要があります。</string>
+    <string name="ins_unknown">不明なアプリ</string>
+    <string name="ins_history">最近のネットワークの変化</string>
+    <string name="ins_status">ネットワーク %1$s · 管理 %2$s · シグナル %3$s · オンラインのピア %4$d 台 · エラーのある DNS グループ %5$d 件</string>
+    <string name="ins_route">DNS とプロキシ経路</string>
+    <string name="ins_host">ドメインまたは IP</string>
+    <string name="ins_cache">キャッシュ済み</string>
+    <string name="ins_firewall">NetBird ファイアウォールを確認</string>
+    <string name="ins_hops">Android の直接接続経路を追跡（ICMP）</string>
+    <string name="ins_only">NetBird のみを使用</string>
+    <string name="ins_exit_title">出口ノード経由のインターネット接続</string>
+    <string name="ins_exit_description">IPv4 の出口のみを経由して 1.1.1.1 のポート 443 への TLS 接続を確認します。サーバーには出口の IP が見えます。DNS 検索、直接接続への切り替え、経路の変更は行いません。</string>
+    <string name="ins_exit_action">出口を確認</string>
+    <string name="ins_exit_ok">TLS 検証完了（%1$d ミリ秒）</string>
+    <string name="ins_exit_missing">この宛先への IPv4 出口経路がありません。データは送信されていません。</string>
+    <string name="ins_exit_changed">使用中の経路が変わりました。もう一度確認してください。</string>
+    <string name="ins_exit_failed">このサーバーとの TLS 接続を検証できませんでした。他の宛先には接続できる可能性があります。</string>
+    <string name="ins_pq">耐量子暗号による保護</string>
+    <string name="ins_pq_summary">ML-KEM · %1$s · 保護されたピア %2$d/%3$d</string>
+    <string name="ins_pq_hint">接続中のピアのみが対象です。未確認の鍵交換は進行中の可能性があります。変更履歴はピア名や鍵を含めずに最大 60 件までメモリに保持します。</string>
+</resources>

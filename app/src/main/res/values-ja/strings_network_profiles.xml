@@ -1,0 +1,37 @@
+<resources>
+    <string name="np_name">プロファイル名</string>
+    <string name="np_title">ネットワークプロファイル</string>
+    <string name="np_desc">Wi-Fi、モバイルデータ、イーサネットごとに、優先順位または遅延に基づいて出口ノードを選びます。</string>
+    <string name="np_connect">このアカウントのプロファイルを編集するには NetBird に接続してください。</string>
+    <string name="np_current">使用中のプロファイル: %1$s</string>
+    <string name="np_unmatched">一致するプロファイルがありません。現在の出口の選択を維持します。</string>
+    <string name="np_matching">プロファイルを選ぶとすべてのネットワークで固定されます。自動選択では Wi-Fi 名の完全一致、ネットワークの種類、すべてのネットワークの順に優先し、最初に一致したものを使います。</string>
+    <string name="np_off">オフ · 手動選択を維持</string>
+    <string name="np_auto">ネットワークに応じて自動選択</string>
+    <string name="np_edit">%1$s を編集</string>
+    <string name="np_new">新しいプロファイル</string>
+    <string name="np_delete">プロファイルを削除</string>
+    <string name="np_network">一致条件</string>
+    <string name="np_any">すべてのネットワーク</string>
+    <string name="np_wifi">Wi-Fi</string>
+    <string name="np_mobile">モバイルデータ</string>
+    <string name="np_ethernet">イーサネット</string>
+    <string name="np_ssid">Wi-Fi 名（SSID、任意）</string>
+    <string name="np_use_wifi">現在の Wi-Fi 名を使用</string>
+    <string name="np_wifi_access">Android で Wi-Fi 名を取得するには正確な位置情報へのアクセスが必要です。バックグラウンド動作中などに名前を取得できない場合は、ネットワークの種類だけで判定します。空欄にするとすべての Wi-Fi が対象になります。</string>
+    <string name="np_ssid_missing">Wi-Fi 名を取得できません。位置情報の権限、位置情報サービス、接続状態を確認してください。</string>
+    <string name="np_exits">許可する出口ノード</string>
+    <string name="np_priority">優先順位</string>
+    <string name="np_fastest">遅延</string>
+    <string name="np_priority_hint">利用できる最初の出口を使います。優先順に選ぶか、矢印で並べ替えてください。</string>
+    <string name="np_fastest_hint">接続中のピアから遅延が最も小さいものを選びます。遅延が 20% 以上かつ 10 ミリ秒以上改善するか、現在の出口がオフラインになったときだけ切り替えます。</string>
+    <string name="np_empty">このアカウントで利用できる出口ノードがありません。</string>
+    <string name="np_removed">%1$s（利用不可）</string>
+    <string name="np_up">%1$s を上へ移動</string>
+    <string name="np_kill">出口ノードのキルスイッチ</string>
+    <string name="np_kill_desc">出口が利用できない場合、BirdSocks 経由のインターネットへの直接接続をブロックします。直接接続への自動切り替えより優先されます。</string>
+    <string name="np_kill_warning">保存すると動作中のデーモンが再起動します。有効時は VPN が IPv4 と IPv6 の両方のデフォルト経路を要求します。保護対象は BirdSocks を経由する通信のみです。除外したアプリ、迂回経路、他の VPN、プロキシ外の通信は対象外です。再起動中や停止中は保護されません。常にブロックするには Android の常時接続 VPN と「VPN 以外の接続をブロック」を併用してください。Root モードでは Android のロックダウンを利用できません。</string>
+    <string name="np_manual_title">出口の手動選択に切り替えますか？</string>
+    <string name="np_manual_desc">このアカウントではネットワークプロファイルが有効です。手動選択に切り替えると、このアカウントのプロファイルが無効になります。設定 → バックグラウンドで再び有効にできます。</string>
+    <string name="np_manual_confirm">手動に切り替え</string>
+</resources>

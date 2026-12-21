@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
 
 @PreviewTest
+@Preview(name = "ja", widthDp = 340, locale = "ja", fontScale = 1.15f)
 @Preview(name = "ru", widthDp = 340, locale = "ru", fontScale = 1.15f)
 @Preview(name = "en", widthDp = 392, locale = "en")
 @Composable

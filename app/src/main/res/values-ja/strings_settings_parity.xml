@@ -1,0 +1,10 @@
+<resources>
+    <string name="tun_show_system">OS</string>
+    <string name="cp_invalid_hostname">スキーム、ポート、パスを含めずにホスト名または IP アドレスを入力してください。</string>
+    <string name="cp_user_required">このパスワードに対応するユーザー名を入力してください。</string>
+    <string name="proxy_lan_changed">LAN アドレスが変わりました。共有する前に接続を確認してください。</string>
+    <string name="backup_local_title">端末内のバックアップ</string>
+    <string name="backup_local_notice">システムのファイル選択画面を利用できません。代わりに %1$s を使用できます。アプリをアンインストールするとこれらのファイルは削除されます。</string>
+    <string name="backup_local_empty">端末内にバックアップが見つかりません。</string>
+    <string name="backup_local_unavailable">この端末ではファイルストレージを利用できません。</string>
+</resources>

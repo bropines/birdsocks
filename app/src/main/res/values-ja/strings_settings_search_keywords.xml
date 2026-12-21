@@ -47,11 +47,11 @@
     <string name="search_kw_psk">psk, 事前共有キー, 共有シークレット, wireguard キー</string>
 
     <!-- Tunnel mode -->
-    <string name="search_kw_tunnel_mode">vpn, tun, プロキシ, root, magisk, kernelsu, キルスイッチ, 常時接続, 常時 VPN</string>
+    <string name="search_kw_tunnel_mode">VPN, TUN, プロキシ, Root, Magisk, KernelSU, 常時接続, 常時接続 VPN</string>
     <string name="search_kw_tun_engine">ネイティブ, hev, hev-socks5-tunnel, プロキシ経由, tun2socks</string>
     <string name="search_kw_tun_route_all">全トラフィック, すべての通信, デフォルトルート, 0.0.0.0/0, すべて VPN 経由</string>
     <string name="search_kw_tun_ipv6">ipv6, v6, ::/0, ipv6 リーク</string>
-    <string name="search_kw_tun_excluded_apps">スプリットトンネリング, アプリを除外, アプリ一覧, 除外アプリ, アプリごとの VPN</string>
+    <string name="search_kw_tun_excluded_apps">対象アプリ, 選択したアプリのみ, スプリットトンネル, 迂回, アプリ一覧, 除外アプリ, アプリ別 VPN</string>
     <string name="search_kw_tun_excluded_cidrs">スプリットトンネリング, 範囲を除外, サブネットを除外, cidr, lan 範囲</string>
     <string name="search_kw_tun_address">インターフェースアドレス, tun の IP, 198.18.0.1, vpn の IP</string>
 
@@ -59,7 +59,7 @@
     <string name="search_kw_socks_address">socks ポート, 待ち受けアドレス, 127.0.0.1, 1080, プロキシポート, ポート</string>
     <string name="search_kw_socks_username">ログイン, ユーザー, プロキシ認証, 認証, 資格情報</string>
     <string name="search_kw_socks_password">パスワード, シークレット, プロキシ認証, 認証, 資格情報</string>
-    <string name="search_kw_socks_link">共有リンク, nekobox, v2rayng, sagernet, プロキシをインポート, クリップボード, url</string>
+    <string name="search_kw_socks_link">リンクを共有, NekoBox, v2rayNG, SagerNet, プロキシをインポート, クリップボード, URL, QR コード</string>
     <string name="search_kw_socks_lan">wifi, wi-fi, ホットスポット, テザリング, lan, 他の端末, 0.0.0.0, プロキシを共有</string>
 
     <!-- DNS -->
@@ -125,4 +125,25 @@
     <string name="search_kw_tun_root_lan">lan, ローカルネットワーク, 家庭内ネットワーク, ルーター, nas, プリンター, root</string>
     <string name="search_kw_tun_root_take">他の VPN, 共存, 上書き, 引き継ぎ, 競合, root</string>
     <string name="search_kw_admin_panel">管理, 管理者, ピアの管理, セットアップキー, 招待, qr, グループ, api, トークン, pat, 管理サーバー</string>
+    <string name="search_kw_tun_proxy_listeners">ローカルプロキシ, SOCKS5, 待ち受けアドレス, プロキシ設定</string>
+    <string name="search_kw_tun_uses_socks">ローカル SOCKS5, フォワードプロキシ, HEV, プロキシ設定</string>
+    <string name="search_kw_mlkem">MLKEM, ML-KEM, 耐量子, 耐量子暗号, PQC, 厳格モード, 柔軟モード, 互換モード, Rosenpass, X25519</string>
+    <string name="search_kw_rp_guard">厳格な Rosenpass, 通信のブロック, 鍵の確認まで通信をブロック, 鍵の確認, Rosenpass 保護</string>
+    <string name="search_kw_tun_lockdown_auto">ロックダウン, VPN 以外の接続をブロック, 透過モード, すべての通信</string>
+    <string name="search_kw_dns_no_fallback">厳格な DNS, フォールバックなし, Pi-hole, AdGuard, 漏えい</string>
+    <string name="search_kw_dns_keep_order">上流の順序, DNS の順序, 順番, 0.85.2</string>
+    <string name="search_kw_watchdog">監視, アラーム, 復旧, 再起動, 強制終了, バックグラウンド</string>
+    <string name="search_kw_sleep_mode">スリープ, ウェイクロック, wakelock, Doze, スリープ防止, 定期的</string>
+    <string name="search_kw_exit_guard">出口ノードの監視, オフラインの出口, 出口の一時停止, フォールバック</string>
+    <string name="search_kw_exit_guard_auto">自動で直接接続, 出口の自動停止, オフラインの出口</string>
+    <string name="search_kw_exposure">公開, 公開中, セキュリティ, 監査, 開放ポート, LAN</string>
+    <string name="search_kw_report_issue">レポート, 問題, バグ, 概要, 診断, コピー, 共有</string>
+    <string name="search_kw_ui_scale">拡大率, 密度, サイズ, フォント, コンパクト, DPI</string>
+    <string name="search_kw_gestures_back">予測型「戻る」, 戻るジェスチャー, アニメーション, スワイプで戻る, プレビュー</string>
+    <string name="search_kw_gesture_peer">スワイプ, ジェスチャー, ピアの行, IP をコピー, 名前をコピー, 詳細</string>
+    <string name="search_kw_gesture_status">スワイプ, ジェスチャー, ステータスカード, アカウント切り替え, 再接続</string>
+    <string name="search_kw_network_profiles">SSID, Wi-Fi, モバイル, 出口ノードの自動選択, ネットワークプロファイル, 遅延, イーサネット</string>
+    <string name="search_kw_exit_failover">フェイルオーバー, 待機中の出口, 予備の出口, 切り戻し, 復旧</string>
+    <string name="search_kw_exit_decisions">選択ログ, 出口の履歴, 出口の変更, 切り替え履歴</string>
+    <string name="search_kw_exit_kill_switch">キルスイッチ, ロックダウン, 出口ノード, 直接通信をブロック, 漏えい</string>
 </resources>

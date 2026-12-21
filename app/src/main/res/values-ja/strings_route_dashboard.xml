@@ -1,0 +1,14 @@
+<resources>
+    <string name="route_tun_root">Root モードが選択されています。先に端末で VPN モードに切り替えてください。</string>
+    <string name="route_bad_proxy">設定でプロキシのアドレス、ポート、認証情報を確認してください。</string>
+    <string name="route_account_changed">接続が変わりました。もう一度お試しください。</string>
+    <string name="route_profile_active">ネットワークプロファイルが有効です。BirdSocks で手動選択を確定してください。</string>
+    <string name="route_unavailable">この出口ノードは利用できなくなりました。</string>
+    <string name="route_load_failed">経路を更新できませんでした。リストが古い可能性があります。</string>
+    <string name="route_disconnected">経路を表示するには NetBird に接続してください。</string>
+    <string name="dns_read_failed">DNS 設定または状態を更新できませんでした。</string>
+    <string name="expose_share_failed">共有メニューを開けませんでした。</string>
+    <string name="expose_check_local">127.0.0.1:%1$d を確認</string>
+    <string name="expose_local_open">ローカル TCP サービスが待ち受けています</string>
+    <string name="expose_local_closed">ローカル TCP サービスに接続できません</string>
+</resources>

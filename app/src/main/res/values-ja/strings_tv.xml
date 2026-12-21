@@ -1,0 +1,7 @@
+<resources>
+    <string name="tv_start">OK を押して開始</string>
+    <string name="tv_stop_title">BirdSocks を停止しますか？</string>
+    <string name="tv_stop_message">このプロキシまたは VPN を使うアプリは、BirdSocks 経由の接続が切れます。</string>
+    <string name="tv_login_scan">スマートフォンでスキャンしてログインしてください。求められた場合は以下のコードを入力してください。</string>
+    <string name="tv_login_browser">テレビで開く</string>
+</resources>

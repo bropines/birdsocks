@@ -1,0 +1,12 @@
+<resources>
+    <string name="rp_guard_title">鍵の確認まで通信をブロック</string>
+    <string name="rp_guard_help">ピアごとに WireGuard の確認が必要です。</string>
+    <string name="rp_guard_mode">Rosenpass · 厳格 · ブロック有効</string>
+    <string name="rp_guard_limits">WireGuard がセッションを確認するまで、BirdSocks はそのピアとのユーザー通信を双方向でブロックします。そのピアを経由する経路も利用できません。対象はこの端末の NetBird 通信のみで、NetBird を経由しない直接接続には影響しません。相手側の標準 Windows クライアントは先に送信を開始する場合があります。サーバーが ML-KEM を必須とする場合、接続は停止します。</string>
+    <string name="rp_guard_allowed">通信を許可</string>
+    <string name="rp_guard_allowed_detail">WireGuard はこのピアを経由するユーザー通信を許可しています。鍵の更新中は新しい鍵の確認が完了していない場合があります。</string>
+    <string name="rp_guard_blocked">通信をブロック中</string>
+    <string name="rp_guard_blocked_detail">WireGuard セッションの確認を待っています。このピアとその経路は利用できません。</string>
+    <string name="rp_guard_summary">通信を許可 · ピア %1$d/%2$d 台</string>
+    <string name="rp_guard_rotation">%1$s · 更新中 %2$d</string>
+</resources>

@@ -11,8 +11,8 @@
     <string name="nb_tun_mode_proxy">プロキシ</string>
     <string name="nb_tun_mode_vpn">VPN（TUN）</string>
     <string name="nb_tun_mode_title">モード</string>
-    <string name="nb_tun_mode_proxy_desc">アプリはそれぞれに設定した SOCKS5 プロキシ（または DNS プロキシ）経由で NetBird に到達します。VPN スロットは空いたままです。</string>
-    <string name="nb_tun_mode_vpn_desc">すべてのアプリが Android の VPN 経由で BirdSocks を通ります。アプリ側の設定は不要です。VPN スロットを使用します。</string>
+    <string name="nb_tun_mode_proxy_desc">VPN 権限を使わずにバックグラウンドで動作します。他のアプリはローカルの SOCKS5 または DNS プロキシを使うよう個別に設定してください。</string>
+    <string name="nb_tun_mode_vpn_desc">Android の VPN インターフェースを通じて端末全体の通信を BirdSocks 経由にします。システムの VPN 権限が必要です。</string>
     <string name="nb_tun_card">VPN</string>
     <string name="nb_tun_status_up">トンネル稼働中 · %1$s</string>
     <string name="nb_tun_status_waiting">NetBird とともに起動します</string>
@@ -71,4 +71,19 @@
     <string name="nb_tun_root_take_confirm_body">BirdSocks の動作中、別の VPN のアプリはトンネルと DNS を失い、通信は NetBird 経由になります。このスマートフォン内だけの設定で、バックアップには含まれません。</string>
     <string name="nb_tun_root_take_confirm">引き継ぐ</string>
     <string name="nb_tun_engine_title">エンジン</string>
+    <string name="tunnel_mode_settings_title">各モードの設定</string>
+    <string name="tunnel_mode_inactive_note">このモードは現在使われていません。設定は保存され、切り替えると有効になります。</string>
+    <string name="tunnel_mode_switch_action">切り替え</string>
+    <string name="tunnel_mode_switch_title">「%1$s」に切り替えますか？</string>
+    <string name="tunnel_mode_switch_confirm">切り替え</string>
+    <string name="tunnel_proxy_listeners_title">ローカルプロキシ</string>
+    <string name="tunnel_proxy_listeners_desc">%1$s の SOCKS5、HTTP プロキシ、アクセスできる相手</string>
+    <string name="settings_tun_uses_socks_title">ローカルの SOCKS5 プロキシへ転送</string>
+    <string name="tunnel_proxy_note">プロキシモード専用の設定はありません。各アプリはローカルプロキシ経由で NetBird に接続します。設定はローカルプロキシのページで行います。</string>
+    <string name="settings_tun_uses_socks_desc">%1$s — プロキシモードと共通です。タップして変更できます。</string>
+    <string name="tun_included_apps_title">対象アプリ</string>
+    <string name="tun_apps_filter_included">対象</string>
+    <string name="tun_included_apps_count">トンネルを使用: %1$d 件</string>
+    <string name="tun_included_apps_desc">選択済み: %1$d 件。このリストにあるインストール済みアプリだけが VPN を使用します。該当するアプリがない場合は除外リストを適用します。</string>
+    <string name="tun_root_apps_desc">デフォルト経路を迂回: %1$d 件。BirdSocks 自体は常にトンネルを迂回します。</string>
 </resources>

@@ -12,12 +12,12 @@
     <string name="about_docs">NetBird ドキュメント</string>
     <string name="about_donate">プロジェクトを支援</string>
     <string name="about_credits">クレジット</string>
-    <string name="about_credit_claude">Anthropic の Claude — 開発</string>
-    <string name="about_credit_bropines">Bropines — アイデア、方向性、テスト</string>
-    <string name="about_credit_netbird">NetBird — 中核のクライアント</string>
-    <string name="about_credit_hev">hev-socks5-tunnel — VPN モード</string>
-    <string name="about_credit_byedpi">ByeDPI — サーバーへのブロックを回避する仕組み</string>
-    <string name="about_credit_anet">anet — Android 11+ のネットワークインターフェース</string>
+    <string name="about_credit_claude">Anthropic の Claude</string>
+    <string name="about_credit_bropines">Bropines</string>
+    <string name="about_credit_netbird">NetBird</string>
+    <string name="about_credit_hev">hev-socks5-tunnel</string>
+    <string name="about_credit_byedpi">ByeDPI</string>
+    <string name="about_credit_anet">anet</string>
     <string name="about_license_line">BirdSocks は BSD 3-Clause ライセンスの自由ソフトウェアです。</string>
 
     <!-- What's new -->
@@ -51,4 +51,11 @@
     <string name="update_failed_checksum">ダウンロードがリリースのチェックサムと一致しないため削除しました</string>
     <string name="update_failed_not_apk">ダウンロードしたファイルは BirdSocks の APK ではありません</string>
     <string name="update_failed_not_newer">ダウンロードしたバージョンは現在より新しくありません</string>
+    <string name="about_components">コンポーネント</string>
+    <string name="about_credit_claude_role">開発</string>
+    <string name="about_credit_bropines_role">企画、方針決定、テスト</string>
+    <string name="about_credit_netbird_role">中核クライアント</string>
+    <string name="about_credit_hev_role">VPN モード</string>
+    <string name="about_credit_byedpi_role">サーバーへの接続制限を回避</string>
+    <string name="about_credit_anet_role">Android 11 以降のネットワークインターフェース</string>
 </resources>
