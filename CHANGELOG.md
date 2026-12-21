@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.1] - 2026-12-21
+
+### Added
+- Japanese translation by @taku42, updated for 0.7.1. Choose Japanese in the app or in Android 13+ language settings.
+
 ## [0.7.0] - 2026-12-21
 
 ### Added

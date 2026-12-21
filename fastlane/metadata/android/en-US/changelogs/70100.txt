@@ -1,0 +1,1 @@
+BirdSocks now speaks Japanese. Select it in Appearance & language or in Android 13+ app language settings. Thanks to @taku42 for the translation.
