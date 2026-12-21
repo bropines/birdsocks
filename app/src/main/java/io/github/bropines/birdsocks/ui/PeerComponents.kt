@@ -1,8 +1,6 @@
 package io.github.bropines.birdsocks.ui
 
 import android.content.Context
-import android.content.res.Configuration
-import android.content.res.Resources
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -60,7 +58,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -78,7 +75,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.bropines.birdsocks.R
+import io.github.bropines.birdsocks.ui.theme.connectedPath
+import io.github.bropines.birdsocks.ui.theme.connectingPath
 import io.github.bropines.birdsocks.core.formatFileSize
+import io.github.bropines.birdsocks.core.MlKemMode
+import io.github.bropines.birdsocks.core.mlKemMode
 import io.github.bropines.birdsocks.models.NbConnState
 import io.github.bropines.birdsocks.models.NbLocalPeer
 import io.github.bropines.birdsocks.models.NbPeer
@@ -119,13 +120,6 @@ private fun FiniteAnimationSpec<Float>.settlingInPixels(): FiniteAnimationSpec<F
         spring(it.dampingRatio, it.stiffness, PEER_SWIPE_SETTLE_THRESHOLD_PX)
     } ?: this
 
-/** The dot colours, shared by the list row, the identity chip and the status strip so the
- *  three cannot drift apart. Fixed rather than theme-derived: they sit side by side and say
- *  the same thing, so they must be the same colour in both schemes. */
-private val PEER_CONNECTED_GREEN = Color(0xFF4CAF50)
-private val PEER_CONNECTING_AMBER = Color(0xFFFFA000)
-private val PEER_IDLE_GREY = Color(0xFF9E9E9E)
-
 /** The sheet's key for this device's page; a peer's is its WireGuard public key. */
 internal const val SELF_PAGE_KEY = "self"
 
@@ -139,7 +133,7 @@ sealed interface PeerPage {
     val key: String
 
     /** [lazy]: lazy connections are on, so an idle peer is waiting for traffic, not lost. */
-    data class Peer(val peer: NbPeer, val lazy: Boolean = false) : PeerPage {
+    data class Peer(val peer: NbPeer, val lazy: Boolean = false, val local: NbLocalPeer? = null) : PeerPage {
         override val key: String get() = peer.pubKey
     }
 
@@ -165,10 +159,11 @@ internal fun selfConnOf(status: NbStatus?): PeerConn = when (status?.state) {
     else -> PeerConn.Idle
 }
 
+@Composable
 private fun PeerConn.dotColor(): Color = when (this) {
-    PeerConn.Connected -> PEER_CONNECTED_GREEN
-    PeerConn.Connecting -> PEER_CONNECTING_AMBER
-    PeerConn.Idle -> PEER_IDLE_GREY
+    PeerConn.Connected -> MaterialTheme.colorScheme.connectedPath
+    PeerConn.Connecting -> MaterialTheme.colorScheme.connectingPath
+    PeerConn.Idle -> MaterialTheme.colorScheme.outline
 }
 
 /** NetBird reports no OS, so the icon says what the peer does: an exit node routes the
@@ -213,11 +208,13 @@ private fun peerRowPath(context: Context, peer: NbPeer, nowMillis: Long): PeerRo
 internal fun PeerItem(
     peer: NbPeer,
     nowMillis: Long,
+    local: NbLocalPeer?,
     modifier: Modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val pq = peer.protection(local)
     val path = remember(peer, nowMillis, context) { peerRowPath(context, peer, nowMillis) }
     PeerRow(
         name = peer.shortName,
@@ -227,13 +224,19 @@ internal fun PeerItem(
         path = path,
         latency = peer.latencyMs?.takeIf { peer.connected }?.let(::latencyText),
         isSelf = false,
+        protection = when (pq) {
+            PeerProtection.CONFIRMED, PeerProtection.ROTATING -> stringResource(pq.label)
+            else -> null
+        },
+        rotating = pq == PeerProtection.ROTATING,
+        admission = peer.guardedTraffic(local),
         modifier = modifier,
         onLongClick = onLongClick,
         onClick = onClick
     )
 }
 
-/** This device's own row, first in the list: the name and the IPv4 address only. */
+/** This device's row shows the active local mode independently of remote sessions. */
 @Composable
 internal fun SelfPeerItem(
     local: NbLocalPeer,
@@ -250,6 +253,8 @@ internal fun SelfPeerItem(
         path = PeerRowPath.None,
         latency = null,
         isSelf = true,
+        protection = if (local.mlKemMode != MlKemMode.OFF || local.showRosenpass)
+            LocalContext.current.localProtectionLabel(local) else null,
         modifier = modifier,
         onLongClick = onLongClick,
         onClick = onClick
@@ -270,6 +275,9 @@ private fun PeerRow(
     path: PeerRowPath,
     latency: String?,
     isSelf: Boolean,
+    protection: String?,
+    rotating: Boolean = false,
+    admission: PeerTraffic? = null,
     modifier: Modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
     onLongClick: (() -> Unit)?,
     onClick: () -> Unit
@@ -291,7 +299,9 @@ private fun PeerRow(
             is PeerRowPath.Since -> path.ago
             PeerRowPath.None -> null
         },
-        latency
+        latency,
+        protection,
+        admission?.let { stringResource(it.label) }
     ).joinToString(", ")
     Surface(
         modifier = modifier
@@ -346,6 +356,17 @@ private fun PeerRow(
                 if (address.isNotEmpty() && address != name) {
                     PeerAddressLine(address, path, latency)
                 }
+                if (admission != null) {
+                    Spacer(Modifier.height(4.dp))
+                    TrafficChip(admission)
+                }
+                if (rotating && protection != null) {
+                    Spacer(Modifier.height(4.dp))
+                    PeerStatusChip(protection, Icons.Default.Sync, MaterialTheme.colorScheme.tertiary)
+                }
+            }
+            if (!rotating && admission == null && protection != null) {
+                Icon(Icons.Default.Shield, null, modifier = Modifier.padding(start = 8.dp).size(18.dp), tint = tint)
             }
             if (conn != PeerConn.Idle) {
                 Box(Modifier.padding(start = 8.dp).size(10.dp).clip(CircleShape).background(conn.dotColor()))
@@ -446,10 +467,6 @@ private class PeerSheetStrings(
     val accessCheck: String
 )
 
-/** The parent composition's context, configuration and resources, for the one composable the
- *  sheet borrows that resolves its own strings (SessionRow). */
-private class ParentLocale(val context: Context, val configuration: Configuration, val resources: Resources)
-
 /** Which card a detail belongs on, in the order the cards are drawn. */
 private enum class PeerCardGroup { ADDRESSES, PATH, TRAFFIC, NETWORKS, SECURITY, DEVICE, SESSION, DNS }
 
@@ -500,6 +517,7 @@ private fun peerCards(context: Context, page: PeerPage, nowMillis: Long): List<P
     fun ago(stamp: String?) = parseRfc3339Millis(stamp)?.let { agoText(context, it, nowMillis) }.orEmpty()
     val on = s(R.string.nb_on)
     val off = s(R.string.nb_off)
+    fun localMode(me: NbLocalPeer) = PeerDetail("pq_mode", s(R.string.peer_pq_local), context.localProtectionLabel(me))
 
     fun addresses(address: String, fqdn: String, ipv6: String): PeerCard {
         val ipv4 = detail("ipv4", "IPv4", address, copyable = true, mono = true)
@@ -567,10 +585,26 @@ private fun peerCards(context: Context, page: PeerPage, nowMillis: Long): List<P
                     PeerDetail("tx", s(R.string.peer_traffic_tx), formatFileSize(p.bytesTx))
                 )
             ) else null
+            val protection = p.protection(page.local)
+            val times = p.rosenpassTimes(page.local)
+            val timeFormat = times?.let {
+                java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.MEDIUM,
+                    context.resources.configuration.locales[0])
+            }
             val security = PeerCard(
                 PeerCardGroup.SECURITY, s(R.string.peer_group_security),
-                lead = if (p.rosenpassEnabled) on else off, leadCaption = s(R.string.peer_rosenpass_caption),
-                rows = listOfNotNull(detail("pubkey", s(R.string.nb_peer_pubkey), p.pubKey, copyable = true, mono = true))
+                lead = s(protection.label), leadCaption = s(R.string.peer_pq_key),
+                rows = listOfNotNull(
+                    p.guardedTraffic(page.local)?.let { PeerDetail("rp_traffic", s(it.label), s(it.description)) },
+                    PeerDetail("pq", "", s(protection.description)),
+                    page.local?.let(::localMode),
+                    if (times != null && timeFormat != null)
+                        PeerDetail("rp_updated", s(R.string.rp_updated), timeFormat.format(java.util.Date(times.installed))) else null,
+                    if (times?.confirmed != null && timeFormat != null)
+                        PeerDetail("rp_confirmed", s(if (protection == PeerProtection.ROTATING) R.string.rp_previous_handshake
+                            else R.string.rp_latest_handshake), timeFormat.format(java.util.Date(times.confirmed))) else null,
+                    detail("pubkey", s(R.string.nb_peer_pubkey), p.pubKey, copyable = true, mono = true),
+                )
             )
             listOfNotNull(addresses(p.address, p.fqdn, p.ipv6Address), path, traffic, networks(p.networks), security)
         }
@@ -578,22 +612,21 @@ private fun peerCards(context: Context, page: PeerPage, nowMillis: Long): List<P
             val fs = page.status.fullStatus
             val me = fs.localPeerState
             val ssh = fs.sshServerState
+            val security = PeerCard(
+                PeerCardGroup.SECURITY, s(R.string.peer_group_security),
+                lead = context.localProtectionLabel(me),
+                leadCaption = context.protectionSummary(fs),
+                rows = listOfNotNull(
+                    detail("pubkey", s(R.string.nb_peer_pubkey), me.pubKey, copyable = true, mono = true),
+                )
+            )
             val device = PeerCard(
                 PeerCardGroup.DEVICE, s(R.string.peer_self),
                 lead = page.status.daemonVersion.ifEmpty { "—" }, leadCaption = s(R.string.nb_details_version), leadMono = true,
                 leadRow = detail("version", s(R.string.nb_details_version), page.status.daemonVersion, copyable = true, mono = true),
                 rows = listOfNotNull(
-                    detail("pubkey", s(R.string.nb_peer_pubkey), me.pubKey, copyable = true, mono = true),
                     me.wgPort.takeIf { it > 0 }?.let { PeerDetail("wg_port", s(R.string.nb_details_wg_port), it.toString(), mono = true) },
                     PeerDetail("serves", s(R.string.nb_details_serves), me.networks.joinToString(", ").ifEmpty { s(R.string.nb_details_none) }, mono = me.networks.isNotEmpty()),
-                    PeerDetail(
-                        "rosenpass", "Rosenpass",
-                        when {
-                            !me.rosenpassEnabled -> off
-                            me.rosenpassPermissive -> s(R.string.peer_rosenpass_permissive)
-                            else -> on
-                        }
-                    ),
                     PeerDetail("lazy", s(R.string.nb_details_lazy), if (fs.lazyConnectionEnabled) on else off),
                     fs.forwardingRules.takeIf { it > 0 }?.let { PeerDetail("forwarding", s(R.string.nb_details_forwarding), it.toString()) },
                     PeerDetail("ssh", s(R.string.nb_details_ssh), if (ssh.enabled) on else off)
@@ -618,7 +651,7 @@ private fun peerCards(context: Context, page: PeerPage, nowMillis: Long): List<P
                     SettingsSections.open(context, SettingsSections.DNS)
                 }
             )
-            listOf(addresses(me.address, me.fqdn, me.ipv6Address), device, session, dns)
+            listOf(addresses(me.address, me.fqdn, me.ipv6Address), security, device, session, dns)
         }
     }
 }
@@ -657,7 +690,8 @@ internal fun PeerDetailsModal(
     selfAddress: String,
     nowMillis: Long,
     onDismiss: () -> Unit,
-    onSelectPage: (PeerPage) -> Unit
+    onSelectPage: (PeerPage) -> Unit,
+    inlineDetails: Boolean = false,
 ) {
     val page = peerAt(0) ?: return
     val prevPage = peerAt(-1)
@@ -665,7 +699,6 @@ internal fun PeerDetailsModal(
 
     // The parent's, all of these: the sheet's own window answers in the system language.
     val context = LocalContext.current
-    val locale = ParentLocale(context, LocalConfiguration.current, LocalResources.current)
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val sheetState = rememberFullSheetState()
@@ -768,6 +801,16 @@ internal fun PeerDetailsModal(
     }
     /** An arrow exists exactly when there is a page to turn to, and turns to that page. */
     fun turnTo(target: PeerPage?): (() -> Unit)? = target?.let { { onSelectPage(it) } }
+
+    if (inlineDetails) {
+        key(page.key) {
+            PeerDetailsPage(
+                page, context, strings, selfAddress, nowMillis, expandedGroups, copiedDetail,
+                onToggleGroup, turnTo(prevPage), turnTo(nextPage), onCopyDetail, Modifier.fillMaxWidth()
+            )
+        }
+        return
+    }
 
     AppModalSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Box(
@@ -889,7 +932,6 @@ internal fun PeerDetailsModal(
                 PeerDetailsPage(
                     page = incoming,
                     context = context,
-                    locale = locale,
                     strings = strings,
                     selfAddress = selfAddress,
                     nowMillis = nowMillis,
@@ -913,7 +955,6 @@ internal fun PeerDetailsModal(
             PeerDetailsPage(
                 page = page,
                 context = context,
-                locale = locale,
                 strings = strings,
                 selfAddress = selfAddress,
                 nowMillis = nowMillis,
@@ -940,7 +981,6 @@ internal fun PeerDetailsModal(
 private fun PeerDetailsPage(
     page: PeerPage,
     context: Context,
-    locale: ParentLocale,
     strings: PeerSheetStrings,
     selfAddress: String,
     nowMillis: Long,
@@ -967,7 +1007,7 @@ private fun PeerDetailsPage(
         // The whole state, in words, outside the identity row: between the two arrows there
         // is not enough width for chips that are allowed to wrap.
         item(key = "status-strip") {
-            PeerStatusStrip(page, strings, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp))
+            PeerStatusStrip(page, strings, context, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp))
         }
         if (page is PeerPage.Peer) {
             item(key = "connection") {
@@ -978,15 +1018,7 @@ private fun PeerDetailsPage(
         items(cards, key = { it.group.name }) { card ->
             val cardModifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
             if (card.group == PeerCardGroup.SESSION && sessionExpiry != null) {
-                // SessionRow resolves its own strings and has no way to be handed them, so it
-                // gets the parent's locale back for itself; see wrapContextWithLocale().
-                CompositionLocalProvider(
-                    LocalContext provides locale.context,
-                    LocalConfiguration provides locale.configuration,
-                    LocalResources provides locale.resources
-                ) {
-                    Box(cardModifier) { SessionRow(sessionExpiry) }
-                }
+                Box(cardModifier) { SessionRow(sessionExpiry) }
             } else {
                 PeerInfoCard(
                     card = card,
@@ -1116,7 +1148,7 @@ private fun PeerIdentityRow(page: PeerPage, strings: PeerSheetStrings, onPrev: (
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PeerStatusStrip(page: PeerPage, strings: PeerSheetStrings, modifier: Modifier = Modifier) {
+private fun PeerStatusStrip(page: PeerPage, strings: PeerSheetStrings, context: Context, modifier: Modifier = Modifier) {
     val conn = when (page) {
         is PeerPage.Peer -> page.peer.conn
         is PeerPage.Self -> selfConnOf(page.status)
@@ -1146,21 +1178,46 @@ private fun PeerStatusStrip(page: PeerPage, strings: PeerSheetStrings, modifier:
                         iconTint = MaterialTheme.colorScheme.primary
                     )
                 }
-                if (page.peer.rosenpassEnabled) {
-                    PeerStatusChip("Rosenpass", Icons.Default.Shield, MaterialTheme.colorScheme.primary)
-                }
+                page.peer.guardedTraffic(page.local)?.let { TrafficChip(it) }
+                val pq = page.peer.protection(page.local)
+                PeerStatusChip(
+                    context.getString(pq.label),
+                    when (pq) {
+                        PeerProtection.CONFIRMED -> Icons.Default.Shield
+                        PeerProtection.ROTATING -> Icons.Default.Sync
+                        else -> Icons.Default.Info
+                    },
+                    when (pq) {
+                        PeerProtection.CONFIRMED -> MaterialTheme.colorScheme.primary
+                        PeerProtection.ROTATING -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
             }
             is PeerPage.Self -> {
                 val fs = page.status.fullStatus
-                if (fs.localPeerState.rosenpassEnabled) {
-                    PeerStatusChip("Rosenpass", Icons.Default.Shield, MaterialTheme.colorScheme.primary)
-                }
+                val local = fs.localPeerState
+                PeerStatusChip(
+                    context.localProtectionLabel(local), Icons.Default.Shield,
+                    if (local.mlKemMode != MlKemMode.OFF || local.showRosenpass) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 if (fs.sshServerState.enabled) {
                     PeerStatusChip(strings.sshServer, Icons.Default.Terminal, MaterialTheme.colorScheme.primary)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun TrafficChip(admission: PeerTraffic) {
+    val allowed = admission == PeerTraffic.ALLOWED
+    PeerStatusChip(
+        stringResource(admission.label),
+        if (allowed) Icons.Default.Shield else Icons.Default.Block,
+        if (allowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+    )
 }
 
 /**

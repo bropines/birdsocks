@@ -22,6 +22,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.Netbird
 import io.github.bropines.birdsocks.core.NetbirdState
+import io.github.bropines.birdsocks.core.RouteState
+import androidx.compose.runtime.saveable.rememberSaveable
 import io.github.bropines.birdsocks.core.wrapContextWithLocale
 import io.github.bropines.birdsocks.models.NbConnState
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
@@ -37,7 +39,7 @@ class NetworksActivity : ComponentActivity() {
         setContent {
             BirdSocksTheme {
                 io.github.bropines.birdsocks.core.PredictiveBackContainer(onBack = { finish() }, popsInAppState = false) {
-                    NetworksScreen(onBack = { finish() })
+                    NetworksScreen(onBack = { finish() }, pickExit = intent.getBooleanExtra("pick_exit", false))
                 }
             }
         }
@@ -49,49 +51,47 @@ class NetworksActivity : ComponentActivity() {
  * and domains this device may reach through them, each one selectable.
  */
 @Composable
-fun NetworksScreen(onBack: () -> Unit) {
+fun NetworksScreen(onBack: () -> Unit, pickExit: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // A preview hands in the networks to draw; see LocalDemo.
     val demo = LocalDemo.current
     val daemon by NetbirdState.daemon.collectAsStateOr { it.daemon }
     val status by NetbirdState.status.collectAsStateOr { it.status }
-    // Everything ListNetworks gives, exit nodes included; null until it answers.
-    var all by remember { mutableStateOf(demo?.networks) }
+    val profile by NetbirdState.profile.collectAsStateOr { it.profile }
+    val account = status?.fullStatus?.localPeerState?.pubKey.orEmpty()
+    val snapshot by RouteState.snapshot.collectAsState()
+    val routes = snapshot.forOwner(account, profile)
+    val all = demo?.networks ?: routes.routes
+    var picker by rememberSaveable { mutableStateOf(pickExit) }
     // "Use networks" off: the daemon takes no routes, so the list stays empty.
     var routesOff by remember { mutableStateOf(demo?.config?.disableClientRoutes ?: false) }
     var busy by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    val revision = status?.fullStatus?.networksRevision
     val networks = all?.filter { !it.isExitNode }?.sortedBy { it.id }
 
-    suspend fun reload() {
-        all = runCatching { Netbird.networks() }.getOrElse { emptyList() }
+    val visible = networks?.filter { n ->
+        query.isBlank() || n.id.contains(query, true) || n.range.contains(query, true) || n.domains.any { it.contains(query, true) }
     }
 
     fun change(block: suspend () -> Unit) {
         busy = true
         scope.launch {
-            runCatching { block() }.onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
-            reload()
+            runCatching { RouteState.change(context, account, block) }.onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
             busy = false
         }
     }
 
-    LaunchedEffect(daemon, revision) {
-        if (demo != null) return@LaunchedEffect
-        if (daemon == NetbirdState.Daemon.Running) reload() else all = null
-    }
     // Back from Settings, where the switch lives: read it again.
     var resumes by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
         resumes++
         onPauseOrDispose { }
     }
-    LaunchedEffect(daemon, resumes) {
+    LaunchedEffect(daemon, resumes, profile) {
         if (demo != null || daemon != NetbirdState.Daemon.Running || resumes == 0) return@LaunchedEffect
         routesOff = runCatching { Netbird.config().disableClientRoutes }.getOrDefault(false)
-        if (resumes > 1) reload()
+        RouteState.refresh()
     }
 
     Scaffold(topBar = {
@@ -102,7 +102,7 @@ fun NetworksScreen(onBack: () -> Unit) {
             },
             onBack = onBack,
             actions = {
-                val list = networks.orEmpty()
+                val list = visible.orEmpty()
                 if (list.isNotEmpty()) {
                     val allOn = list.all { it.selected }
                     TextButton(enabled = !busy, onClick = {
@@ -113,13 +113,14 @@ fun NetworksScreen(onBack: () -> Unit) {
         )
     }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).readableWidth()) {
-            val list = networks?.filter { n ->
-                query.isBlank() || n.id.contains(query, true) || n.range.contains(query, true) || n.domains.any { it.contains(query, true) }
-            }
+            val list = visible
             when {
                 daemon != NetbirdState.Daemon.Running -> DaemonStoppedState(onStarted = {})
+                routes.failed && demo == null && list == null -> RouteLoadError()
+                status?.state != NbConnState.Connected && demo == null -> HelpText(stringResource(R.string.route_disconnected), Modifier.padding(16.dp))
                 list == null -> CircularProgressIndicator(Modifier.padding(32.dp))
                 else -> LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+                    if (routes.failed && demo == null) item { RouteLoadError() }
                     if (routesOff) {
                         item { NetworksOffBanner(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
                     }
@@ -129,7 +130,8 @@ fun NetworksScreen(onBack: () -> Unit) {
                                 networks = all.orEmpty(),
                                 status = status,
                                 connected = status?.state == NbConnState.Connected,
-                                onChanged = { all = it },
+                                openPicker = picker,
+                                onPickerOpened = { picker = false },
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                             )
                         }
@@ -144,7 +146,7 @@ fun NetworksScreen(onBack: () -> Unit) {
                         }
                     }
                     items(list, key = { it.id }) { net ->
-                        val peer = status?.fullStatus?.peers?.firstOrNull { net.routedBy(it) }
+                        val peer = net.routingPeer(status?.fullStatus?.peers.orEmpty())
                         ListItem(
                             leadingContent = { Icon(if (net.domains.isNotEmpty()) Icons.Default.Language else Icons.Default.Hub, null, tint = MaterialTheme.colorScheme.primary) },
                             supportingContent = {
@@ -162,7 +164,7 @@ fun NetworksScreen(onBack: () -> Unit) {
                                 }
                             },
                             trailingContent = {
-                                Switch(
+                                FocusSwitch(
                                     checked = net.selected,
                                     enabled = !busy,
                                     onCheckedChange = { on ->
@@ -189,9 +191,22 @@ private fun NetworksOffBanner(modifier: Modifier = Modifier) {
     ) {
         ListItem(
             leadingContent = { Icon(Icons.Default.LinkOff, null) },
-            supportingContent = { HelpText(stringResource(R.string.nb_networks_off_desc), tapToExpand = false) },
+            supportingContent = { HelpText(stringResource(R.string.nb_networks_off_desc), inClickableRow = true) },
             trailingContent = { Icon(Icons.Default.ChevronRight, null) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
         ) { Text(stringResource(R.string.nb_networks_off_title)) }
+    }
+}
+
+@Composable
+internal fun RouteLoadError() {
+    val scope = rememberCoroutineScope()
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        ListItem(
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            trailingContent = {
+                TextButton(onClick = { scope.launch { RouteState.refresh() } }) { Text(stringResource(R.string.update_retry)) }
+            },
+        ) { Text(stringResource(R.string.route_load_failed)) }
     }
 }

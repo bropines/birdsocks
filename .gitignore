@@ -94,3 +94,8 @@ app/src/screenshotTestDebug/
 # NetBird sources: pristine and patched, both extracted by appctr/build.sh
 appctr/netbird_orig/
 appctr/netbird_src/
+appctr/rosenpass_src/
+appctr/wireguard_src/
+
+# Local Python tooling
+__pycache__/

@@ -82,13 +82,11 @@ internal fun BackgroundSection() {
                 ) { GlobalSettings.setSleepMode(context, GlobalSettings.SLEEP_ALWAYS); sleepMode = GlobalSettings.SLEEP_ALWAYS; SleepMode.apply(context) }
             }
         }
-        var exitGuard by remember { mutableStateOf(GlobalSettings.isExitNodeGuardEnabled(context)) }
-        SettingsSwitchItem(stringResource(R.string.nb_settings_exit_guard), stringResource(R.string.nb_settings_exit_guard_desc), Icons.Default.Shield, exitGuard) {
-            GlobalSettings.setExitNodeGuardEnabled(context, it); exitGuard = it
-        }
-        var exitGuardAuto by remember { mutableStateOf(GlobalSettings.isExitNodeGuardAutoDirect(context)) }
-        SettingsSwitchItem(stringResource(R.string.nb_settings_exit_guard_auto), stringResource(R.string.nb_settings_exit_guard_auto_desc), Icons.Default.AltRoute, exitGuardAuto, enabled = exitGuard) {
-            GlobalSettings.setExitNodeGuardAutoDirect(context, it); exitGuardAuto = it
+        var killSwitch by remember { mutableStateOf(GlobalSettings.isExitKillSwitchEnabled(context)) }
+        NetworkProfileSettings(killSwitch) {
+            GlobalSettings.setExitKillSwitchEnabled(context, it)
+            killSwitch = it
+            io.github.bropines.birdsocks.core.ExitNodeGuard.refresh()
         }
         var hideFromRecents by remember { mutableStateOf(GlobalSettings.isHideFromRecents(context)) }
         SettingsSwitchItem(stringResource(R.string.settings_hide_from_recents), stringResource(R.string.settings_hide_from_recents_desc), Icons.Default.VisibilityOff, hideFromRecents) {

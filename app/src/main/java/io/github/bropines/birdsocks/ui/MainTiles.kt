@@ -50,7 +50,7 @@ internal fun MainItem.spec(): MainItemSpec = when (this) {
     MainItem.VPN -> MainItemSpec(R.string.tile_vpn, R.string.tile_vpn_desc, Icons.Default.VpnKey)
 
     MainItem.TUNNEL -> MainItemSpec(R.string.settings_cat_tunnel, R.string.tile_tunnel_desc, Icons.Default.VpnLock)
-    MainItem.APP_SPLIT -> MainItemSpec(R.string.title_activity_tun_excluded_apps, R.string.tile_app_split_desc, Icons.Default.Apps)
+    MainItem.APP_SPLIT -> MainItemSpec(R.string.tun_app_routing, R.string.tile_app_split_desc, Icons.Default.Apps)
     MainItem.PROXIES -> MainItemSpec(R.string.settings_cat_proxies, R.string.tile_proxies_desc, Icons.Default.SettingsEthernet)
     MainItem.DNS_SETTINGS -> MainItemSpec(R.string.tile_dns_settings, R.string.tile_dns_settings_desc, Icons.Default.Dns)
     MainItem.PERMISSIONS -> MainItemSpec(R.string.perm_title, R.string.tile_permissions_desc, Icons.Default.VerifiedUser)
@@ -78,7 +78,7 @@ internal fun MainItem.screen(context: Context): Intent? = when (this) {
     MainItem.LOGS -> Intent(context, LogsActivity::class.java)
     MainItem.ADMIN -> io.github.bropines.birdsocks.admin.AdminPanel.intent(context)
     MainItem.TUNNEL -> SettingsSections.intent(context, SettingsSections.TUNNEL)
-    MainItem.APP_SPLIT -> Intent(context, TunExcludedAppsActivity::class.java)
+    MainItem.APP_SPLIT -> TunExcludedAppsActivity.intent(context)
     MainItem.PROXIES -> SettingsSections.intent(context, SettingsSections.PROXIES)
     MainItem.DNS_SETTINGS -> SettingsSections.intent(context, SettingsSections.DNS)
     MainItem.PERMISSIONS -> Intent(context, PermissionsActivity::class.java)

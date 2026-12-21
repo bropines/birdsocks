@@ -55,7 +55,8 @@ class SettingsSearchQueriesTest {
     @Test
     fun theNamesPeopleUseInsteadOfOurs() = assertFinds(
         1,
-        "kill switch" to "tunnel_mode", "always on vpn" to "tunnel_mode", "magisk" to "tunnel_mode",
+        "kill switch" to "exit_kill_switch", "ssid" to "network_profiles",
+        "always on vpn" to "tunnel_mode", "magisk" to "tunnel_mode",
         "цензура" to "control_mode", "ркн" to "control_mode", "censorship" to "control_mode",
         "автозапуск" to "autostart", "start on boot" to "autostart",
         "тема" to "theme_mode", "dark mode" to "theme_mode", "тёмная тема" to "theme_mode",
@@ -69,6 +70,23 @@ class SettingsSearchQueriesTest {
         "port forwarding" to "publish", "проброс порта" to "publish",
         "nslookup" to "dns_screen", "1.1.1.1" to "dns_upstream",
         "boosty" to "donate", "github" to "source",
+    )
+
+    @Test
+    fun keyExchangeIsSearchableInEnglishAndRussian() = assertFinds(
+        1,
+        "ML-KEM" to "mlkem", "mlkem" to "mlkem",
+        "постквантовый" to "mlkem", "совместимый режим" to "mlkem",
+        "подтверждение ключа" to "rosenpass_guard", "rosenpass guard" to "rosenpass_guard",
+        "Rosenpass" to "mlkem", "розенпасс" to "mlkem",
+        "гибкий режим" to "mlkem", "flexible mode" to "mlkem",
+    )
+
+    @Test
+    fun exitFailoverAndItsHistoryHaveSeparateDestinations() = assertFinds(
+        1,
+        "failover" to "exit_failover", "резервирование" to "exit_failover",
+        "decision log" to "exit_decisions", "журнал решений" to "exit_decisions",
     )
 
     @Test

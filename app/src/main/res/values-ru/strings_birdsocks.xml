@@ -129,7 +129,7 @@
     <string name="nb_minutes">%1$d мин</string>
     <string name="nb_error_not_running">BirdSocks не запустился</string>
     <string name="nb_settings_psk">Pre-shared key</string>
-    <string name="nb_settings_psk_desc">Только для сетей, где администратор его задал: узлы с другим ключом не смогут связаться с этим устройством. Пусто — убрать.</string>
+    <string name="nb_settings_psk_desc">Только для сетей, где администратор его задал: узлы с другим ключом не смогут связаться с этим устройством.</string>
     <string name="nb_settings_server_routes">Маршрутизировать для других</string>
     <string name="nb_settings_server_routes_desc">Разрешает администратору сделать телефон маршрутизатором или выходным узлом: трафик других узлов пойдёт через его соединение, в том числе мобильное.</string>
     <string name="nb_settings_remote_jobs">Разрешить удалённые задания</string>
@@ -253,11 +253,6 @@
     <string name="nb_settings_exit_guard_auto">Авто-переход напрямую</string>
     <string name="nb_settings_exit_guard_auto_desc">Временно отключать узел до возвращения пира в сеть.</string>
     <string name="nb_settings_battery_restricted">Работа в фоне ограничена системой Android. BirdSocks может останавливаться.</string>
-    <string name="nb_settings_mlkem">Постквантовый ключ (ML-KEM)</string>
-    <string name="nb_settings_mlkem_desc">Гибридный обмен X25519 + ML-KEM-1024 (NetBird 0.85+).</string>
-    <string name="nb_settings_mlkem_off">Выкл</string>
-    <string name="nb_settings_mlkem_permissive">Гибкий</string>
-    <string name="nb_settings_mlkem_strict">Строгий</string>
     <string name="nb_settings_link_mtu">MTU физического канала</string>
     <string name="nb_settings_link_mtu_low">%1$s: %2$d (низкий, риск фрагментации)</string>
     <string name="nb_settings_link_mtu_ok">%1$s: %2$d</string>

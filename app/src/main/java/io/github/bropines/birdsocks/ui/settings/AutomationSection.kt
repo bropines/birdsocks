@@ -1,12 +1,7 @@
 package io.github.bropines.birdsocks.ui.settings
 
 import io.github.bropines.birdsocks.ui.settingAnchor
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.os.Build
-import android.os.PersistableBundle
-import android.widget.Toast
+import io.github.bropines.birdsocks.ui.copyToClipboard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -75,6 +70,10 @@ internal fun AutomationSection() {
         if (enabled) {
             CompactTextField(
                 value = token,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Password
+                ),
                 onValueChange = { saveToken(it.trim()) },
                 label = stringResource(R.string.automation_token),
                 leadingIcon = { Icon(Icons.Default.Key, null) },
@@ -90,7 +89,10 @@ internal fun AutomationSection() {
                     Text(stringResource(R.string.action_generate), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
-                    onClick = { copySecret(context, token) },
+                    onClick = {
+                        val label = context.getString(R.string.automation_token)
+                        copyToClipboard(context, label, token, context.getString(R.string.copied_to_clipboard, label), sensitive = true)
+                    },
                     enabled = token.isNotEmpty(),
                     modifier = Modifier.weight(1f),
                     shape = MaterialTheme.shapes.medium
@@ -121,16 +123,5 @@ internal fun AutomationSection() {
         SettingsClickableItem(stringResource(R.string.automation_docs), stringResource(R.string.automation_docs_desc), Icons.AutoMirrored.Filled.MenuBook) {
             openUrl(context, docs)
         }
-    }
-}
-
-/** To the clipboard, marked sensitive: Android 13+ then hides it in the "Copied" preview. */
-private fun copySecret(context: Context, secret: String) {
-    val clip = ClipData.newPlainText(context.getString(R.string.automation_token), secret)
-    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
-    // Android 13+ shows its own "Copied" overlay; a toast would double it.
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        Toast.makeText(context, context.getString(R.string.copied_to_clipboard, context.getString(R.string.automation_token)), Toast.LENGTH_SHORT).show()
     }
 }

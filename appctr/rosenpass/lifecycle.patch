@@ -1,0 +1,284 @@
+--- a/server.go
++++ b/server.go
+@@ -13,6 +13,15 @@
+ )
+ 
+ type Server struct {
++	// Serialize peer changes, received packets and timer callbacks. Holding
++	// only handshakesLock leaves the peer map and timers unprotected.
++	syncHandlers bool
++	peerMu       sync.Mutex
++	closeOnce    sync.Once
++	closeErr     error
++	done         chan struct{}
++	workers      sync.WaitGroup
++
+ 	spkm     spk
+ 	sskm     ssk
+ 	handlers []Handler
+@@ -60,14 +69,15 @@
+ 	}
+ 
+ 	s := &Server{
+-		spkm:     cfg.PublicKey,
+-		sskm:     cfg.SecretKey,
+-		handlers: cfg.Handlers,
++		syncHandlers: cfg.SynchronousHandlers,
++		done:         make(chan struct{}),
++		spkm:         cfg.PublicKey,
++		sskm:         cfg.SecretKey,
++		handlers:     cfg.Handlers,
+ 
+ 		biscuitKeys: [2]key{
+ 			key(biscuitKey),
+ 		},
+-		biscuitTicker: time.NewTicker(BiscuitEpoch),
+ 
+ 		peers:      map[pid]*peer{},
+ 		handshakes: map[sid]*initiatorHandshake{},
+@@ -100,6 +110,8 @@
+ 		s.peers[p.PID()] = p
+ 	}
+ 
++	s.biscuitTicker = time.NewTicker(BiscuitEpoch)
++	s.workers.Add(len(recvFncs) + 1)
+ 	for _, recvFnc := range recvFncs {
+ 		go s.receiveLoop(recvFnc)
+ 	}
+@@ -114,24 +126,43 @@
+ }
+ 
+ func (s *Server) Close() error {
+-	s.biscuitTicker.Stop()
+-
+-	if s.closeConn {
+-		if err := s.conn.Close(); err != nil {
+-			return err
++	s.closeOnce.Do(func() {
++		close(s.done)
++		s.biscuitTicker.Stop()
++		// Interrupt blocked reads and writes before taking peerMu. The
++		// receive loop may itself be sending a response under that lock.
++		if s.closeConn {
++			s.closeErr = s.conn.Close()
++			if s.closeErr == nil {
++				s.workers.Wait()
++			}
+ 		}
+-	}
+ 
+-	for pid := range s.peers {
+-		if err := s.RemovePeer(pid); err != nil {
+-			return err
++		s.peerMu.Lock()
++		defer s.peerMu.Unlock()
++		for id := range s.peers {
++			s.closeErr = errors.Join(s.closeErr, s.removePeer(id))
+ 		}
+-	}
++	})
++	return s.closeErr
++}
+ 
+-	return nil
++func (s *Server) closed() bool {
++	select {
++	case <-s.done:
++		return true
++	default:
++		return false
++	}
+ }
+ 
+ func (s *Server) Run() error {
++	s.peerMu.Lock()
++	defer s.peerMu.Unlock()
++	if s.closed() {
++		return net.ErrClosed
++	}
++
+ 	for _, p := range s.peers {
+ 		s.initiateHandshake(p)
+ 	}
+@@ -140,6 +171,12 @@
+ }
+ 
+ func (s *Server) AddPeer(pCfg PeerConfig) (PeerID, error) { //nolint:revive
++	s.peerMu.Lock()
++	defer s.peerMu.Unlock()
++	if s.closed() {
++		return PeerID{}, net.ErrClosed
++	}
++
+ 	p, err := s.newPeer(pCfg)
+ 	if err != nil {
+ 		return PeerID{}, err
+@@ -156,6 +193,12 @@
+ }
+ 
+ func (s *Server) RemovePeer(pid pid) error {
++	s.peerMu.Lock()
++	defer s.peerMu.Unlock()
++	return s.removePeer(pid)
++}
++
++func (s *Server) removePeer(pid pid) error {
+ 	peer, ok := s.peers[pid]
+ 	if !ok {
+ 		return errors.New("peer does not exist")
+@@ -176,14 +219,22 @@
+ 		delete(s.handshakes, sid)
+ 	}
+ 
++	if peer.rekeyTimer != nil {
++		peer.rekeyTimer.Stop()
++	}
+ 	delete(s.peers, pid)
+ 
+ 	return nil
+ }
+ 
+ func (s *Server) receiveLoop(recvFnc ReceiveFunc) {
++	defer s.workers.Done()
+ 	for {
+ 		pl, from, err := recvFnc(s.spkm)
++		// gonet.UDPConn may return EOF instead of net.ErrClosed.
++		if s.closed() {
++			return
++		}
+ 		if err != nil {
+ 			if errors.Is(err, net.ErrClosed) {
+ 				return
+@@ -201,7 +252,13 @@
+ }
+ 
+ func (s *Server) biscuitLoop() {
+-	for range s.biscuitTicker.C {
++	defer s.workers.Done()
++	for {
++		select {
++		case <-s.done:
++			return
++		case <-s.biscuitTicker.C:
++		}
+ 		if err := s.rotateBiscuitKey(); err != nil {
+ 			s.logger.Error("Failed to generate biscuit key", slog.Any("error", err))
+ 		}
+@@ -228,6 +285,12 @@
+ }
+ 
+ func (s *Server) handle(pl payload, from Endpoint) (err error) {
++	s.peerMu.Lock()
++	defer s.peerMu.Unlock()
++	if s.closed() {
++		return net.ErrClosed
++	}
++
+ 	defer func() {
+ 		if r := recover(); r != nil {
+ 			err = fmt.Errorf("recovered from panic: %v", r)
+@@ -351,7 +414,11 @@
+ 		}
+ 	} else {
+ 		hs.expiryTimer = time.AfterFunc(RejectAfterTime, func() {
+-			s.expireHandshake(hs)
++			s.peerMu.Lock()
++			defer s.peerMu.Unlock()
++			if current, ok := s.getHandshake(hs.sidi); ok && current == hs && !s.closed() {
++				s.expireHandshake(hs)
++			}
+ 		})
+ 
+ 		s.addHandshake(hs)
+@@ -368,7 +435,11 @@
+ 
+ 	for _, h := range s.handlers {
+ 		if h, ok := h.(HandshakeCompletedHandler); ok {
+-			go h.HandshakeCompleted(hs.peer.PID(), hs.osk)
++			if s.syncHandlers {
++				h.HandshakeCompleted(hs.peer.PID(), hs.osk)
++			} else {
++				go h.HandshakeCompleted(hs.peer.PID(), hs.osk)
++			}
+ 		}
+ 	}
+ 
+@@ -380,19 +451,30 @@
+ 		p.rekeyTimer.Stop()
+ 	}
+ 
+-	p.rekeyTimer = time.AfterFunc(rekeyAfter, func() {
+-		s.initiateHandshake(p)
++	var timer *time.Timer
++	timer = time.AfterFunc(rekeyAfter, func() {
++		s.peerMu.Lock()
++		defer s.peerMu.Unlock()
++		if !s.closed() && s.peers[p.PID()] == p && p.rekeyTimer == timer {
++			s.initiateHandshake(p)
++		}
+ 	})
++	p.rekeyTimer = timer
+ }
+ 
+ func (s *Server) expireHandshake(hs *initiatorHandshake) {
+ 	hs.peer.logger.Debug("Erasing outdated key from peer")
+ 
++	hs.txTimer.Stop()
+ 	s.removeHandshake(hs)
+ 
+ 	for _, h := range s.handlers {
+ 		if h, ok := h.(HandshakeExpiredHandler); ok {
+-			go h.HandshakeExpired(hs.peer.PID())
++			if s.syncHandlers {
++				h.HandshakeExpired(hs.peer.PID())
++			} else {
++				go h.HandshakeExpired(hs.peer.PID())
++			}
+ 		}
+ 	}
+ }
+--- a/handshake_initiator.go
++++ b/handshake_initiator.go
+@@ -28,6 +28,7 @@
+ }
+ 
+ func (hs *initiatorHandshake) Close() error {
++	hs.txTimer.Stop()
+ 	hs.expiryTimer.Stop()
+ 	return nil
+ }
+@@ -187,7 +188,13 @@
+ }
+ 
+ func (hs *initiatorHandshake) scheduleRetransmission(pl payload) {
+-	hs.txTimer = time.AfterFunc(hs.retransmitDelay(), func() {
++	var timer *time.Timer
++	timer = time.AfterFunc(hs.retransmitDelay(), func() {
++		hs.server.peerMu.Lock()
++		defer hs.server.peerMu.Unlock()
++		if current, ok := hs.server.getHandshake(hs.sidi); !ok || current != hs || timer != hs.txTimer || hs.server.closed() {
++			return
++		}
+ 		hs.txRetryCount++
+ 
+ 		switch pl.(type) {
+@@ -199,6 +206,7 @@
+ 			hs.peer.logger.Error("Failed to send", slog.Any("error", err))
+ 		}
+ 	})
++	hs.txTimer = timer
+ }
+ 
+ func (hs *initiatorHandshake) send(pl payload) error {
+--- a/config.go
++++ b/config.go
+@@ -22,5 +22,9 @@
+ 
+ 	Logger *slog.Logger
+ 
++	// SynchronousHandlers orders callbacks with peer registration and removal.
++	// Such handlers must not re-enter the server (including Close).
++	SynchronousHandlers bool
++
+ 	closeConn bool
+ }

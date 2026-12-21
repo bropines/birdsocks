@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="proxy_rules_section">Маршрутизация</string>
+    <string name="proxy_rules_title">Порты прокси и правила для доменов</string>
+    <string name="proxy_rules_desc">Добавьте локальные порты SOCKS5 и HTTP CONNECT или выберите маршрут для отдельных доменов.</string>
+    <string name="search_kw_proxy_rules">дополнительные порты, http connect, socks5, правила доменов, поддомены, напрямую, netbird, маршрут, маршрутизация</string>
+    <string name="proxy_rules_summary">HTTP CONNECT: %1$s · Доп. портов SOCKS5: %2$d · Правил для доменов: %3$d</string>
+    <string name="proxy_rules_local">Дополнительные порты доступны только на 127.0.0.1 даже при общем доступе по Wi-Fi. Логин и пароль те же, что у основного SOCKS5. Чтобы отключить настройку, очистите поле.</string>
+    <string name="proxy_rules_http">Порт HTTP CONNECT</string>
+    <string name="proxy_rules_socks">Дополнительные порты SOCKS5</string>
+    <string name="proxy_rules_domains">Правила для доменов</string>
+    <string name="proxy_rules_modes">Укажите порт:режим, по одному на строку. auto применяет правила для доменов, direct подключается напрямую, netbird работает только через NetBird. При включённой блокировке прямых подключений весь трафик идёт через NetBird.</string>
+    <string name="proxy_rules_match">Укажите домен:режим, по одному на строку. Правило действует и для поддоменов. Приоритет у самого точного совпадения. Основной SOCKS5, HTTP CONNECT и порты auto применяют правила, только если клиент передаёт имя вместо IP-адреса.</string>
+    <string name="proxy_rules_bad_http">Укажите порт от 1024 до 65535.</string>
+    <string name="proxy_rules_bad_socks">Укажите до 8 разных портов от 1024 до 65535 с режимом auto, direct или netbird. Пример: 1081:direct</string>
+    <string name="proxy_rules_bad_domain">Укажите до 256 разных доменов с режимом auto, direct или netbird. Пример: example.org:netbird</string>
+    <string name="proxy_rules_conflict">Выберите разные порты для HTTP CONNECT, основного и дополнительных прокси SOCKS5.</string>
+    <string name="proxy_qr_title">QR-код SOCKS5</string>
+    <string name="proxy_qr_local">Этот адрес работает только на этом устройстве. Для подключения другого устройства включите общий доступ и выберите Wi-Fi.</string>
+    <string name="proxy_qr_credentials">В коде есть логин и пароль. Их увидит любой, кто отсканирует код.</string>
+    <string name="proxy_qr_show">Показать код</string>
+    <string name="proxy_qr_too_long">Ссылка на прокси слишком длинная для QR-кода.</string>
+</resources>

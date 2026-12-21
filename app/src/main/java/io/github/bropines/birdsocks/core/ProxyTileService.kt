@@ -9,6 +9,8 @@ import android.service.quicksettings.TileService
 import android.util.Log
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.ui.MainActivity
+import io.github.bropines.birdsocks.ui.WidgetStatus
+import io.github.bropines.birdsocks.ui.widgetStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,7 +52,7 @@ class ProxyTileService : TileService() {
         super.onStartListening()
         watch?.cancel()
         watch = scope.launch {
-            combine(NetbirdState.daemon, NetbirdState.status, TunVpnService.running) { d, s, vpn -> Triple(d, s?.state?.name, vpn) }
+            combine(NetbirdState.daemon, NetbirdState.status, TunVpnService.running, NetbirdState.network) { d, s, vpn, _ -> Triple(d, s?.state?.name, vpn) }
                 .collect { (d, s, vpn) -> render(d, s, vpn) }
         }
     }
@@ -79,13 +81,13 @@ class ProxyTileService : TileService() {
         try {
             if (start) {
                 NetbirdService.start(this)
-                if (GlobalSettings.isTunModeEnabled(this) && android.net.VpnService.prepare(this) != null) {
+                if (needsVpnConsent(this)) {
                     open(Intent(this, TunPermissionActivity::class.java))
                 }
             } else NetbirdService.stop(this)
         } catch (e: Exception) {
             // Android 12+ can refuse a foreground-service start from here; the app can always start it.
-            Log.w(TAG, "start refused: ${e.message}")
+            Log.w(TAG, "service toggle refused")
             pending = null
             rerender()
             open(Intent(this, MainActivity::class.java))
@@ -103,7 +105,7 @@ class ProxyTileService : TileService() {
                 startActivityAndCollapse(intent)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "cannot open ${target.component?.shortClassName}: ${e.message}")
+            Log.e(TAG, "cannot open activity")
         }
     }
 
@@ -130,21 +132,24 @@ class ProxyTileService : TileService() {
         try {
             tile.icon = Icon.createWithResource(this, R.drawable.ic_qs_tile)
         } catch (e: Exception) {
-            Log.w(TAG, "cannot set the icon: ${e.message}")
+            Log.w(TAG, "cannot set the icon")
         }
+        val status = widgetStatus(daemon, state, NetbirdState.network.value)
         val subtitle = when {
             asked == true -> getString(R.string.main_status_starting)
             asked == false || daemon == NetbirdState.Daemon.Stopping -> getString(R.string.nb_status_stopping)
             daemon == NetbirdState.Daemon.Stopped -> null
             daemon != NetbirdState.Daemon.Running -> getString(R.string.main_status_starting)
-            state == "Connected" -> getString(
+            status == WidgetStatus.OFFLINE -> getString(R.string.nb_status_offline)
+            status == WidgetStatus.IDLE -> getString(R.string.nb_status_idle)
+            status == WidgetStatus.CONNECTED -> getString(
                 when {
                     !vpn -> R.string.main_status_active
                     GlobalSettings.isTunRoot(this) -> R.string.nb_tun_tile_active_root
                     else -> R.string.nb_tun_tile_active
                 }
             )
-            state == "NeedsLogin" || state == "LoginFailed" || state == "SessionExpired" -> getString(R.string.main_status_needs_login)
+            status == WidgetStatus.NEEDS_LOGIN -> getString(R.string.main_status_needs_login)
             else -> getString(R.string.main_status_connecting)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) tile.subtitle = subtitle

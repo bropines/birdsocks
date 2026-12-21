@@ -12,12 +12,19 @@
     <string name="about_docs">NetBird docs</string>
     <string name="about_donate">Support the project</string>
     <string name="about_credits">Credits</string>
-    <string name="about_credit_claude">Claude by Anthropic — development</string>
-    <string name="about_credit_bropines">Bropines — idea, direction and testing</string>
-    <string name="about_credit_netbird">NetBird — the client at the core</string>
-    <string name="about_credit_hev">hev-socks5-tunnel — VPN mode</string>
-    <string name="about_credit_byedpi">ByeDPI — the way past blocks to the server</string>
-    <string name="about_credit_anet">anet — network interfaces on Android 11+</string>
+    <string name="about_components">Components</string>
+    <string name="about_credit_claude">Claude by Anthropic</string>
+    <string name="about_credit_claude_role">Development</string>
+    <string name="about_credit_bropines">Bropines</string>
+    <string name="about_credit_bropines_role">Idea, direction and testing</string>
+    <string name="about_credit_netbird">NetBird</string>
+    <string name="about_credit_netbird_role">The client at the core</string>
+    <string name="about_credit_hev">hev-socks5-tunnel</string>
+    <string name="about_credit_hev_role">VPN mode</string>
+    <string name="about_credit_byedpi">ByeDPI</string>
+    <string name="about_credit_byedpi_role">The way past blocks to the server</string>
+    <string name="about_credit_anet">anet</string>
+    <string name="about_credit_anet_role">Network interfaces on Android 11+</string>
     <string name="about_license_line">BirdSocks is free software under the BSD 3-Clause License.</string>
 
     <!-- What's new -->

@@ -118,11 +118,20 @@ private fun AdminScreen(model: AdminViewModel, initialPage: String?, firstLaunch
         } else {
             val route = model.route
             val area = if (model.phase == AdminViewModel.Phase.READY && !route.isHome) AdminAreas.byId(route.areaId) else null
-            if (area != null) {
-                BackHandler { model.back() }
-                area.content(AreaScope(model, area, route.arg, onBack = { model.back() }))
-            } else {
-                HomeFrame(model, onBack, onCredential = { editingCredential = true })
+            AdminWorkspace(model) {
+                if (area != null) {
+                    BackHandler { model.back() }
+                    area.content(AreaScope(model, area, route.arg, onBack = { model.back() }))
+                } else {
+                    HomeFrame(model, onBack, onCredential = { editingCredential = true })
+                }
+            }
+        }
+        if (model.auditWriteFailed) {
+            val warning = stringResource(R.string.diag_audit_failed)
+            LaunchedEffect(model.account?.id) {
+                snackbar.showSnackbar(warning, withDismissAction = true)
+                model.dismissAuditWarning()
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="np_failover">Резервирование выходного узла</string>
+    <string name="np_failover_summary">Переход на другой разрешённый узел при потере связи с пирами текущего выхода.</string>
+    <string name="np_failover_requires_profiles">Включите профили сети. Чтобы был резерв, разрешите в профиле хотя бы два выходных узла.</string>
+    <string name="np_failover_timing">После %1$d с без связи BirdSocks ищет резерв среди разрешённых узлов профиля. Для возврата к предпочтительному узлу нужно %2$d с устойчивой связи.</string>
+    <string name="np_failover_detection">BirdSocks проверяет связь с пирами NetBird, обслуживающими маршрут. Достаточно одного подключённого пира. В ленивом режиме статус Idle не считается сбоем. Доступ в интернет не проверяется.</string>
+    <string name="np_failover_pause">При потере связи с сервером управления проверка приостанавливается. Если резерва нет, выбор узла сохраняется без автоматического перехода на прямое соединение.</string>
+    <string name="np_failover_resume">После ручной паузы BirdSocks ждёт %1$d с устойчивой связи с тем же узлом. Если новый профиль его исключает, этот узел не восстановится.</string>
+    <string name="np_failover_direct_blocked">Пока включено резервирование, автоматический переход на прямое соединение приостановлен, даже если сеть не совпала с профилем.</string>
+    <string name="np_failover_no_spare">Для перехода на резерв разрешите в этом профиле как минимум два выходных узла.</string>
+    <string name="np_decisions">Журнал выбора выходного узла</string>
+    <string name="np_decisions_desc">Когда и почему BirdSocks менял выходной узел для этого аккаунта.</string>
+    <string name="np_decisions_private">На устройстве хранятся последние %1$d решений для этого аккаунта. В записях только время и причина.</string>
+    <string name="np_decisions_empty">Для этого аккаунта записей пока нет.</string>
+    <string name="np_decisions_clear">Очистить журнал</string>
+    <string name="np_decisions_confirm">Удалить с устройства все записи о выборе выходного узла для этого аккаунта? Текущий выбор узла сохранится.</string>
+    <string name="np_decision_selected">Профиль выбрал выходной узел</string>
+    <string name="np_decision_failover">Переход на резервный узел</string>
+    <string name="np_decision_restored">Возврат на предпочтительный узел</string>
+    <string name="np_decision_no_backup">В активном профиле нет доступного резерва</string>
+    <string name="np_decision_manual">Ручной выбор выхода</string>
+    <string name="np_decision_paused">Выходной узел временно отключён</string>
+    <string name="np_decision_disabled">Выходной узел отключён</string>
+    <string name="np_decision_failed">Не удалось проверить или изменить выходной узел</string>
+    <string name="np_manual_help">При подтверждении ручного выбора узла профили этого аккаунта отключатся. Чтобы возобновить автоматический выбор, снова включите профиль.</string>
+    <string name="np_probe">Проверять интернет в карточке выхода</string>
+    <string name="np_probe_desc">Пока открыта карточка, проверять порт 443 у 1.1.1.1, 8.8.8.8 и 77.88.8.8 через SOCKS5 каждые 2 минуты, при сбое — каждые 20 секунд. На выбор маршрута не влияет.</string>
+</resources>

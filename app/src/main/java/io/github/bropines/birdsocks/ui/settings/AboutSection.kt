@@ -11,7 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import appctr.Appctr
+import io.github.bropines.birdsocks.ui.rememberCoreVersion
 import io.github.bropines.birdsocks.BuildConfig
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.BirdSocksApp
@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun AboutSection(env: SettingsEnv) {
     val context = LocalContext.current
-    val core = remember { runCatching { Appctr.coreVersion() }.getOrDefault("?") }
+    val core = rememberCoreVersion()
     var showAbout by remember { mutableStateOf(false) }
     SettingsCard(stringResource(R.string.nb_settings_about)) {
         Text("BirdSocks ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)

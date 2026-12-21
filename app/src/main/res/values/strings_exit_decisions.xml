@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="np_failover">Exit node failover</string>
+    <string name="np_failover_summary">Switch to another allowed exit if the selected exit loses its peer connections.</string>
+    <string name="np_failover_requires_profiles">Enable network profiles and allow at least two exits in a profile to have a backup.</string>
+    <string name="np_failover_timing">After %1$d s offline, look for a backup among the exits allowed by the active profile. Return to the preferred exit after %2$d s of stable connectivity.</string>
+    <string name="np_failover_detection">BirdSocks checks the NetBird peer connections for the route. One connected peer is enough. Idle peers in lazy mode do not count as a failure. Internet access is not tested.</string>
+    <string name="np_failover_pause">If the management server disconnects, checks pause. If there is no backup, the exit stays selected and automatic direct fallback stays off.</string>
+    <string name="np_failover_resume">If you pause the exit manually, BirdSocks waits for the same exit to stay connected for %1$d s. It will not restore an exit excluded by a new profile.</string>
+    <string name="np_failover_direct_blocked">Failover suspends automatic direct fallback, even when no profile matches the network.</string>
+    <string name="np_failover_no_spare">This profile needs at least two allowed exit nodes to switch to a backup.</string>
+    <string name="np_decisions">Exit decision history</string>
+    <string name="np_decisions_desc">See when and why BirdSocks changed the exit for this account.</string>
+    <string name="np_decisions_private">The last %1$d decisions for this account stay on this device. Each entry contains only the time and reason.</string>
+    <string name="np_decisions_empty">No decisions recorded for this account yet.</string>
+    <string name="np_decisions_clear">Clear history</string>
+    <string name="np_decisions_confirm">Delete all recorded exit decisions for this account on this device? This does not change the selected exit.</string>
+    <string name="np_decision_selected">Profile selected an exit</string>
+    <string name="np_decision_failover">Switched to a backup exit</string>
+    <string name="np_decision_restored">Returned to the preferred exit</string>
+    <string name="np_decision_no_backup">No backup available in the active profile</string>
+    <string name="np_decision_manual">Exit selected manually</string>
+    <string name="np_decision_paused">Exit temporarily disabled</string>
+    <string name="np_decision_disabled">Exit disabled</string>
+    <string name="np_decision_failed">Could not check or change the exit</string>
+    <string name="np_manual_help">Confirming a manual exit change turns off profiles for this account. Enable a profile again to resume automatic selection.</string>
+    <string name="np_probe">Check internet on the exit card</string>
+    <string name="np_probe_desc">While the card is open, try port 443 on 1.1.1.1, 8.8.8.8 and 77.88.8.8 through SOCKS5 every 2 minutes, or every 20 seconds after a failure. This does not change routes.</string>
+</resources>

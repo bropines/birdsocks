@@ -17,6 +17,7 @@ import androidx.core.app.NotificationManagerCompat
 import appctr.Appctr
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.models.NbConnState
+import io.github.bropines.birdsocks.models.NbDnsTable
 import io.github.bropines.birdsocks.models.NbNetwork
 import io.github.bropines.birdsocks.models.NbStatus
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +64,9 @@ import java.util.concurrent.TimeUnit
 class TunVpnService : VpnService() {
 
     companion object {
+        private val executor = Executors.newSingleThreadScheduledExecutor()
+        private val owner = TunOwner<TunVpnService>()
+
         const val ACTION_START = "io.github.bropines.birdsocks.TUN_START"
         const val ACTION_STOP = "io.github.bropines.birdsocks.TUN_STOP"
         const val TUN_MTU = 1500
@@ -87,7 +91,7 @@ class TunVpnService : VpnService() {
         @Volatile private var instance: WeakReference<TunVpnService>? = null
 
         // JNI interface (hev-socks5-tunnel)
-        @JvmStatic external fun TProxyStartService(configPath: String, fd: Int)
+        @JvmStatic external fun TProxyStartService(configPath: String, fd: Int): Int
         @JvmStatic external fun TProxyStopService()
         @JvmStatic external fun TProxyGetStats(): LongArray
 
@@ -213,7 +217,6 @@ class TunVpnService : VpnService() {
     }
 
     /** Establishing, swapping and stopping run here, one at a time. */
-    private val executor = Executors.newSingleThreadScheduledExecutor()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pendingApply: ScheduledFuture<*>? = null
 
@@ -222,7 +225,7 @@ class TunVpnService : VpnService() {
     private var hevRunning = false
     /** The daemon has the interface (native engine). */
     private var daemonAttached = false
-    @Volatile private var establishedKey: String? = null
+    @Volatile private var establishedKey: InterfaceKey? = null
     /** Native: no NetBird address known yet; a status with one brings the VPN up. */
     @Volatile private var waitingForAddress = false
     /** NetBird's interface MTU from the profile: 0 when it sets none, -1 until read. */
@@ -246,7 +249,8 @@ class TunVpnService : VpnService() {
         stopping = false
         when (intent?.action) {
             ACTION_STOP -> {
-                executor.execute { stopTunnel() }
+                stopping = true
+                executor.execute { owner.release(this) { stopTunnel() } }
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -284,16 +288,17 @@ class TunVpnService : VpnService() {
 
     override fun onDestroy() {
         if (instance?.get() === this) instance = null
+        stopping = true
+        pendingApply?.cancel(false)
         scope.cancel()
-        executor.execute { stopTunnel() }
-        executor.shutdown()
+        executor.execute { owner.release(this) { stopTunnel() } }
         super.onDestroy()
     }
 
     /** Stops the tunnel and the service; waits up to [waitMs] for the tunnel. */
     fun shutdown(waitMs: Long) {
         stopping = true
-        val done = runCatching { executor.submit { stopTunnel() } }.getOrNull()
+        val done = runCatching { executor.submit { owner.release(this) { stopTunnel() } } }.getOrNull()
         if (waitMs > 0) runCatching { done?.get(waitMs, TimeUnit.MILLISECONDS) }
         stopSelf()
     }
@@ -345,9 +350,11 @@ class TunVpnService : VpnService() {
     // The VPN, on the executor
     // -------------------------------------------------------------------------
 
+    private data class InterfaceKey(val configuration: List<String>, val policy: TunPolicy)
+
     private class Inputs(
         val routes: TunRoutes.RouteSet,
-        val key: String,
+        val key: InterfaceKey,
         /** Native engine: the interface's addresses (null until NetBird gave one) and MTU. */
         val native: Boolean,
         val self: Pair<String, String?>?,
@@ -364,14 +371,14 @@ class TunVpnService : VpnService() {
         if (live.isNotEmpty() && live != cached) GlobalSettings.setTunOverlay(this, profile, live.joinToString(","))
         val routes = TunRoutes.compute(
             local?.ip.orEmpty(), local?.ipv6.orEmpty(), cached, networks,
-            GlobalSettings.isTunRouteAll(this), GlobalSettings.isTunIpv6Enabled(this)
+            GlobalSettings.isTunRouteAll(this), GlobalSettings.isTunIpv6Enabled(this),
+            killSwitch = GlobalSettings.isExitKillSwitchEnabled(this),
         )
         val native = GlobalSettings.isTunNative(this)
         val self = if (native) selfAddresses() else null
         val mtu = if (native) nativeMtu() else TUN_MTU
         val common = listOf(
             routes.key,
-            GlobalSettings.getTunExcludedApps(this).sorted().joinToString(","),
             GlobalSettings.getTunExcludedCIDRs(this),
             GlobalSettings.getTunUla(this),
         )
@@ -383,10 +390,37 @@ class TunVpnService : VpnService() {
             GlobalSettings.getSocksUser(this),
             GlobalSettings.getSocksPass(this).hashCode().toString(),
         )
-        return Inputs(routes, (common + engine).joinToString("|"), native, self, mtu)
+        val policy = TunPolicy(
+            includeOnly = GlobalSettings.getTunAppMode(this) == GlobalSettings.TUN_APP_INCLUDE,
+            included = GlobalSettings.getTunIncludedApps(this),
+            excluded = GlobalSettings.getTunExcludedApps(this),
+            lockdownDefault = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                GlobalSettings.isTunLockdownAuto(this) && runCatching { isLockdownEnabled }.getOrDefault(false),
+            searchDomains = searchDomains(),
+        )
+        return Inputs(routes, InterfaceKey(common + engine, policy), native, self, mtu)
+    }
+
+    // Status updates are frequent, the daemon replaces this file only when DNS changes.
+    private var dnsStamp: Pair<Long, Long>? = null
+    private var domains: List<String> = emptyList()
+
+    @Synchronized
+    private fun searchDomains(): List<String> {
+        val file = File(filesDir, "dns-table.json")
+        val stamp = file.lastModified() to file.length()
+        if (stamp != dnsStamp) {
+            domains = if (!file.isFile) emptyList() else runCatching {
+                AppJson.decodeFromString<NbDnsTable>(file.readText()).searchDomains()
+            }.getOrElse { return domains }
+            dnsStamp = stamp
+        }
+        return domains
     }
 
     private fun apply() {
+        if (stopping || instance?.get() !== this) return
+        owner.claim(this) { it.stopTunnel() }
         try {
             if (!GlobalSettings.isTunModeEnabled(this) || GlobalSettings.isTunRoot(this)) {
                 // Off, or the root engine's turn (RootTun): no VpnService.
@@ -449,27 +483,19 @@ class TunVpnService : VpnService() {
             builder.addAddress(addr, prefix)
         }
         builder.addAddress(v6, 128).addDnsServer(TunRoutes.DNS_IP)
-        // Announce NetBird's search domains so short names resolve in apps.
-        runCatching {
-            val dnsFile = java.io.File(filesDir, "dns-table.json")
-            if (dnsFile.isFile) {
-                val table = AppJson.decodeFromString<io.github.bropines.birdsocks.models.NbDnsTable>(dnsFile.readText())
-                table.zones.filter { it.search && it.domain.isNotBlank() }
-                    .map { it.domain.trimEnd('.') }
-                    .distinct()
-                    .forEach { builder.addSearchDomain(it) }
-            }
+        val policy = inputs.key.policy
+        for (domain in policy.searchDomains) {
+            runCatching { builder.addSearchDomain(domain) }
+                .onFailure { Log.w(TAG, "Invalid DNS search domain: $domain") }
         }
-        val lockdownDefault = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            GlobalSettings.isTunLockdownAuto(this) &&
-            runCatching { isLockdownEnabled }.getOrDefault(false)
+        val lockdownDefault = policy.lockdownDefault
         for (p in r.v4) addRoute(builder, p)
         for (p in r.v6) addRoute(builder, p)
         if (r.defaultV4 || lockdownDefault) builder.addRoute("0.0.0.0", 0)
         if (r.defaultV6) builder.addRoute("::", 0)
         // Inherit the network's meteredness; a VPN is metered by default from Android 10.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
-        applyAppExclusions(builder)
+        applyAppSplit(builder, policy)
         if (r.defaultV4 || lockdownDefault) applyRouteExclusions(builder)
 
         val fd = builder.establish()
@@ -532,9 +558,19 @@ class TunVpnService : VpnService() {
      */
     private fun startHev(fd: ParcelFileDescriptor): Boolean {
         val config = File(cacheDir, "tun.conf")
-        if (!writeHevConfig(config)) return false
-        stopHev()
-        TProxyStartService(config.absolutePath, fd.fd)
+        val code = try {
+            if (!writeHevConfig(config)) return false
+            stopHev()
+            TProxyStartService(config.absolutePath, fd.fd)
+        } catch (_: LinkageError) {
+            -1
+        } finally {
+            config.delete()
+        }
+        if (code != 0) {
+            Appctr.logAndroid("ERROR", "CORE", "VPN: HEV initialization failed ($code)")
+            return false
+        }
         hevRunning = true
         detachFromDaemon()
         return true
@@ -578,38 +614,34 @@ class TunVpnService : VpnService() {
     }
 
     /** "198.18.0.1/32" → address and prefix; a bare address is a /32. */
-    private fun parseAddress(raw: String): Pair<String, Int> {
-        val host = raw.substringBefore('/').trim()
-        val prefix = raw.substringAfter('/', "32").trim().toIntOrNull()?.takeIf { it in 1..32 } ?: 32
-        return if (TunRoutes.normalize("$host/32") != null && ':' !in host) host to prefix
-        else GlobalSettings.DEFAULT_TUN_ADDRESS.substringBefore('/') to 32
-    }
+    private fun parseAddress(raw: String): Pair<String, Int> =
+        hevAddress(raw) ?: checkNotNull(hevAddress(GlobalSettings.DEFAULT_TUN_ADDRESS))
 
     /** This app's packages always bypass the tunnel (a loop otherwise), then the user's allow/deny list. */
-    private fun applyAppExclusions(builder: Builder) {
+    private fun applyAppSplit(builder: Builder, policy: TunPolicy) {
         val own = (runCatching {
             packageManager.getInstalledApplications(0).map { it.packageName }.filter { it.startsWith(SELF_PREFIX) }
         }.getOrDefault(emptyList()) + packageName).toSet()
-        if (GlobalSettings.getTunAppMode(this) == GlobalSettings.TUN_APP_INCLUDE) {
-            val allowed = GlobalSettings.getTunIncludedApps(this).filter { it !in own }
-            for (pkg in allowed) {
+        policy.applyApps(
+            own,
+            allow = { pkg ->
                 try {
                     builder.addAllowedApplication(pkg)
+                    true
                 } catch (_: PackageManager.NameNotFoundException) {
                     Log.d(TAG, "Allowed app not installed: $pkg")
+                    false
                 }
-            }
-            if (allowed.isNotEmpty()) return
-            // Empty allowlist falls back to excluding only ourselves so the VPN stays usable.
-        }
-        for (pkg in own) runCatching { builder.addDisallowedApplication(pkg) }
-        for (pkg in GlobalSettings.getTunExcludedApps(this)) {
-            try {
-                builder.addDisallowedApplication(pkg)
-            } catch (_: PackageManager.NameNotFoundException) {
-                Log.d(TAG, "Excluded app not installed: $pkg")
-            }
-        }
+            },
+            exclude = { pkg ->
+                try {
+                    builder.addDisallowedApplication(pkg)
+                } catch (e: PackageManager.NameNotFoundException) {
+                    if (pkg == packageName) throw e
+                    Log.d(TAG, "Excluded app not installed: $pkg")
+                }
+            },
+        )
     }
 
     /**
@@ -642,6 +674,7 @@ class TunVpnService : VpnService() {
         val port = NetAddr.port(addr) ?: GlobalSettings.DEFAULT_SOCKS_PORT
         val user = GlobalSettings.getSocksUser(this)
         val pass = GlobalSettings.getSocksPass(this)
+        require(listOf(host, user, pass).none { value -> value.any { it.isISOControl() } })
         fun q(s: String) = "'" + s.replace("'", "''") + "'"
         val cfg = buildString {
             append("tunnel:\n  mtu: $TUN_MTU\n\n")

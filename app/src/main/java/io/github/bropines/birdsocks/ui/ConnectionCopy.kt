@@ -26,10 +26,17 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import io.github.bropines.birdsocks.admin.QrCodeImage
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.NetAddr
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 internal data class ModeChoice<T>(val value: T, val title: String, val icon: ImageVector)
 
@@ -52,12 +59,30 @@ internal fun sagerLink(endpoint: String, user: String, pass: String): String {
     return "socks5://$auth$endpoint#BirdSocks"
 }
 
+// QrCodeImage falls back to printing its input on overflow. Keep secrets
+// within the QR version 40-M byte capacity, or return no payload at all.
+internal fun proxyQrPayload(endpoint: String, user: String, password: String): String? =
+    sagerLink(endpoint, user, password).takeIf { it.toByteArray().size <= 2331 }
+
 internal class CopyPart(
     val label: String,
     val value: String,
     val sensitive: Boolean = false,
     val link: Boolean = false,
+    val lanHost: String? = null,
 )
+
+/** Only the local tab can be copied without consulting the current LAN. */
+internal fun canShareAddress(expected: String?, current: String?): Boolean =
+    expected == null || (expected.isNotBlank() && expected == current)
+
+private suspend fun checkLanAddress(context: android.content.Context, expected: String?): Boolean {
+    if (expected == null) return true
+    val current = withContext(Dispatchers.IO) { NetAddr.lanIpv4() }
+    if (canShareAddress(expected, current)) return true
+    android.widget.Toast.makeText(context, R.string.proxy_lan_changed, android.widget.Toast.LENGTH_SHORT).show()
+    return false
+}
 
 @Composable
 internal fun CopyAction(
@@ -73,16 +98,19 @@ internal fun CopyAction(
     val description = listOf(stringResource(R.string.action_copy), scope, part.label)
         .filter { it.isNotBlank() }
         .joinToString(" ")
-    val copy = {
-        if (copyToClipboard(
-                context,
-                part.label,
-                part.value,
-                context.getString(R.string.copied_to_clipboard, part.label),
-                sensitive = part.sensitive
-            )
-        ) tick++
-        Unit
+    val copyScope = rememberCoroutineScope()
+    val copy: () -> Unit = {
+        copyScope.launch {
+            if (!checkLanAddress(context, part.lanHost)) return@launch
+            if (copyToClipboard(
+                    context,
+                    part.label,
+                    part.value,
+                    context.getString(R.string.copied_to_clipboard, part.label),
+                    sensitive = part.sensitive
+                )
+            ) tick++
+        }
     }
     val icon = if (tick == 0) leading ?: Icons.Default.ContentCopy else Icons.Default.Check
     val scheme = MaterialTheme.colorScheme
@@ -175,6 +203,7 @@ internal fun EndpointField(
     value: String,
     modifier: Modifier,
     edit: (() -> Unit)?,
+    lanHost: String? = null,
 ) {
     val action = stringResource(R.string.action_edit)
     Surface(
@@ -201,7 +230,7 @@ internal fun EndpointField(
                     maxLines = if (value.length > 15) Int.MAX_VALUE else 1
                 )
             }
-            CopyAction(CopyPart(label, value), scope)
+            CopyAction(CopyPart(label, value, lanHost = lanHost), scope)
         }
     }
 }
@@ -268,6 +297,7 @@ internal fun ConnectionCopy(
     onPort: ((String) -> Unit)? = null,
     onUser: ((String) -> Unit)? = null,
     onPassword: ((String) -> Unit)? = null,
+    portUnavailable: (Int) -> Boolean = { false },
 ) {
     val endpoint = localEndpoint(address) ?: return
     val port = NetAddr.port(endpoint)?.toString() ?: return
@@ -281,6 +311,7 @@ internal fun ConnectionCopy(
     val index = selected.takeIf { hosts.getOrNull(it)?.value != null } ?: 0
     if (selected != index) SideEffect { selected = index }
     val host = hosts[index].value ?: local
+    val lanHost = host.takeIf { index != 0 }
     var editing by remember { mutableStateOf<CopyField?>(null) }
     val hostLabel = stringResource(R.string.copy_ip_address)
     val portLabel = stringResource(R.string.settings_control_proxy_port)
@@ -295,12 +326,12 @@ internal fun ConnectionCopy(
             val scale = LocalDensity.current.fontScale
             if (local.length > 15 || host.length > 15 || maxWidth.value < 305 * scale) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EndpointField(scope, hostLabel, host, Modifier.fillMaxWidth(), hostEdit)
+                    EndpointField(scope, hostLabel, host, Modifier.fillMaxWidth(), hostEdit, lanHost)
                     EndpointField(scope, portLabel, port, Modifier.fillMaxWidth(), portEdit)
                 }
             } else {
                 Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EndpointField(scope, hostLabel, host, Modifier.weight(1.44f).fillMaxHeight(), hostEdit)
+                    EndpointField(scope, hostLabel, host, Modifier.weight(1.44f).fillMaxHeight(), hostEdit, lanHost)
                     EndpointField(scope, portLabel, port, Modifier.weight(1f).fillMaxHeight(), portEdit)
                 }
             }
@@ -339,15 +370,17 @@ internal fun ConnectionCopy(
         CopyButtons(
             scope,
             listOfNotNull(
-                CopyPart(stringResource(R.string.copy_endpoint), target),
-                if (sagerLink) CopyPart("SagerNet", sagerLink(target, user, password), login, link = true) else null
+                CopyPart(stringResource(R.string.copy_endpoint), target, lanHost = lanHost),
+                if (sagerLink) CopyPart("SagerNet", sagerLink(target, user, password), login, link = true, lanHost = lanHost) else null
             ),
             if (sagerLink) Modifier.settingAnchor(stringResource(R.string.settings_sagernet_copy)) else Modifier
         )
+        if (sagerLink) ProxyQrAction(target, user, password, local = index == 0)
     }
     val field = editing ?: return
     val badHost = stringResource(R.string.copy_bad_host)
     val badPort = stringResource(R.string.serve_editor_port_invalid)
+    val portConflict = stringResource(R.string.proxy_rules_conflict)
     val (label, current) = when (field) {
         CopyField.HOST -> hostLabel to NetAddr.host(address)
         CopyField.PORT -> portLabel to port
@@ -372,6 +405,7 @@ internal fun ConnectionCopy(
             when {
                 field == CopyField.HOST && editedEndpoint(input, port) == null -> badHost
                 field == CopyField.PORT && (input.any { !it.isDigit() } || input.toIntOrNull() !in 1..65535) -> badPort
+                field == CopyField.PORT && portUnavailable(input.toInt()) -> portConflict
                 else -> null
             }
         },
@@ -405,9 +439,14 @@ private fun FieldEditorSheet(
 ) {
     var draft by remember(title, initialValue) { mutableStateOf(initialValue) }
     var visible by remember(title, initialValue) { mutableStateOf(!secret) }
+    if (secret) LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { visible = false }
     val errorText = error(draft)
 
-    AppModalSheet(onDismissRequest = onDismiss) {
+    AppModalSheet(
+        onDismissRequest = onDismiss,
+        properties = if (secret) ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn)
+        else ModalBottomSheetDefaults.properties,
+    ) {
         SheetHeader(
             title = title,
             onClose = onDismiss,
@@ -420,7 +459,7 @@ private fun FieldEditorSheet(
                 singleLine = true,
                 isError = errorText != null,
                 supportingText = errorText?.let { msg -> { Text(msg) } },
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboardType),
                 visualTransformation = if (secret && !visible) PasswordVisualTransformation() else VisualTransformation.None,
                 trailingIcon = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -488,6 +527,53 @@ internal fun <T> ConnectionTabs(hosts: List<ModeChoice<T>>, index: Int, onSelect
                     )
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProxyQrAction(endpoint: String, user: String, password: String, local: Boolean) {
+    var open by remember(endpoint, user, password) { mutableStateOf(false) }
+    TextButton(onClick = { open = true }) {
+        Icon(Icons.Default.QrCode, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.proxy_qr_title))
+    }
+    if (!open) return
+    val hasCredentials = user.isNotBlank() && password.isNotBlank()
+    var revealed by remember { mutableStateOf(!hasCredentials) }
+    // A hotspot can change without a default-network callback. Check again
+    // before rendering, including after the separate credential confirmation.
+    var verified by remember(endpoint, revealed) { mutableStateOf(local) }
+    val context = LocalContext.current
+    LaunchedEffect(endpoint, revealed) {
+        if (!local) {
+            if (checkLanAddress(context, NetAddr.host(endpoint))) verified = true
+            else open = false
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { open = false }
+    AppModalSheet(
+        onDismissRequest = { open = false },
+        properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
+    ) {
+        SheetHeader(title = stringResource(R.string.proxy_qr_title), subtitle = endpoint, onClose = { open = false })
+        SheetScrollBody {
+            if (local) Text(stringResource(R.string.proxy_qr_local))
+            if (hasCredentials) Text(stringResource(R.string.proxy_qr_credentials), color = MaterialTheme.colorScheme.error)
+            if (revealed && verified) {
+                val link = proxyQrPayload(endpoint, user, password)
+                if (link != null) {
+                    QrCodeImage(link, stringResource(R.string.proxy_qr_title), Modifier.fillMaxWidth(.85f).align(Alignment.CenterHorizontally))
+                } else {
+                    Text(stringResource(R.string.proxy_qr_too_long))
+                }
+            }
+        }
+        SheetActionRow {
+            TextButton(onClick = { open = false }) { Text(stringResource(R.string.action_close)) }
+            if (!revealed) Button(onClick = { revealed = true }) { Text(stringResource(R.string.proxy_qr_show)) }
         }
     }
 }

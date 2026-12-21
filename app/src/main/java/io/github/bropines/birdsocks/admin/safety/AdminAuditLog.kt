@@ -58,31 +58,41 @@ class AdminAuditLog(private val file: File, private val maxEntries: Int = 500, p
         AppJson.decodeFromString(AuditRecord.serializer(), json)
     }.getOrNull()
 
+    // Cache sealed lines only. Decrypting a record is only needed when the user opens the log.
+    private var lines: MutableList<String>? = null
+    private fun load() = lines ?: (if (file.exists()) file.readLines() else emptyList())
+        .filter { it.isNotBlank() }.toMutableList().also { lines = it }
+
+    private fun replace(kept: List<String>) {
+        val temp = File(file.parentFile, file.name + ".tmp")
+        temp.writeText(kept.joinToString("") { it + "\n" })
+        check(temp.renameTo(file))
+        lines = kept.toMutableList()
+    }
+
     @Synchronized
     fun append(record: AuditRecord) {
         file.parentFile?.mkdirs()
-        file.appendText(encode(record) + "\n")
-        val lines = file.readLines()
-        if (lines.size > maxEntries + maxEntries / 5) file.writeText(lines.takeLast(maxEntries).joinToString("\n", postfix = "\n"))
+        val cached = load()
+        val line = encode(record)
+        file.appendText(line + "\n")
+        cached.add(line)
+        if (cached.size > maxEntries + maxEntries / 5) replace(cached.takeLast(maxEntries))
     }
 
-    /** Newest first; [accountId] narrows to one account. Lines that do not parse or open are skipped. */
     @Synchronized
-    fun records(accountId: String? = null): List<AuditRecord> {
-        if (!file.exists()) return emptyList()
-        return file.readLines().filter { it.isNotBlank() }.mapNotNull(::decode)
-            .asReversed().filter { accountId == null || it.accountId == accountId }.take(maxEntries)
-    }
+    fun records(accountId: String? = null): List<AuditRecord> =
+        load().asReversed().asSequence().mapNotNull(::decode)
+            .filter { accountId == null || it.accountId == accountId }.take(maxEntries).toList()
 
     @Synchronized
     fun clear(accountId: String? = null) {
         if (accountId == null) {
-            file.delete()
-            return
+            check(!file.exists() || file.delete())
+            lines = null
+        } else if (file.exists()) {
+            replace(load().filter { decode(it)?.accountId != accountId })
         }
-        val kept = records().filter { it.accountId != accountId }.asReversed()
-        file.parentFile?.mkdirs()
-        file.writeText(kept.joinToString("") { encode(it) + "\n" })
     }
 
     companion object {
@@ -92,6 +102,13 @@ class AdminAuditLog(private val file: File, private val maxEntries: Int = 500, p
         fun fileIn(filesDir: File) = File(File(filesDir, "admin"), "audit.jsonl")
 
         /** The log as the app keeps it: sealed under a Keystore key of its own. */
-        fun of(filesDir: File) = AdminAuditLog(fileIn(filesDir), box = KeystoreSecretBox(KEY_ALIAS))
+        private var shared: AdminAuditLog? = null
+
+        @Synchronized
+        fun of(filesDir: File): AdminAuditLog {
+            val file = fileIn(filesDir)
+            return shared?.takeIf { it.file == file }
+                ?: AdminAuditLog(file, box = KeystoreSecretBox(KEY_ALIAS)).also { shared = it }
+        }
     }
 }

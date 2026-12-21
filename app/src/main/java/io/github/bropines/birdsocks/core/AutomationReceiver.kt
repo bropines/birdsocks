@@ -27,8 +27,7 @@ class AutomationReceiver : BroadcastReceiver() {
         val (secret, command) = runCatching {
             (intent.getStringExtra("secret") ?: intent.getStringExtra("token") ?: intent.getStringExtra("key")) to Automation.commandOf(intent)
         }.getOrElse { null to null }
-        // For the log only, and the sender chose it: short and printable.
-        val name = intent.action?.removePrefix(Automation.ACTION_PREFIX)?.take(40)?.filterNot { it.isISOControl() } ?: "?"
+        val name = command?.let(Automation::describe) ?: "UNKNOWN"
 
         Automation.refusal(app, secret)?.let { refusal ->
             logRefusal("$name refused: " + when (refusal) {
@@ -51,7 +50,7 @@ class AutomationReceiver : BroadcastReceiver() {
                 // A background broadcast has 60 s; the slow ones wait for a connection.
                 val outcome = withTimeoutOrNull(40_000) { Automation.run(app, command) }
                     ?: Automation.Outcome(false, "timed out")
-                Automation.log(if (outcome.ok) "INFO" else "WARN", "${Automation.describe(command)}: ${outcome.message}")
+                Automation.log(if (outcome.ok) "INFO" else "WARN", "$name: ${if (outcome.ok) "ok" else "failed"}")
                 if (ordered) pending.setResult(if (outcome.ok) Activity.RESULT_OK else RESULT_FAILED, outcome.message, outcome.extras)
             } finally {
                 pending.finish()

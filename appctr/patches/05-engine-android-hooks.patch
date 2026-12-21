@@ -19,7 +19,25 @@
  	if e.connMgr != nil {
  		e.connMgr.Close()
  	}
-@@ -764,6 +769,15 @@
+@@ -666,6 +671,17 @@
+ 	e.pqkemManager = pqkem.NewManager(pqkem.LocalID(publicKey.String()), cbHandler, pqkem.NewLogger(), opts...)
+ 	// Shares the apply lock with the rotation push, so a reapply and a push are ordered.
+ 	e.pqPSKReapplier = &pqPSKReapplier{psks: e.pqkemManager, wg: e.wgInterface, applied: applied}
++	// BirdSocks: keep the actual bound port (including a fallback port)
++	// inside this engine, both with Android TUN and with local forwarding.
++	if ns := e.wgInterface.GetNet(); ns != nil {
++		port := uint16(tr.LocalPort())
++		nbnetstack.ReservePQPort(ns, port)
++		if registrar, ok := e.firewall.(interface {
++			RegisterNetstackService(nftypes.Protocol, uint16)
++		}); ok {
++			registrar.RegisterNetstackService(nftypes.UDP, port)
++		}
++	}
+ 	e.pqkemManager.Start(tr)
+ 	// Here rather than in initFirewall: the firewall comes up before the interface, and the
+ 	// transport can only bind once the interface is up.
+@@ -764,6 +780,15 @@
  		return fmt.Errorf("create dns server: %w", err)
  	}
  	e.dnsServer = dnsServer
@@ -35,7 +53,7 @@
  
  	// Populate DNS cache with NetbirdConfig and management URL for early resolution
  	if err := e.PopulateNetbirdConfig(netbirdConfig, mgmtURL); err != nil {
-@@ -1833,6 +1847,10 @@
+@@ -1833,6 +1858,10 @@
  	}
  
  	dnsConfig := toDNSConfig(protoDNSConfig, e.wgInterface.Address())
@@ -46,7 +64,7 @@
  
  	done := e.phase("dns_server")
  	if err := e.dnsServer.UpdateDNSServer(serial, dnsConfig); err != nil {
-@@ -3062,7 +3080,7 @@
+@@ -3062,7 +3091,7 @@
  }
  
  func getInterfacePrefixes() ([]netip.Prefix, error) {
@@ -55,7 +73,7 @@
  	if err != nil {
  		return nil, fmt.Errorf("get interfaces: %w", err)
  	}
-@@ -3071,7 +3089,7 @@
+@@ -3071,7 +3100,7 @@
  	var merr *multierror.Error
  
  	for _, iface := range ifaces {

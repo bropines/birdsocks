@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -14,6 +16,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarColors
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,11 +29,13 @@ import io.github.bropines.birdsocks.R
 /**
  * The top bar every screen shares, so they all look and read alike.
  *
- * [subtitle] is one line under the title — the account, the tailnet, a count.
+ * [subtitle] is one line under the title — the account, the network, a count.
  * With it the title steps down to titleMedium: a single-line bar has room for
- * two short lines and no more. [onBack] shows the back arrow; leave it null on
- * a screen with nowhere to go back to. [onTitleClick] makes the title a
- * picker, and a caret after the subtitle says so.
+ * two short lines and no more. [onBack] shows the back arrow, except on a
+ * television; leave it null on a screen with nowhere to go back to.
+ * [onTitleClick] makes the title a picker, and a caret after the subtitle
+ * says so. [colors] is for a bar laid over something else and stays the default on every ordinary screen. [titleContent]
+ * stands in for the title's text where the line is more than words: a path with clickable names.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,13 +45,29 @@ fun AppTopBar(
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     onTitleClick: (() -> Unit)? = null,
+    colors: TopAppBarColors = TopAppBarDefaults.topAppBarColors(),
+    titleContent: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     TopAppBar(
         modifier = modifier,
+        colors = colors,
         title = {
-            Column(if (onTitleClick != null) Modifier.clickable(onClick = onTitleClick) else Modifier) {
-                Text(
+            Column(
+                when {
+                    onTitleClick == null -> Modifier
+                    // A television draws its focus ring inside the target, and here that
+                    // is over the words. The target grows by the ring's room on every
+                    // side; the title itself stays where it was.
+                    isTv -> Modifier
+                        .offset(x = -TitleFocusRoom)
+                        .clickable(onClick = onTitleClick)
+                        .padding(horizontal = TitleFocusRoom, vertical = TitleFocusRoom / 2)
+                    else -> Modifier.clickable(onClick = onTitleClick)
+                }
+            ) {
+                if (titleContent != null) titleContent()
+                else Text(
                     title,
                     style = if (subtitle != null) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                     maxLines = 1,
@@ -75,7 +97,9 @@ fun AppTopBar(
             }
         },
         navigationIcon = {
-            if (onBack != null) {
+            // Not on a television: its remote has a Back key, and the arrow
+            // would be the first stop on every screen — one OK from leaving it.
+            if (onBack != null && !isTv) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                 }
@@ -84,3 +108,6 @@ fun AppTopBar(
         actions = actions
     )
 }
+
+/** Between a clickable title's words and the focus ring a television draws around them. */
+private val TitleFocusRoom = 8.dp

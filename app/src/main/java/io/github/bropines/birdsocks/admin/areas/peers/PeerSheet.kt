@@ -83,6 +83,7 @@ internal fun PeerSheet(host: AdminHost, peer: ApiPeer, onDismiss: () -> Unit) {
     val self = host.isSelf(peer)
     var renaming by remember { mutableStateOf(false) }
     AdminDetailSheet(
+        paneKey = peer.id,
         title = peer.name,
         subtitle = peer.dnsLabel.takeIf { it.isNotEmpty() },
         onDismiss = onDismiss,

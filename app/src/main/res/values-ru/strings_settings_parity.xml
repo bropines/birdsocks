@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cp_invalid_hostname">Введите имя хоста или IP-адрес без протокола, порта и пути.</string>
+    <string name="cp_user_required">Введите имя пользователя для этого пароля.</string>
+    <string name="proxy_lan_changed">Адрес в локальной сети изменился. Проверьте подключение перед отправкой.</string>
+    <string name="tun_show_system">Системные</string>
+    <string name="backup_local_title">Локальные копии</string>
+    <string name="backup_local_notice">Системный выбор файла недоступен. BirdSocks может использовать папку %1$s. При удалении приложения файлы тоже удалятся.</string>
+    <string name="backup_local_empty">Локальных копий пока нет.</string>
+    <string name="backup_local_unavailable">Хранилище файлов на этом устройстве недоступно.</string>
+</resources>

@@ -56,6 +56,7 @@ All shown on the Details screen, `ui/StatusDetailsActivity.kt:101-117`.
 | pubKey | this device's WireGuard key | `"<wg pubkey>"` | yes | Details `:106` |
 | kernelInterface | kernel WG in use; always false here (netstack) | `false` | yes | no (kernel only) |
 | fqdn | this device's NetBird DNS name | `"phone.example.corp"` | yes | AddressCard `ui/MainActivity.kt:593`; top-bar subtitle `ui/MainActivity.kt:179`; Details `:103` |
+| mlkemEnabled / mlkemStrict | effective ML-KEM mode | `false` | yes | Access, Peers and Diagnostics |
 | rosenpassEnabled / rosenpassPermissive | the profile's Rosenpass settings, echoed | `false` | yes | Details `:110` |
 | networks[] | routes this device serves as a routing peer | `[]` / `["192.168.1.0/24"]` | yes | Details `:108` ("none" when empty) |
 | ipv6 | overlay IPv6 with prefix, if the account has v6 | `"fdxx:…/64"` | yes | `ui/MainActivity.kt:595`; Details `:105` |
@@ -75,7 +76,10 @@ All shown on the Details screen, `ui/StatusDetailsActivity.kt:101-117`.
 | remoteIceCandidateEndpoint † | peer's public endpoint | `"198.51.100.4:51820"` | yes | details `ui/PeersActivity.kt:201` |
 | lastWireguardHandshake † | last WG handshake (zero time if none) | RFC 3339 | yes | details `ui/PeersActivity.kt:203-205` |
 | bytesRx / bytesTx † | WG byte counters (int64 quoted) | `"1048576"` | yes | details `ui/PeersActivity.kt:206-208` |
-| rosenpassEnabled | Rosenpass active with this peer | `false` | yes | details `ui/PeersActivity.kt:211` (only when true) |
+| rosenpassStage / rosenpassInstalledMs | Local installation, confirmation after a later handshake, expiration or failure. | empty / 0 | yes | Peer security details |
+| rosenpassConfirmedMs | Last confirming WireGuard handshake in this session. A pending rotation can refer to an earlier key. | 0 | yes | Peer security details and aggregate rotation count |
+| rosenpassGuard / rosenpassReady | Optional strict Rosenpass policy and actual per-peer WireGuard traffic admission. | false | yes | Profile settings, peers and diagnostics |
+| rosenpassEnabled | Shared PQ marker. Confirm only for connected peers with local ML-KEM active. | `false` | yes | `ui/PeerSecurity.kt` |
 | networks[] † | routes this peer currently serves to us: CIDR for prefix routes, the domain list string for domain routes | `["0.0.0.0/0","::/0"]`, `["*.corp.example"]` | yes (`isExitNode`, `NbNetwork.routedBy`) | details `ui/PeersActivity.kt:210`; globe icon `:147`; routing-peer lookup `ui/MainActivity.kt:303-305`, `ui/NetworksActivity.kt:100` |
 | latency † | ICE round-trip time; `"0s"` when unknown (relay-only peers stay 0) | `"0.012345s"` | yes (`latencyMs`) | row `ui/PeersActivity.kt:140`, details `:202` |
 | relayAddress † | relay server used for this peer | `"rels://relay.example.com:443"` | yes | details `ui/PeersActivity.kt:196` (only when relayed) |
@@ -169,7 +173,8 @@ Read by `Netbird.config()` (`core/Netbird.kt:109`) in Settings, LoginCard and Ac
 | mtu | tunnel MTU | `"1280"` | yes | `ui/SettingsActivity.kt:265` | yes `mtu` `:270` |
 | disableAutoConnect | daemon stays down when it starts | `false` | yes | no | no |
 | serverSSHAllowed | run the NetBird SSH server here | `false` | yes | no (the live state is on Details) | no |
-| rosenpassEnabled / rosenpassPermissive | post-quantum PSK | `false` | yes | settings hidden on purpose (`ui/SettingsActivity.kt:229-231`); live value on Details | no |
+| pqMlkemEnabled / pqMlkemStrict | stored ML-KEM profile mode | `false` | yes | Access | yes |
+| rosenpassEnabled / rosenpassPermissive | post-quantum PSK | `false` | yes | Access, Peers and Diagnostics | yes |
 | disable_notifications | desktop UI toasts off (default true) | `true` | no | no | no (desktop) |
 | lazyConnectionEnabled | profile's lazy setting; the app overrides it with `NB_LAZY_CONN` | `false` | yes | no (the effective value is on Details `ui/StatusDetailsActivity.kt:109`) | no (the app sets the env var: `ui/SettingsActivity.kt:277-286`) |
 | blockInbound | refuse connections that peers start to this device | `false` | yes | `ui/SettingsActivity.kt:238` | yes `:239` |
@@ -365,4 +370,3 @@ Already covered by 941a3af and dropped from this list:
 - `mDMManagedFields`, `GetFeatures`, `RegisterUILog`, `WailsUIReady`, `TriggerUpdate`, `GetInstallerResult`
 - `DismissSessionWarning`, `RequestJWTAuth` / `WaitJWTToken` (`netbird ssh`), CPU profiling
 - `CleanState` (kernel route/DNS residue)
-- Rosenpass settings (no effect in netstack, `ui/SettingsActivity.kt:229-231`)

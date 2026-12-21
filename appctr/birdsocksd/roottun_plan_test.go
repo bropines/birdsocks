@@ -161,3 +161,24 @@ func TestHostsLines(t *testing.T) {
 		t.Errorf("hostsLines = %q, want %q", got, want)
 	}
 }
+
+func TestMissingOverlayRule(t *testing.T) {
+	prefixes := []netip.Prefix{netip.MustParsePrefix("100.92.0.0/16"), netip.MustParsePrefix("fd00::5/128")}
+	const v4 = " 90:\tfrom all to 100.92.0.0/16 iif lo lookup 25203"
+	const v6 = "90: from all to fd00::5 iif lo lookup 25203"
+	for _, tc := range []struct {
+		name, rules4, rules6 string
+		missing              bool
+	}{
+		{"healthy", v4, v6, false},
+		{"foreign priority", "1" + strings.TrimSpace(v4), v6, true},
+		{"dns only", "90: from all to 198.18.0.2 iif lo lookup 25203", v6, true},
+		{"wrong table", v4 + "1", v6, true},
+		{"lost IPv6", v4, "0: from all lookup local", true},
+		{"unavailable", "", "", false},
+	} {
+		if got := missingOverlayRule(prefixes, 25203, tc.rules4, tc.rules6); got != tc.missing {
+			t.Errorf("%s: missing = %t", tc.name, got)
+		}
+	}
+}

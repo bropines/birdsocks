@@ -68,6 +68,7 @@ data class NbLocalPeer(
     val ipv6: String = "",
     val rosenpassEnabled: Boolean = false,
     val rosenpassPermissive: Boolean = false,
+    val rosenpassGuard: Boolean = false,
     val mlkemEnabled: Boolean = false,
     val mlkemStrict: Boolean = false,
     val networks: List<String> = emptyList(),
@@ -106,6 +107,12 @@ data class NbPeer(
     val bytesRx: Long = 0,
     val bytesTx: Long = 0,
     val rosenpassEnabled: Boolean = false,
+    val rosenpassStage: String = "",
+    val rosenpassInstalledMs: Long = 0,
+    /** Unix milliseconds of the most recent confirming WireGuard handshake, possibly for the preceding key. */
+    val rosenpassConfirmedMs: Long = 0,
+    /** WireGuard admission for user packets, independent of the sampled key timestamps. */
+    val rosenpassReady: Boolean = false,
     /** Ranges this peer routes for: the networks it is a routing peer of. */
     val networks: List<String> = emptyList(),
     /** A protobuf Duration, "0.012345s". */
@@ -202,18 +209,31 @@ data class NbNetwork(
     val range: String = "",
     val selected: Boolean = false,
     val domains: List<String> = emptyList(),
-    val resolvedIPs: Map<String, NbIpList> = emptyMap()
+    val resolvedIPs: Map<String, NbIpList> = emptyMap(),
+    /** Candidate WireGuard public keys from ListNetworks, available even before selection. */
+    val routingPeers: List<String> = emptyList()
 ) {
     val isExitNode: Boolean
         get() = range.split(',').map { it.trim() }.any { it == "0.0.0.0/0" || it == "::/0" }
 
-    /**
-     * Whether [peer] routes this network. A peer lists its networks by range,
-     * and by domain for a domain route, whose range is only a placeholder.
-     */
+    private fun routeLabels() = (range.split(',').map { it.trim() } + domains).filter { it.isNotEmpty() }.toSet()
+
+    /** Prefer the peer carrying a route, then a connected candidate, then an offline one. */
+    fun routingPeer(peers: List<NbPeer>): NbPeer? {
+        val labels = routeLabels()
+        val candidates = peers.filter { peer ->
+            if (routingPeers.isNotEmpty()) peer.pubKey in routingPeers else peer.networks.any { it in labels }
+        }
+        return candidates.firstOrNull { peer -> peer.connected && peer.networks.any { it in labels } }
+            ?: candidates.firstOrNull { it.connected }
+            ?: candidates.firstOrNull()
+    }
+
+    /** Prefer explicit keys. Older daemons only report installed ranges or domains on each peer. */
     fun routedBy(peer: NbPeer): Boolean {
-        val keys = (range.split(',').map { it.trim() } + domains).filter { it.isNotEmpty() }.toSet()
-        return peer.networks.any { it in keys }
+        if (routingPeers.isNotEmpty()) return peer.pubKey in routingPeers
+        val labels = routeLabels()
+        return peer.networks.any { it in labels }
     }
 }
 
@@ -247,6 +267,7 @@ data class NbConfig(
     val serverSSHAllowed: Boolean = false,
     val rosenpassEnabled: Boolean = false,
     val rosenpassPermissive: Boolean = false,
+    val rosenpassGuard: Boolean = false,
     val lazyConnectionEnabled: Boolean = false,
     val blockInbound: Boolean = false,
     val disableDns: Boolean = false,

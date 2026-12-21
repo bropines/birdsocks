@@ -138,8 +138,33 @@ class SafeChangeRunnerTest {
         val records = log.records("acc")
         assertEquals(listOf(AuditResult.FAILED, AuditResult.REFUSED, AuditResult.VERIFIED), records.map { it.result })
         assertEquals("TYPED_MISMATCH", records[1].detail)
-        assertTrue(records[0].detail!!.contains("bad name"))
+        assertEquals("HTTP 422", records[0].detail)
         assertEquals("peer.rename", records[2].kind)
         assertTrue(log.records("other").isEmpty())
+    }
+
+    @Test
+    fun cancelledVerificationKeepsAppliedRecordUnderOriginalAccount() = runBlocking {
+        val log = AdminAuditLog(tmp.newFile("audit.jsonl"))
+        val result = runCatching {
+            runner(log).run(planned(renamePeer, peer("p1"), verify = {
+                ctx = ctx.copy(accountId = "switched")
+                throw kotlinx.coroutines.CancellationException()
+            }), gates())
+        }
+        assertTrue(result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertEquals(AuditResult.APPLIED, log.records("acc").single().result)
+        assertTrue(log.records("switched").isEmpty())
+    }
+
+    @Test
+    fun auditWriteFailureDoesNotRetryCompletedChange() = runBlocking {
+        var failed = false
+        var applied = 0
+        val log = AdminAuditLog(tmp.newFolder())
+        val runner = SafeChangeRunner({ api }, log, { ctx }, clock = { now }, auditFailed = { failed = true })
+        runner.run(planned(renamePeer, peer("p1"), apply = { applied++ }), gates())
+        assertTrue(failed)
+        assertEquals(1, applied)
     }
 }

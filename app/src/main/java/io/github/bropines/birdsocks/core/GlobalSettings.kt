@@ -119,6 +119,18 @@ object GlobalSettings {
     fun setControlProxyUser(context: Context, user: String) = setString(context, "cp_user", user)
     fun getControlProxyPass(context: Context): String = getString(context, "cp_pass", "")
     fun setControlProxyPass(context: Context, pass: String) = setString(context, "cp_pass", pass)
+    /** The daemon must never see a partially edited combination of host and credentials. */
+    internal fun saveControlProxy(context: Context, proxy: ControlProxyDraft) {
+        require(proxy.valid)
+        prefs(context).edit()
+            .putString("cp_type", proxy.type)
+            .putString("cp_host", proxy.host.trim())
+            .putString("cp_port", proxy.port.trim())
+            .putString("cp_user", proxy.user.trim())
+            .putString("cp_pass", proxy.password)
+            .apply()
+    }
+
     fun getByeDpiFlags(context: Context): String = getString(context, "byedpi_flags", ByeDpiProxy.DEFAULT_FLAGS)
     fun setByeDpiFlags(context: Context, flags: String) = setString(context, "byedpi_flags", flags.trim())
     fun isByeDpiIpv4Only(context: Context): Boolean = getBoolean(context, "byedpi_ipv4", false)
@@ -235,6 +247,11 @@ object GlobalSettings {
 
     fun isServiceWatchdogEnabled(context: Context): Boolean = getBoolean(context, "service_watchdog", true)
     fun setServiceWatchdogEnabled(context: Context, on: Boolean) = setBoolean(context, "service_watchdog", on)
+
+    fun isExitKillSwitchEnabled(context: Context): Boolean = getBoolean(context, "exit_kill_switch", false)
+    fun setExitKillSwitchEnabled(context: Context, on: Boolean) = setBoolean(context, "exit_kill_switch", on)
+    fun isExitCardProbeEnabled(context: Context) = getBoolean(context, "exit_card_probe", true)
+    fun setExitCardProbeEnabled(context: Context, on: Boolean) = setBoolean(context, "exit_card_probe", on)
 
     fun isExitNodeGuardEnabled(context: Context): Boolean = getBoolean(context, "exit_node_guard", true)
     fun setExitNodeGuardEnabled(context: Context, on: Boolean) = setBoolean(context, "exit_node_guard", on)

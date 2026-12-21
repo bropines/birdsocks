@@ -41,11 +41,12 @@
  	DefaultSocks5Port = 1080
  )
  
+-// Proxy todo close server
 +// socks5HandshakeTimeout bounds the SOCKS5 greeting and request exchange so a
 +// silent client cannot hold an accepted socket and goroutine indefinitely.
 +var socks5HandshakeTimeout = 10 * time.Second
 +
- // Proxy todo close server
++// Proxy owns its listener but leaves accepted sessions to their handlers.
  type Proxy struct {
  	server *socks5.Server
  
@@ -79,7 +80,7 @@
  	}, nil
  }
  
-@@ -36,15 +55,61 @@
+@@ -36,30 +55,78 @@
  		log.Errorf("failed to create listener for socks5 proxy: %s", err)
  		return err
  	}
@@ -111,9 +112,8 @@
 +			closed := s.closed
 +			s.mu.Unlock()
 +			if closed || errors.Is(err, net.ErrClosed) {
- 				return nil
- 			}
--			return err
++				return nil
++			}
 +			// BirdSocks: transient errors (EMFILE, ECONNRESET, ENOBUFS...)
 +			// must not kill the accept loop while leaving the socket open in
 +			// LISTEN with a growing backlog of CLOSE_WAIT connections.
@@ -127,23 +127,29 @@
 +			select {
 +			case <-closedCh:
 +				timer.Stop()
-+				return nil
+ 				return nil
 +			case <-timer.C:
-+			}
+ 			}
+-			return err
 +			continue
-+		}
+ 		}
 +		backoff = 0
-+
+ 
+-		go func() {
+-			if err := s.server.ServeConn(conn); err != nil {
+-				log.Errorf("failed to serve a connection: %s", err)
+-			}
+-		}()
 +		if tc, ok := conn.(*net.TCPConn); ok {
 +			_ = tc.SetKeepAlive(true)
 +			_ = tc.SetKeepAlivePeriod(30 * time.Second)
 +		}
 +		if socks5HandshakeTimeout > 0 {
 +			_ = conn.SetDeadline(time.Now().Add(socks5HandshakeTimeout))
- 		}
- 
- 		go func() {
-@@ -56,10 +121,16 @@
++		}
++
++		go serveMonitored(conn, s)
+ 	}
  }
  
  func (s *Proxy) Close() error {
@@ -162,9 +168,1520 @@
 -	s.closed = true
  	return s.listener.Close()
  }
+--- netbird_orig/client/iface/netstack/monitor.go
++++ netbird_src/client/iface/netstack/monitor.go
+@@ -0,0 +1,179 @@
++package netstack
++
++import (
++	"errors"
++	"io"
++	"net"
++	"sync"
++	"sync/atomic"
++	"syscall"
++	"time"
++
++	log "github.com/sirupsen/logrus"
++)
++
++// Lifetime counters are deliberately independent of the current engine.
++// No destination, domain or credential is retained in the report.
++var monitor struct {
++	active                                                                      sync.Map // net.Conn -> struct{}, for on-demand TCP_INFO
++	accepted, failed, timeouts, dialCount, dialMicros, sent, received, restarts atomic.Int64
++	healthy                                                                     atomic.Bool
++	checked                                                                     atomic.Int64
++	probes                                                                      sync.Map
++}
++var restartListener = make(chan chan bool)
++
++func serveMonitored(c net.Conn, p *Proxy) {
++	monitor.active.Store(c, struct{}{})
++	defer monitor.active.Delete(c)
++	remote := c.RemoteAddr().String()
++	err := p.server.ServeConn(c)
++	if _, probe := monitor.probes.LoadAndDelete(remote); probe {
++		return
++	}
++	if err != nil {
++		stage := "handshake"
++		var failure *proxyFailure
++		if errors.As(err, &failure) {
++			stage = failure.stage
++		}
++		recordProxyFailure(stage, err)
++	}
++}
++
++func probeProxy(addr string) bool {
++	host, port, err := net.SplitHostPort(addr)
++	if err != nil {
++		return false
++	}
++	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
++		host = "127.0.0.1"
++		if ip.To4() == nil {
++			host = "::1"
++		}
++	}
++	c, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 2*time.Second)
++	if err != nil {
++		return false
++	}
++	defer c.Close()
++	// Register before sending the greeting; a failed accept cannot retain probes forever.
++	id := c.LocalAddr().String()
++	monitor.probes.Store(id, true)
++	time.AfterFunc(15*time.Second, func() { monitor.probes.Delete(id) })
++	_ = c.SetDeadline(time.Now().Add(2 * time.Second))
++	method := byte(0)
++	if _, _, auth := socks5Credentials(); auth {
++		method = 2
++	}
++	if _, err = c.Write([]byte{5, 1, method}); err != nil {
++		return false
++	}
++	var reply [2]byte
++	_, err = io.ReadFull(c, reply[:])
++	return err == nil && reply == [2]byte{5, method}
++}
++
++func checkProxy(addr string) bool {
++	ok := probeProxy(addr)
++	monitor.healthy.Store(ok)
++	monitor.checked.Store(time.Now().Unix())
++	return ok
++}
++
++// Restart only the listening socket. Existing sessions and the NetBird engine
++// survive. Never report somebody else's listener as healthy after a bind error.
++func superviseProxy(p *Proxy, addr string, restart <-chan chan bool, interval time.Duration) {
++	var acknowledge chan bool
++	for {
++		select {
++		case <-p.closedCh:
++			return
++		default:
++		}
++		ln, err := net.Listen("tcp", addr)
++		if err != nil {
++			monitor.healthy.Store(false)
++			if acknowledge != nil {
++				acknowledge <- false
++				acknowledge = nil
++			}
++			log.Warnf("SOCKS5 bind: %v", err)
++			select {
++			case <-p.closedCh:
++				return
++			case <-time.After(5 * time.Second):
++			case acknowledge = <-restart:
++			}
++			continue
++		}
++		done := make(chan error, 1)
++		go func() { done <- p.serveListener(ln) }()
++		ok := checkProxy(ln.Addr().String())
++		if acknowledge != nil {
++			acknowledge <- ok
++			acknowledge = nil
++		}
++		failures := 0
++		ticker := time.NewTicker(interval)
++	running:
++		for {
++			select {
++			case <-p.closedCh:
++				ticker.Stop()
++				_ = ln.Close()
++				<-done
++				return
++			case err := <-done:
++				if err != nil && !errors.Is(err, net.ErrClosed) {
++					log.Warnf("SOCKS5 listener: %v", err)
++				}
++				break running
++			case acknowledge = <-restart:
++			case <-ticker.C:
++				if checkProxy(ln.Addr().String()) {
++					failures = 0
++					continue
++				}
++				failures++
++				if failures < 3 {
++					continue
++				}
++			}
++			_ = ln.Close()
++			<-done
++			break
++		}
++		ticker.Stop()
++		monitor.healthy.Store(false)
++		monitor.restarts.Add(1)
++	}
++}
++
++type proxyFailure struct {
++	stage string
++	cause error
++}
++
++func (e *proxyFailure) Error() string { return e.stage + ": " + e.cause.Error() }
++func (e *proxyFailure) Unwrap() error { return e.cause }
++
++func routineDisconnect(err error) bool {
++	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
++}
++
++func recordProxyFailure(stage string, err error) {
++	if stage != "dial" && routineDisconnect(err) {
++		return
++	}
++	monitor.failed.Add(1)
++	reason := "request failed"
++	if isTimeoutErr(err) {
++		monitor.timeouts.Add(1)
++		reason = "timeout"
++	} else if errors.Is(err, syscall.ECONNREFUSED) {
++		reason = "connection refused"
++	}
++	// Keep endpoint names and client addresses out of exported logs.
++	log.Debugf("proxy %s: %s", stage, reason)
++}
+--- netbird_orig/client/iface/netstack/monitor_test.go
++++ netbird_src/client/iface/netstack/monitor_test.go
+@@ -0,0 +1,100 @@
++package netstack
++
++import (
++	"io"
++	"net"
++	"os"
++	"syscall"
++	"testing"
++	"time"
++)
++
++func TestProxySupervisorRestartsListenerOnly(t *testing.T) {
++	t.Setenv(EnvSocks5User, "")
++	t.Setenv(EnvSocks5Pass, "")
++	echo, err := net.Listen("tcp4", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer echo.Close()
++	go func() {
++		c, e := echo.Accept()
++		if e == nil {
++			defer c.Close()
++			_, _ = io.Copy(c, c)
++		}
++	}()
++	candidate, err := net.Listen("tcp4", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	addr := candidate.Addr().String()
++	candidate.Close()
++	proxy, err := NewSocks5(hostDialer{}, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	requests := make(chan chan bool)
++	stopped := make(chan struct{})
++	go func() { defer close(stopped); superviseProxy(proxy, addr, requests, time.Hour) }()
++	defer func() {
++		proxy.Close()
++		select {
++		case <-stopped:
++		case <-time.After(5 * time.Second):
++			t.Error("supervisor did not stop")
++		}
++	}()
++	deadline := time.Now().Add(4 * time.Second)
++	for !probeProxy(addr) {
++		if time.Now().After(deadline) {
++			t.Fatal("not ready")
++		}
++		time.Sleep(10 * time.Millisecond)
++	}
++	c := socks5Connect(t, addr, echo.Addr().(*net.TCPAddr))
++	defer c.Close()
++	reply := make(chan bool, 1)
++	select {
++	case requests <- reply:
++	case <-time.After(5 * time.Second):
++		t.Fatal("restart blocked")
++	}
++	select {
++	case ok := <-reply:
++		if !ok {
++			t.Fatal("new listener not ready")
++		}
++	case <-time.After(5 * time.Second):
++		t.Fatal("restart timeout")
++	}
++	if !probeProxy(addr) {
++		t.Fatal("new listener failed handshake")
++	}
++	c.SetDeadline(time.Now().Add(time.Second))
++	if _, err := c.Write([]byte("ok")); err != nil {
++		t.Fatal(err)
++	}
++	if string(readN(t, c, 2)) != "ok" {
++		t.Fatal("active session dropped")
++	}
++}
++
++func TestProxyProbeWithAuth(t *testing.T) {
++	t.Setenv(EnvSocks5User, "user")
++	t.Setenv(EnvSocks5Pass, "password")
++	_, addr := startTestProxy(t, hostDialer{})
++	if !probeProxy(addr) {
++		t.Fatal("authenticated listener did not respond")
++	}
++}
++
++func TestProxyErrorClassification(t *testing.T) {
++	if !routineDisconnect(io.EOF) || !routineDisconnect(&net.OpError{Op: "read", Err: syscall.ECONNRESET}) {
++		t.Fatal("client disconnect counted as failure")
++	}
++	err := &proxyFailure{"dial", os.ErrDeadlineExceeded}
++	if !isTimeoutErr(err) || routineDisconnect(err) {
++		t.Fatal("lost dial timeout")
++	}
++}
+--- netbird_orig/client/iface/netstack/inspect_linux.go
++++ netbird_src/client/iface/netstack/inspect_linux.go
+@@ -0,0 +1,304 @@
++package netstack
++
++import (
++	"context"
++	"encoding/base64"
++	"encoding/hex"
++	"encoding/json"
++	"errors"
++	"net"
++	"net/netip"
++	"os"
++	"runtime"
++	"strings"
++	"sync"
++	"sync/atomic"
++	"time"
++
++	"golang.org/x/net/dns/dnsmessage"
++	"golang.org/x/sys/unix"
++)
++
++// Inspect is served only over birdsocksd's privileged local gRPC socket.
++func Inspect(ctx context.Context, action, name string) (string, error) {
++	var result any
++	switch action {
++	case "check", "restart", "stats":
++		if action == "restart" {
++			reply := make(chan bool, 1)
++			select {
++			case restartListener <- reply:
++			case <-ctx.Done():
++				return "", ctx.Err()
++			}
++			select {
++			case ok := <-reply:
++				if !ok {
++					return "", errors.New("SOCKS5 restart failed")
++				}
++			case <-ctx.Done():
++				return "", ctx.Err()
++			}
++		}
++		if action == "check" {
++			front.Lock()
++			proxy := front.proxy
++			front.Unlock()
++			if proxy == nil {
++				return "", errors.New("proxy disabled")
++			}
++			proxy.mu.Lock()
++			ln := proxy.listener
++			proxy.mu.Unlock()
++			if ln == nil {
++				return "", errors.New("no listener")
++			}
++			checkProxy(ln.Addr().String())
++		}
++		result = snapshot()
++	case "route", "aaaa", "netbird4", "netbird6":
++		r, err := inspectRoute(name, action == "aaaa" || action == "netbird6", strings.HasPrefix(action, "netbird"))
++		if err != nil {
++			return "", err
++		}
++		result = r
++	case "exit_check":
++		result = checkExit(ctx)
++	case "flows":
++		result = sampleFlows()
++	default:
++		return "", errors.New("unknown diagnostic")
++	}
++	data, err := json.Marshal(result)
++	return string(data), err
++}
++
++type proxySnapshot struct {
++	Healthy, Locked                                                             bool
++	Checked, Active, Total, Failed, Timeouts, Restarts, Up, Down, AverageMicros int64
++	CloseWait, Files, Threads                                                   int
++	Heap, Limit                                                                 uint64
++}
++
++func snapshot() proxySnapshot {
++	s := proxySnapshot{Healthy: monitor.healthy.Load(), Checked: monitor.checked.Load(), Locked: killSwitchEnabled(),
++		Total: monitor.accepted.Load(), Failed: monitor.failed.Load(), Timeouts: monitor.timeouts.Load(), Restarts: monitor.restarts.Load(),
++		Up: monitor.sent.Load(), Down: monitor.received.Load(), Threads: runtime.NumGoroutine()}
++	if n := monitor.dialCount.Load(); n > 0 {
++		s.AverageMicros = monitor.dialMicros.Load() / n
++	}
++	var mem runtime.MemStats
++	runtime.ReadMemStats(&mem)
++	s.Heap = mem.HeapAlloc
++	if files, err := os.ReadDir("/proc/self/fd"); err == nil {
++		s.Files = len(files) - 1
++	}
++	var limit unix.Rlimit
++	if unix.Getrlimit(unix.RLIMIT_NOFILE, &limit) == nil {
++		s.Limit = limit.Cur
++	}
++	monitor.active.Range(func(key, value any) bool {
++		s.Active++
++		if tc, ok := key.(*net.TCPConn); ok {
++			if raw, err := tc.SyscallConn(); err == nil {
++				_ = raw.Control(func(fd uintptr) {
++					if info, err := unix.GetsockoptTCPInfo(int(fd), unix.IPPROTO_TCP, unix.TCP_INFO); err == nil && info.State == 8 {
++						s.CloseWait++
++					}
++				})
++			}
++		}
++		return true
++	})
++	return s
++}
++
++type routeReport struct {
++	dnsTrace
++	IP, Path, Peer, Prefix, Code string
++	Micros                       int64
++}
++
++// Match the most specific WireGuard route. Only a public peer identifier
++// leaves this function; the device dump must never enter logs or reports.
++func routePeer(ip netip.Addr) (string, string) {
++	routes.Lock()
++	defer routes.Unlock()
++	if routes.dump == nil {
++		return "", ""
++	}
++	dump, err := routes.dump()
++	if err != nil {
++		return "", ""
++	}
++	var key, peer, prefix string
++	best := -1
++	for line := range strings.SplitSeq(dump, "\n") {
++		if v, ok := strings.CutPrefix(line, "public_key="); ok {
++			key = v
++			continue
++		}
++		v, ok := strings.CutPrefix(line, "allowed_ip=")
++		if !ok {
++			continue
++		}
++		p, err := netip.ParsePrefix(v)
++		if err != nil || !p.Contains(ip) || p.Bits() <= best {
++			continue
++		}
++		best = p.Bits()
++		peer, prefix = "", p.String()
++		if raw, e := hex.DecodeString(key); e == nil && len(raw) == 32 {
++			peer = base64.StdEncoding.EncodeToString(raw)
++		}
++	}
++	return peer, prefix
++}
++
++func inspectRoute(name string, v6, tunnelOnly bool) (routeReport, error) {
++	var r routeReport
++	name = strings.TrimSpace(name)
++	if len(name) == 0 || len(name) > 254 {
++		return r, errors.New("invalid host")
++	}
++	ip, err := netip.ParseAddr(name)
++	if err != nil {
++		t := dnsmessage.TypeA
++		if v6 {
++			t = dnsmessage.TypeAAAA
++		}
++		n, e := dnsmessage.NewName(strings.TrimSuffix(name, ".") + ".")
++		if e != nil {
++			return r, e
++		}
++		m := dnsmessage.Message{Header: dnsmessage.Header{ID: uint16(time.Now().UnixNano()), RecursionDesired: true},
++			Questions: []dnsmessage.Question{{Name: n, Type: t, Class: dnsmessage.ClassINET}}}
++		q, e := m.Pack()
++		if e != nil {
++			return r, e
++		}
++		start := time.Now()
++		resp := resolveWithPolicy(nil, q, &r.dnsTrace, tunnelOnly)
++		r.Micros = time.Since(start).Microseconds()
++		var response dnsmessage.Message
++		if response.Unpack(resp) != nil {
++			r.Code = "timeout"
++			return r, nil
++		}
++		r.Code = response.RCode.String()
++		for _, record := range response.Answers {
++			switch a := record.Body.(type) {
++			case *dnsmessage.AResource:
++				if !v6 {
++					ip = netip.AddrFrom4(a.A)
++				}
++			case *dnsmessage.AAAAResource:
++				if v6 {
++					ip = netip.AddrFrom16(a.AAAA)
++				}
++			}
++			if ip.IsValid() {
++				break
++			}
++		}
++		if !ip.IsValid() {
++			return r, nil
++		}
++	}
++	ip = ip.Unmap()
++	r.IP = ip.String()
++	mode := proxyRouteMode(name)
++	if tunnelOnly {
++		mode = "netbird"
++	}
++	front.Lock()
++	online := front.current != nil
++	front.Unlock()
++	if online && mode != "direct" && overlayAddr(ip) {
++		r.Path = "netbird"
++		r.Peer, r.Prefix = routePeer(ip)
++	} else if mode == "netbird" {
++		r.Path = "blocked"
++	} else {
++		r.Path = "direct"
++	}
++	return r, nil
++}
++
++// Flow tuples are sampled in RAM only while the traffic screen polls.
++// Android resolves the owner UID of live TCP and UDP sockets. No payloads.
++type flowSample struct {
++	Proto         uint8
++	Local, Remote netip.AddrPort
++	Up, Down      int64
++}
++type sampleKey struct {
++	Proto         uint8
++	Local, Remote netip.AddrPort
++}
++
++var traffic struct {
++	sync.Mutex
++	until   atomic.Int64
++	entries map[sampleKey]*flowSample
++	timer   *time.Timer
++}
++
++func sampleFlows() []flowSample {
++	traffic.Lock()
++	defer traffic.Unlock()
++	out := make([]flowSample, 0, len(traffic.entries))
++	for _, f := range traffic.entries {
++		out = append(out, *f)
++	}
++	traffic.entries = make(map[sampleKey]*flowSample)
++	traffic.until.Store(time.Now().Unix() + 5)
++	if traffic.timer != nil {
++		traffic.timer.Stop()
++	}
++	traffic.timer = time.AfterFunc(6*time.Second, func() {
++		traffic.Lock()
++		defer traffic.Unlock()
++		if time.Now().Unix() >= traffic.until.Load() {
++			traffic.entries = nil
++			traffic.until.Store(0)
++		}
++	})
++	return out
++}
++func noteTraffic(pi pktInfo, size int, in bool) {
++	if traffic.until.Load() == 0 || !pi.ports || (pi.proto != protoTCP && pi.proto != protoUDP) {
++		return
++	}
++	l, r := netip.AddrPortFrom(pi.src, pi.srcPort), netip.AddrPortFrom(pi.dst, pi.dstPort)
++	if in {
++		l, r = r, l
++	}
++	key := sampleKey{pi.proto, l, r}
++	traffic.Lock()
++	defer traffic.Unlock()
++	if traffic.entries == nil || traffic.until.Load() <= time.Now().Unix() {
++		return
++	}
++	f := traffic.entries[key]
++	if f == nil {
++		if len(traffic.entries) >= 512 {
++			return
++		}
++		f = &flowSample{Proto: pi.proto, Local: l, Remote: r}
++		traffic.entries[key] = f
++	}
++	if in {
++		f.Down += int64(size)
++	} else {
++		f.Up += int64(size)
++	}
++}
++func noteIncoming(p []byte) {
++	if traffic.until.Load() == 0 {
++		return
++	}
++	if pi, ok := parsePacket(p); ok {
++		noteTraffic(pi, len(p), true)
++	}
++}
+--- netbird_orig/client/iface/netstack/inspect_linux_test.go
++++ netbird_src/client/iface/netstack/inspect_linux_test.go
+@@ -0,0 +1,71 @@
++package netstack
++
++import (
++	"context"
++	"encoding/base64"
++	"net/netip"
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestInspectorDNSCacheAndStrictPolicy(t *testing.T) {
++	resetFront(t, time.Now().Add(-time.Hour))
++	up, count := fakeDNS(t, 0, func(q []byte) []byte { return answerA(q, [4]byte{192, 0, 2, 1}) })
++	t.Setenv(EnvDNSProxyUpstream, up)
++	t.Setenv(envKillSwitch, "false")
++	first, err := inspectRoute("sample.example", false, false)
++	if err != nil || first.IP != "192.0.2.1" || first.Path != "direct" || first.Source != up || first.Cached {
++		t.Fatal(first, err)
++	}
++	second, err := inspectRoute("sample.example", false, false)
++	if err != nil || !second.Cached || second.Source != up || count.Load() != 1 {
++		t.Fatal(second, err)
++	}
++	forced, err := Inspect(context.Background(), "netbird4", "sample.example")
++	if err != nil || !strings.Contains(forced, `"IP":""`) || count.Load() != 1 {
++		t.Fatal(forced, err)
++	}
++	t.Setenv(envDomainRules, "sample.example:netbird")
++	strict, err := inspectRoute("sample.example", false, false)
++	if err != nil || strict.IP != "" || count.Load() != 1 {
++		t.Fatal(strict, err)
++	}
++	t.Setenv(envKillSwitch, "true")
++	blocked, err := inspectRoute("192.0.2.1", false, false)
++	if err != nil || blocked.Path != "blocked" {
++		t.Fatal(blocked, err)
++	}
++	if c, err := vpnDial(context.Background(), "udp", "127.0.0.1:9876"); err == nil {
++		c.Close()
++		t.Fatal("direct VPN dial with kill switch")
++	}
++}
++
++func TestInspectorMostSpecificPeer(t *testing.T) {
++	dump := "public_key=" + strings.Repeat("01", 32) + "\nallowed_ip=0.0.0.0/0\npublic_key=" + strings.Repeat("00", 32) + "\nallowed_ip=10.4.0.0/16\n"
++	SetRouteSource(overlay4, overlay6, func() (string, error) { return dump, nil })
++	defer SetRouteSource(netip.Prefix{}, netip.Prefix{}, nil)
++	k, p := routePeer(netip.MustParseAddr("10.4.5.6"))
++	if k != base64.StdEncoding.EncodeToString(make([]byte, 32)) || p != "10.4.0.0/16" {
++		t.Fatalf("wrong peer or prefix: %s %s", k, p)
++	}
++}
++
++func TestTrafficWindows(t *testing.T) {
++	sampleFlows()
++	defer func() {
++		traffic.Lock()
++		traffic.timer.Stop()
++		traffic.entries = nil
++		traffic.until.Store(0)
++		traffic.Unlock()
++	}()
++	a, b := netip.MustParseAddr("100.92.0.2"), netip.MustParseAddr("10.0.0.1")
++	noteTraffic(pktInfo{src: a, dst: b, srcPort: 9200, dstPort: 443, ports: true, proto: protoTCP}, 100, false)
++	noteTraffic(pktInfo{src: b, dst: a, srcPort: 443, dstPort: 9200, ports: true, proto: protoTCP}, 220, true)
++	data := sampleFlows()
++	if len(data) != 1 || data[0].Up != 100 || data[0].Down != 220 || len(sampleFlows()) != 0 {
++		t.Fatal(data)
++	}
++}
+--- netbird_orig/client/iface/netstack/exit_check_linux.go
++++ netbird_src/client/iface/netstack/exit_check_linux.go
+@@ -0,0 +1,73 @@
++package netstack
++
++import (
++	"context"
++	"crypto/tls"
++	"net/netip"
++	"time"
++)
++
++// An explicit diagnostic, never a periodic poll or a routing input. Use a
++// numeric destination so no DNS lookup or proxy credentials leave the app.
++const exitTestIP = "1.1.1.1"
++
++type exitCheck struct {
++	Status string
++	Millis int64
++}
++
++func checkExit(ctx context.Context) exitCheck {
++	front.Lock()
++	b := front.current
++	front.Unlock()
++	if b == nil || b.tunNet == nil {
++		return exitCheck{Status: "no_exit"}
++	}
++	route := func() string {
++		front.Lock()
++		same := front.current == b
++		front.Unlock()
++		if !same {
++			return ""
++		}
++		peer, prefix := routePeer(netip.MustParseAddr(exitTestIP))
++		if prefix != "0.0.0.0/0" {
++			return ""
++		}
++		return peer
++	}
++	return probeExit(ctx, route, func(ctx context.Context) error {
++		// Use only the userspace WireGuard stack, even if the exit disappears
++		// during the dial. The normal proxy dialer can fall back to the host.
++		conn, err := b.tunNet.DialContext(ctx, "tcp", exitTestIP+":443")
++		if err != nil {
++			return err
++		}
++		defer conn.Close()
++		if deadline, ok := ctx.Deadline(); ok {
++			_ = conn.SetDeadline(deadline)
++		}
++		secure := tls.Client(conn, &tls.Config{ServerName: exitTestIP, MinVersion: tls.VersionTLS12})
++		return secure.HandshakeContext(ctx)
++	})
++}
++
++func probeExit(parent context.Context, route func() string, handshake func(context.Context) error) exitCheck {
++	peer := route()
++	if peer == "" {
++		return exitCheck{Status: "no_exit"}
++	}
++	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
++	defer cancel()
++	start := time.Now()
++	err := handshake(ctx)
++	elapsed := time.Since(start).Milliseconds()
++	switch {
++	case route() != peer:
++		return exitCheck{Status: "changed"}
++	case err != nil || ctx.Err() != nil:
++		return exitCheck{Status: "failed"}
++	default:
++		return exitCheck{Status: "ok", Millis: elapsed}
++	}
++}
+--- netbird_orig/client/iface/netstack/exit_check_linux_test.go
++++ netbird_src/client/iface/netstack/exit_check_linux_test.go
+@@ -0,0 +1,35 @@
++package netstack
++
++import (
++	"context"
++	"errors"
++	"testing"
++)
++
++func TestExitCheckRequiresStableTunnel(t *testing.T) {
++	for _, tc := range []struct {
++		before, after, want string
++		fails               bool
++	}{
++		{"", "", "no_exit", false}, {"a", "b", "changed", false}, {"a", "", "changed", true},
++		{"a", "a", "failed", true}, {"a", "a", "ok", false},
++	} {
++		peer := tc.before
++		result := probeExit(context.Background(), func() string { return peer }, func(ctx context.Context) error {
++			if peer == "" {
++				t.Fatal("probe without an exit")
++			}
++			if _, ok := ctx.Deadline(); !ok {
++				t.Fatal("unbounded diagnostic")
++			}
++			peer = tc.after
++			if tc.fails {
++				return errors.New("test handshake failure")
++			}
++			return nil
++		})
++		if result.Status != tc.want {
++			t.Fatal(tc, result)
++		}
++	}
++}
+--- netbird_orig/client/iface/netstack/proxy_policy.go
++++ netbird_src/client/iface/netstack/proxy_policy.go
+@@ -0,0 +1,222 @@
++package netstack
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"net"
++	"net/netip"
++	"os"
++	"strconv"
++	"strings"
++
++	log "github.com/sirupsen/logrus"
++)
++
++const (
++	envDomainRules = "NB_BIRDSOCKS_DOMAIN_RULES"
++	envKillSwitch  = "NB_BIRDSOCKS_KILL_SWITCH"
++	envExtraSocks  = "NB_BIRDSOCKS_EXTRA_SOCKS"
++	envHTTPPort    = "NB_BIRDSOCKS_HTTP_PORT"
++)
++
++func killSwitchEnabled() bool {
++	v, _ := strconv.ParseBool(os.Getenv(envKillSwitch))
++	return v
++}
++
++// A port can pin one egress. Auto ports apply the longest matching suffix,
++// including the exact name itself. A switch to NetBird-only always wins.
++type policyDialer struct{ mode string }
++
++func proxyRouteMode(name string) string { return (policyDialer{mode: "auto"}).route(name) }
++
++func (d policyDialer) route(name string) string {
++	if killSwitchEnabled() {
++		return "netbird"
++	}
++	if d.mode != "auto" {
++		return d.mode
++	}
++	rules := os.Getenv(envDomainRules)
++	if rules == "" || net.ParseIP(name) != nil {
++		return "auto"
++	}
++	name = strings.TrimSuffix(strings.ToLower(name), ".")
++	best, mode := 0, "auto"
++	for entry := range strings.SplitSeq(rules, ",") {
++		suffix, via, ok := strings.Cut(strings.TrimSpace(entry), ":")
++		suffix = strings.TrimSuffix(strings.ToLower(suffix), ".")
++		if ok && len(suffix) > best && (suffix == name || strings.HasSuffix(name, "."+suffix)) {
++			best, mode = len(suffix), via
++		}
++	}
++	return mode
++}
++
++// go-socks5 replaces a name with an IP before CONNECT. Carry its route only
++// in this request, never keyed by an IP shared between unrelated names.
++type resolvedRouteKey struct{}
++type remoteClientKey struct{}
++
++func withProxyClient(ctx context.Context, client net.Addr) context.Context {
++	if client == nil || isLoopbackClient(client) {
++		return ctx
++	}
++	return context.WithValue(ctx, remoteClientKey{}, client)
++}
++
++func (d policyDialer) Resolve(ctx context.Context, name string) (context.Context, net.IP, error) {
++	mode := d.route(name)
++	ctx = context.WithValue(ctx, resolvedRouteKey{}, mode)
++	if ip := net.ParseIP(name); ip != nil {
++		return ctx, ip, nil
++	}
++	timeout, cancel := context.WithTimeout(ctx, socks5DialTimeout)
++	defer cancel()
++	name = strings.TrimSuffix(name, ".")
++	if mode == "netbird" || dnsNoFallback() || ownName(name) {
++		b := waitBackend(timeout, backendWaitDial)
++		if b == nil {
++			return ctx, nil, errors.New("NetBird DNS unavailable")
++		}
++		_, ip, err := b.resolver.resolve(timeout, name, false)
++		return ctx, ip, err
++	}
++	if mode == "direct" {
++		_, ip, err := resolveHost(timeout, name, false)
++		return ctx, ip, err
++	}
++	_, ip, err := frontResolver{}.Resolve(timeout, name)
++	return ctx, ip, err
++}
++
++func (d policyDialer) Dial(ctx context.Context, network, addr string) (net.Conn, error) {
++	host, port, err := net.SplitHostPort(addr)
++	if err != nil {
++		return nil, err
++	}
++	mode := d.route(host)
++	// UDP frames carry their own destinations, independent of the address
++	// written in the initial ASSOCIATE request.
++	if selected, ok := ctx.Value(resolvedRouteKey{}).(string); ok && network == "tcp" && !killSwitchEnabled() {
++		mode = selected
++	}
++	ipAddr, parseErr := netip.ParseAddr(host)
++	if parseErr != nil {
++		_, ip, err := d.Resolve(ctx, host)
++		if err != nil {
++			return nil, err
++		}
++		ipAddr, _ = netip.AddrFromSlice(ip)
++		addr = net.JoinHostPort(ip.String(), port)
++	}
++	remote, _ := ctx.Value(remoteClientKey{}).(net.Addr)
++	if remote != nil && isBlockedLoopbackTarget(remote, ipAddr.AsSlice(), "") {
++		return nil, errors.New("local address unavailable to remote client")
++	}
++	resolve := tunDNSResolve
++	if mode == "netbird" {
++		resolve = func(q []byte) []byte { return resolveWithPolicy(nil, q, &dnsTrace{}, true) }
++	}
++	if c, handled, err := tunDNSDialWithResolver(network, addr, resolve); handled {
++		return c, err
++	}
++	switch mode {
++	case "netbird":
++		b := waitBackend(ctx, backendWaitDial)
++		if b == nil || !overlayDestination(addr) {
++			return nil, errors.New("no NetBird route")
++		}
++		// NSDialer can fall back to the device network. Use only the tunnel.
++		return b.tunNet.DialContext(ctx, network, addr)
++	case "direct":
++		return dialFunc(ctx, network, addr)
++	case "auto":
++		if remote != nil {
++			// A second address from the global fallback cache has not passed
++			// this client's loopback check. Use only the validated address.
++			if b := waitBackend(ctx, backendWaitDial); b != nil && overlayDestination(addr) {
++				return b.tunNet.DialContext(ctx, network, addr)
++			}
++			return dialFunc(ctx, network, addr)
++		}
++		return frontDialer{}.Dial(ctx, network, addr)
++	default:
++		return nil, errors.New("invalid egress policy")
++	}
++}
++
++type extraProxy struct {
++	address string
++	mode    string
++	http    bool
++}
++
++func extraProxies(socks, httpPort string, primary int) ([]extraProxy, error) {
++	used := map[int]bool{primary: true}
++	var ports []extraProxy
++	add := func(port, mode string, http bool) error {
++		n, err := strconv.Atoi(port)
++		if err != nil || n < 1024 || n > 65535 || used[n] {
++			return errors.New("invalid or duplicate local proxy port")
++		}
++		if mode != "auto" && mode != "direct" && mode != "netbird" {
++			return errors.New("invalid SOCKS5 egress")
++		}
++		used[n] = true
++		ports = append(ports, extraProxy{net.JoinHostPort("127.0.0.1", strconv.Itoa(n)), mode, http})
++		return nil
++	}
++	if socks != "" {
++		for entry := range strings.SplitSeq(socks, ",") {
++			if len(ports) >= 8 {
++				return nil, errors.New("too many extra SOCKS5 ports")
++			}
++			port, mode, _ := strings.Cut(strings.TrimSpace(entry), ":")
++			if err := add(port, mode, false); err != nil {
++				return nil, err
++			}
++		}
++	}
++	if httpPort != "" && httpPort != "0" {
++		if err := add(httpPort, "auto", true); err != nil {
++			return nil, err
++		}
++	}
++	return ports, nil
++}
++
++// Like the primary listener these live until the daemon exits. Failure on
++// one optional port must leave the main proxy available.
++func startExtraProxies() {
++	ports, err := extraProxies(os.Getenv(envExtraSocks), os.Getenv(envHTTPPort), listenPort())
++	if err != nil {
++		log.Errorf("local proxies: %v", err)
++		return
++	}
++	for _, p := range ports {
++		go func() {
++			if err := p.serve(); err != nil {
++				log.Errorf("local proxy on %s: %v", p.address, err)
++			}
++		}()
++	}
++}
++
++func (p extraProxy) serve() error {
++	d := policyDialer{mode: p.mode}
++	ln, err := net.Listen("tcp4", p.address)
++	if err != nil {
++		return err
++	}
++	defer ln.Close()
++	if p.http {
++		return connectServer(d).Serve(ln)
++	}
++	s, err := NewSocks5(d, d)
++	if err != nil {
++		return fmt.Errorf("SOCKS5: %w", err)
++	}
++	return s.serveListener(ln)
++}
+--- netbird_orig/client/iface/netstack/proxy_policy_test.go
++++ netbird_src/client/iface/netstack/proxy_policy_test.go
+@@ -0,0 +1,298 @@
++package netstack
++
++import (
++	"bufio"
++	"context"
++	"encoding/base64"
++	"fmt"
++	"io"
++	"net"
++	"net/http"
++	"net/netip"
++	"reflect"
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestExtraProxyConfig(t *testing.T) {
++	got, err := extraProxies("1081:direct,1082:netbird,1083:auto", "8080", 1080)
++	want := []extraProxy{{"127.0.0.1:1081", "direct", false}, {"127.0.0.1:1082", "netbird", false}, {"127.0.0.1:1083", "auto", false}, {"127.0.0.1:8080", "auto", true}}
++	if err != nil || !reflect.DeepEqual(got, want) {
++		t.Fatalf("got %v, %v", got, err)
++	}
++	if got, err = extraProxies("", "0", 1080); len(got) != 0 || err != nil {
++		t.Fatal("defaults started a new listener")
++	}
++	for _, s := range []string{"1080:auto", "300:direct", "99999:auto", "1081:no", "1081:auto,1081:direct", "8080:netbird", "1081:direct,1082:direct,1083:direct,1084:auto,1085:auto,1086:auto,1087:auto,1088:auto,1089:auto"} {
++		if _, err := extraProxies(s, "8080", 1080); err == nil {
++			t.Errorf("accepted %q", s)
++		}
++	}
++}
++
++func TestProxyPolicyLongestSuffixAndPort(t *testing.T) {
++	t.Setenv(envKillSwitch, "false")
++	t.Setenv(envDomainRules, "example.com:netbird,office.example.com:direct,local.office.example.com:auto")
++	for host, mode := range map[string]string{
++		"EXAMPLE.COM.": "netbird", "a.Example.Com": "netbird", "anotherexample.com": "auto",
++		"vpn.office.example.com.": "direct", "local.office.example.com": "auto", "192.0.2.1": "auto",
++	} {
++		if got := proxyRouteMode(host); got != mode {
++			t.Errorf("%s: got %s want %s", host, got, mode)
++		}
++	}
++	d := policyDialer{mode: "direct"}
++	if d.route("example.com") != "direct" {
++		t.Fatal("domain overrode a pinned port")
++	}
++	t.Setenv(envKillSwitch, "true")
++	if d.route("example.com") != "netbird" || proxyRouteMode("office.example.com") != "netbird" {
++		t.Fatal("direct route during kill switch")
++	}
++}
++
++func TestProxyPolicyNoEngine(t *testing.T) {
++	resetFront(t, time.Now().Add(-time.Hour))
++	t.Setenv(envKillSwitch, "false")
++	t.Setenv(envDomainRules, "localhost:netbird")
++	t.Setenv(EnvDNSProxyNoFallback, "false")
++	auto := policyDialer{mode: "auto"}
++	direct := policyDialer{mode: "direct"}
++	overlay := policyDialer{mode: "netbird"}
++	ctx, cancel := context.WithCancel(context.Background())
++	defer cancel()
++	withFake(t)
++	for _, network := range []string{"tcp", "udp"} {
++		for _, d := range []policyDialer{auto, direct} {
++			c, err := d.Dial(ctx, network, "192.0.2.3:80")
++			if err != nil {
++				t.Fatal(err)
++			}
++			c.Close()
++		}
++		if _, err := overlay.Dial(ctx, network, "192.0.2.3:80"); err == nil {
++			t.Fatal("pinned port fell back to direct")
++		}
++		if _, err := auto.Dial(ctx, network, "localhost:80"); err == nil {
++			t.Fatal("forced name used host DNS")
++		}
++	}
++	t.Setenv(envKillSwitch, "true")
++	if _, err := direct.Dial(ctx, "tcp", "192.0.2.3:80"); err == nil {
++		t.Fatal("kill switch allowed direct dial")
++	}
++	if _, _, err := direct.Resolve(ctx, "localhost"); err == nil {
++		t.Fatal("kill switch allowed host DNS")
++	}
++}
++
++func TestProxyPolicyScopedToConnect(t *testing.T) {
++	resetFront(t, time.Now().Add(-time.Hour))
++	t.Setenv(envKillSwitch, "false")
++	t.Setenv(envDomainRules, "")
++	withFake(t)
++	auto := policyDialer{mode: "auto"}
++	// A name was resolved to this IP for a TCP request. Another request for
++	// the same address must not inherit the name's mode.
++	base, cancel := context.WithCancel(context.Background())
++	defer cancel()
++	ctx := context.WithValue(base, resolvedRouteKey{}, "netbird")
++	if _, err := auto.Dial(ctx, "tcp", "192.0.2.3:80"); err == nil {
++		t.Fatal("lost route after SOCKS name resolution")
++	}
++	c, err := auto.Dial(ctx, "udp", "192.0.2.3:80")
++	if err != nil {
++		t.Fatal("ASSOCIATE's route applied to unrelated datagram")
++	}
++	c.Close()
++	remote := withProxyClient(ctx, &net.TCPAddr{IP: net.IPv4(192, 0, 2, 2)})
++	if _, err := auto.Dial(remote, "udp", "127.0.0.1:53"); err == nil {
++		t.Fatal("remote UDP client reached loopback")
++	}
++	setBackend(&backend{})
++	SetRouteSource(overlay4, overlay6, func() (string, error) { return "", nil })
++	defer SetRouteSource(netip.Prefix{}, netip.Prefix{}, nil)
++	if _, err := auto.Dial(ctx, "tcp", "192.0.2.3:80"); err == nil {
++		t.Fatal("missing route fell back to direct with backend")
++	}
++}
++
++func TestHTTPConnect(t *testing.T) {
++	t.Setenv(EnvSocks5User, "alice")
++	t.Setenv(EnvSocks5Pass, "secret")
++	auth := "Proxy-Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("alice:secret")) + "\r\n"
++	dest, err := net.Listen("tcp4", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer dest.Close()
++	ln, err := net.Listen("tcp4", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	srv := connectServer(hostDialer{})
++	defer srv.Close()
++	go func() { _ = srv.Serve(ln) }()
++	address := dest.Addr().String()
++	for _, test := range []struct {
++		method, addr, header string
++		status               int
++	}{
++		{"CONNECT", address, "", 407},
++		{"CONNECT", address, "Proxy-Authorization: Basic invalid\r\n", 407},
++		{"GET", "/", auth, 405},
++		{"CONNECT", "example.org", auth, 400},
++		{"CONNECT", address, auth, 200},
++	} {
++		c, err := net.DialTimeout("tcp", ln.Addr().String(), time.Second)
++		if err != nil {
++			t.Fatal(err)
++		}
++		defer c.Close()
++		c.SetDeadline(time.Now().Add(3 * time.Second))
++		if _, err := fmt.Fprintf(c, "%s %s HTTP/1.1\r\nHost: %s\r\n%s\r\nhello", test.method, test.addr, address, test.header); err != nil {
++			t.Fatal(err)
++		}
++		r := bufio.NewReader(c)
++		resp, err := http.ReadResponse(r, &http.Request{Method: test.method})
++		if err != nil {
++			t.Fatal(err)
++		}
++		defer resp.Body.Close()
++		if resp.StatusCode != test.status {
++			t.Fatalf("got %d, want %d", resp.StatusCode, test.status)
++		}
++		if test.status == 407 && !strings.HasPrefix(resp.Header.Get("Proxy-Authenticate"), "Basic ") {
++			t.Fatal("no Basic challenge")
++		}
++		if test.status != 200 {
++			continue
++		}
++		dest.(*net.TCPListener).SetDeadline(time.Now().Add(time.Second))
++		peer, err := dest.Accept()
++		if err != nil {
++			t.Fatal(err)
++		}
++		defer peer.Close()
++		peer.SetDeadline(time.Now().Add(time.Second))
++		if got := string(readN(t, peer, 5)); got != "hello" {
++			t.Fatalf("expected early data, got %q", got)
++		}
++		if _, err := io.WriteString(peer, "reply"); err != nil {
++			t.Fatal(err)
++		}
++		buf := make([]byte, 5)
++		if _, err := io.ReadFull(r, buf); err != nil || string(buf) != "reply" {
++			t.Fatalf("reply %q, %v", buf, err)
++		}
++	}
++}
++
++// go-socks5 resolves CONNECT names before handing us the request. Exercise
++// that complete path against a local echo service, with no external DNS.
++func TestProxyPolicySOCKSNameAndPinnedPort(t *testing.T) {
++	resetFront(t, time.Now().Add(-time.Hour))
++	t.Setenv(EnvSocks5User, "")
++	t.Setenv(EnvSocks5Pass, "")
++	t.Setenv(envKillSwitch, "false")
++	t.Setenv(envDomainRules, "localhost:netbird")
++	t.Setenv(EnvDNSProxyNoFallback, "false")
++	dest, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer dest.Close()
++	port := dest.Addr().(*net.TCPAddr).Port
++	for _, mode := range []string{"auto", "netbird", "direct"} {
++		t.Run(mode, func(t *testing.T) {
++			d := policyDialer{mode: mode}
++			srv, err := NewSocks5(d, d)
++			if err != nil {
++				t.Fatal(err)
++			}
++			ln, err := net.Listen("tcp4", "127.0.0.1:0")
++			if err != nil {
++				t.Fatal(err)
++			}
++			done := make(chan error, 1)
++			go func() { done <- srv.serveListener(ln) }()
++			defer func() { _ = srv.Close(); <-done }()
++			c, err := net.DialTimeout("tcp", ln.Addr().String(), time.Second)
++			if err != nil {
++				t.Fatal(err)
++			}
++			defer c.Close()
++			c.SetDeadline(time.Now().Add(4 * time.Second))
++			if _, err := c.Write([]byte{5, 1, 0}); err != nil {
++				t.Fatal(err)
++			}
++			if reply := readN(t, c, 2); reply[0] != 5 || reply[1] != 0 {
++				t.Fatal("SOCKS greeting failed")
++			}
++			req := append([]byte{5, 1, 0, 3, 9}, []byte("localhost")...)
++			req = append(req, byte(port>>8), byte(port))
++			if _, err := c.Write(req); err != nil {
++				t.Fatal(err)
++			}
++			reply := readN(t, c, 2)
++			if mode != "direct" {
++				if reply[1] == 0 {
++					t.Fatal("expected unavailable tunnel, got direct dial")
++				}
++				return
++			}
++			if reply[1] != 0 {
++				t.Fatalf("direct CONNECT failed: %v", reply)
++			}
++			readN(t, c, 8)
++			dest.SetDeadline(time.Now().Add(time.Second))
++			peer, err := dest.Accept()
++			if err != nil {
++				t.Fatal(err)
++			}
++			defer peer.Close()
++			peer.SetDeadline(time.Now().Add(time.Second))
++			if _, err := io.WriteString(peer, "reply"); err != nil {
++				t.Fatal(err)
++			}
++			if got := string(readN(t, c, 5)); got != "reply" {
++				t.Fatalf("unexpected payload: %q", got)
++			}
++		})
++	}
++}
++
++func TestProxyPolicyPinnedVirtualDNS(t *testing.T) {
++	resetFront(t, time.Now().Add(-time.Hour))
++	t.Setenv(envKillSwitch, "false")
++	t.Setenv(envDomainRules, "example.org:direct")
++	t.Setenv(EnvTunDNSAddress, testTunDNS)
++	t.Setenv(EnvDNSProxyNoFallback, "false")
++	up, count := fakeDNS(t, 0, func(q []byte) []byte { return answerA(q, [4]byte{192, 0, 2, 1}) })
++	t.Setenv(EnvDNSProxyUpstream, up)
++	d := policyDialer{mode: "netbird"}
++	c, err := d.Dial(context.Background(), "udp", testTunDNS+":53")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer c.Close()
++	_ = c.SetDeadline(time.Now().Add(2 * time.Second))
++	for _, name := range []string{"cached.example.org.", "uncached.example.org."} {
++		q := dnsQuery(t, 12, name)
++		if name == "cached.example.org." {
++			newDNSLookup(q).put(answerA(q, [4]byte{192, 0, 2, 1}), "fallback")
++		}
++		if _, err := c.Write(q); err != nil {
++			t.Fatal(err)
++		}
++		buf := make([]byte, 512)
++		n, err := c.Read(buf)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if rcodeOf(t, buf[:n]) != 2 || count.Load() != 0 {
++			t.Fatalf("pinned proxy reused or queried fallback for %s", name)
++		}
++	}
++}
+--- netbird_orig/client/iface/netstack/http_connect.go
++++ netbird_src/client/iface/netstack/http_connect.go
+@@ -0,0 +1,90 @@
++package netstack
++
++import (
++	"context"
++	"crypto/subtle"
++	"encoding/base64"
++	"io"
++	"net"
++	"net/http"
++	"strconv"
++	"strings"
++	"time"
++)
++
++// A loopback-only HTTP/1 CONNECT endpoint. It never terminates TLS or
++// forwards HTTP headers, including the credentials, to the destination.
++func connectServer(d Dialer) *http.Server {
++	var auth string
++	if username, password, ok := socks5Credentials(); ok {
++		auth = base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
++	}
++	return &http.Server{
++		Handler:           connectProxy{dialer: d, auth: auth},
++		ReadHeaderTimeout: socks5HandshakeTimeout,
++		WriteTimeout:      socks5DialTimeout + socks5HandshakeTimeout,
++		IdleTimeout:       socks5HandshakeTimeout,
++		MaxHeaderBytes:    16 << 10,
++	}
++}
++
++type connectProxy struct {
++	dialer Dialer
++	auth   string
++}
++
++func (p connectProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
++	w.Header().Set("Connection", "close")
++	if p.auth != "" {
++		scheme, token, _ := strings.Cut(r.Header.Get("Proxy-Authorization"), " ")
++		if !strings.EqualFold(scheme, "Basic") || subtle.ConstantTimeCompare([]byte(token), []byte(p.auth)) != 1 {
++			w.Header().Set("Proxy-Authenticate", `Basic realm="BirdSocks", charset="UTF-8"`)
++			w.WriteHeader(http.StatusProxyAuthRequired)
++			return
++		}
++	}
++	if r.Method != http.MethodConnect {
++		w.Header().Set("Allow", http.MethodConnect)
++		w.WriteHeader(http.StatusMethodNotAllowed)
++		return
++	}
++	addr := r.RequestURI
++	host, port, err := net.SplitHostPort(addr)
++	n, perr := strconv.ParseUint(port, 10, 16)
++	if err != nil || host == "" || perr != nil || n == 0 || r.URL.User != nil || r.URL.Host != addr ||
++		r.ContentLength != 0 || len(r.TransferEncoding) > 0 {
++		w.WriteHeader(http.StatusBadRequest)
++		return
++	}
++	ctx, cancel := context.WithTimeout(r.Context(), socks5DialTimeout)
++	started := time.Now()
++	target, err := p.dialer.Dial(ctx, "tcp", addr)
++	monitor.dialCount.Add(1)
++	monitor.dialMicros.Add(time.Since(started).Microseconds())
++	cancel()
++	if err != nil {
++		recordProxyFailure("dial", err)
++		w.WriteHeader(http.StatusBadGateway)
++		return
++	}
++	defer target.Close()
++	client, rw, err := http.NewResponseController(w).Hijack()
++	if err != nil {
++		recordProxyFailure("hijack", err)
++		return
++	}
++	defer client.Close()
++	monitor.active.Store(client, struct{}{})
++	defer monitor.active.Delete(client)
++	_ = client.SetWriteDeadline(time.Now().Add(socks5HandshakeTimeout))
++	if _, err := io.WriteString(client, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
++		recordProxyFailure("reply", err)
++		return
++	}
++	_ = client.SetDeadline(time.Time{})
++	// A client may have sent its first TLS record with the CONNECT header.
++	monitor.accepted.Add(1)
++	if err := relayTCP(client, client, rw.Reader, target, socks5HalfCloseTimeout); err != nil {
++		recordProxyFailure("relay", err)
++	}
++}
+--- netbird_orig/client/iface/netstack/proxy_soak_test.go
++++ netbird_src/client/iface/netstack/proxy_soak_test.go
+@@ -0,0 +1,109 @@
++//go:build linux
++
++package netstack
++
++import (
++	"errors"
++	"io"
++	"net"
++	"os"
++	"runtime"
++	"strconv"
++	"testing"
++	"time"
++)
++
++// Run alone to keep resource counts attributable to this proxy. Each round
++// keeps 128 silent destinations open past client FIN, with the production
++// drain timeout. A completed handshake alone cannot prove the relay works.
++func TestSOCKS5Soak(t *testing.T) {
++	value := os.Getenv("BIRDSOCKS_SOAK_SECONDS")
++	if value == "" {
++		t.Skip("set BIRDSOCKS_SOAK_SECONDS and run this test in isolation")
++	}
++	seconds, err := strconv.Atoi(value)
++	if err != nil || seconds < 1 || seconds > 3600 {
++		t.Fatal("BIRDSOCKS_SOAK_SECONDS must be an integer from 1 to 3600")
++	}
++	_, addr := startTestProxy(t, hostDialer{})
++	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer listener.Close()
++	pair := func() (*net.TCPConn, *net.TCPConn) {
++		client := socks5Connect(t, addr, listener.Addr().(*net.TCPAddr))
++		_ = listener.SetDeadline(time.Now().Add(5 * time.Second))
++		target, err := listener.AcceptTCP()
++		if err != nil {
++			client.Close()
++			t.Fatal(err)
++		}
++		return client, target
++	}
++	ping := func() {
++		client, target := pair()
++		defer client.Close()
++		defer target.Close()
++		_ = client.SetDeadline(time.Now().Add(5 * time.Second))
++		_ = target.SetDeadline(time.Now().Add(5 * time.Second))
++		for _, sides := range [][2]*net.TCPConn{{client, target}, {target, client}} {
++			if _, err := sides[0].Write([]byte("ok")); err != nil {
++				t.Fatal(err)
++			}
++			if string(readN(t, sides[1], 2)) != "ok" {
++				t.Fatal("bad relay payload")
++			}
++		}
++	}
++	burst := func() {
++		clients := make([]*net.TCPConn, 128)
++		for i := range clients {
++			client, target := pair()
++			defer client.Close()
++			defer target.Close()
++			clients[i] = client
++		}
++		deadline := time.Now().Add(socks5HalfCloseTimeout + 5*time.Second)
++		for _, c := range clients {
++			_ = c.SetDeadline(deadline)
++			if err := c.CloseWrite(); err != nil {
++				t.Fatal(err)
++			}
++		}
++		for i, c := range clients {
++			if _, err := c.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
++				t.Fatalf("socket %d did not drain after FIN: %v", i, err)
++			}
++		}
++	}
++	counts := func() (int, int) {
++		fds, err := os.ReadDir("/proc/self/fd")
++		if err != nil {
++			t.Fatal(err)
++		}
++		return len(fds), runtime.NumGoroutine()
++	}
++	// Warm up Go's netpoll descriptors before taking a baseline.
++	ping()
++	time.Sleep(100 * time.Millisecond)
++	baseFD, baseGo := counts()
++	t.Logf("baseline: %d fds, %d goroutines", baseFD, baseGo)
++	until := time.Now().Add(time.Duration(seconds) * time.Second)
++	for round := 1; round <= 2 || time.Now().Before(until); round++ {
++		burst()
++		ping()
++		settle := time.Now().Add(3 * time.Second)
++		for {
++			fd, g := counts()
++			if fd <= baseFD+2 && g <= baseGo+2 {
++				t.Logf("round %d: %d fds, %d goroutines", round, fd, g)
++				break
++			}
++			if time.Now().After(settle) {
++				t.Fatalf("resource growth after round %d: fds %d -> %d, goroutines %d -> %d", round, baseFD, fd, baseGo, g)
++			}
++			time.Sleep(50 * time.Millisecond)
++		}
++	}
++}
 --- netbird_orig/client/iface/netstack/proxy_test.go
 +++ netbird_src/client/iface/netstack/proxy_test.go
-@@ -0,0 +1,415 @@
+@@ -0,0 +1,498 @@
 +package netstack
 +
 +import (
@@ -332,6 +1849,89 @@
 +	}
 +	if string(got) != "okokokok" {
 +		t.Fatalf("got %q, want %q", got, "okokokok")
++	}
++}
++
++// The client sends its last bytes and closes. With no reader on the target,
++// the forward pump blocks in Write before it can ever read that EOF (#4).
++func TestRelayStalledWriteBeforeEOF(t *testing.T) {
++	client, accepted := net.Pipe()
++	defer accepted.Close()
++	defer client.Close()
++	target, remote := net.Pipe()
++	defer target.Close()
++	defer remote.Close()
++
++	done := make(chan error, 1)
++	go func() { done <- relayTCP(accepted, accepted, accepted, target, 100*time.Millisecond) }()
++	client.SetWriteDeadline(time.Now().Add(2 * time.Second))
++	if _, err := client.Write([]byte("last bytes")); err != nil {
++		t.Fatal(err)
++	}
++	client.Close()
++	select {
++	case err := <-done:
++		if !isTimeoutErr(err) {
++			t.Fatalf("want write timeout, got %v", err)
++		}
++	case <-time.After(2 * time.Second):
++		t.Fatal("relay hung before reading EOF")
++	}
++}
++
++// A backend may reset after sending a response. The upload fails with
++// EPIPE but bytes buffered for the reverse direction are still readable.
++type rejectingBackend struct {
++	net.Conn
++	rejected chan struct{}
++}
++
++func (b rejectingBackend) Write([]byte) (int, error) {
++	close(b.rejected)
++	return 0, syscall.EPIPE
++}
++
++func TestRelayDrainsResponseOnWriteFailure(t *testing.T) {
++	client, accepted := net.Pipe()
++	defer accepted.Close()
++	defer client.Close()
++	target, remote := net.Pipe()
++	defer target.Close()
++	defer remote.Close()
++	backend := rejectingBackend{target, make(chan struct{})}
++	done := make(chan error, 1)
++	go func() { done <- relayTCP(accepted, accepted, accepted, backend, time.Second) }()
++	client.SetDeadline(time.Now().Add(3 * time.Second))
++	remote.SetDeadline(time.Now().Add(3 * time.Second))
++
++	// Keep the first response byte in flight while the upload fails.
++	if _, err := remote.Write([]byte("a")); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := client.Write([]byte("upload")); err != nil {
++		t.Fatal(err)
++	}
++	select {
++	case <-backend.rejected:
++	case <-time.After(2 * time.Second):
++		t.Fatal("backend never rejected upload")
++	}
++	reply := bytes.Repeat([]byte("r"), 256<<10)
++	go func() {
++		_, _ = remote.Write(reply)
++		remote.Close()
++	}()
++	got := readN(t, client, 1+len(reply))
++	if got[0] != 'a' || !bytes.Equal(got[1:], reply) {
++		t.Fatal("response corrupted")
++	}
++	select {
++	case err := <-done:
++		if !errors.Is(err, syscall.EPIPE) {
++			t.Fatalf("want original write failure, got %v", err)
++		}
++	case <-time.After(2 * time.Second):
++		t.Fatal("relay did not finish draining")
 +	}
 +}
 +
@@ -550,15 +2150,15 @@
 +}
 +
 +func TestDNSCacheAndNoFallback(t *testing.T) {
-+	flushDNSCache()
-+	t.Cleanup(flushDNSCache)
++	ResetDNSCache()
++	t.Cleanup(ResetDNSCache)
 +
 +	q1 := dnsQuery(t, 0x1111, "cached.example.")
 +	resp := answerA(q1, [4]byte{1, 2, 3, 4})
-+	dnsCachePut(q1, resp)
++	newDNSLookup(q1).put(resp, "test")
 +
 +	q2 := dnsQuery(t, 0x2222, "cached.example.")
-+	hit := dnsCacheGet(q2)
++	hit := newDNSLookup(q2).get(q2, &dnsTrace{})
 +	if hit == nil {
 +		t.Fatal("expected cache hit")
 +	}
@@ -569,8 +2169,8 @@
 +		t.Fatalf("unexpected cached IP: %x", hit)
 +	}
 +
-+	flushDNSCache()
-+	if dnsCacheGet(q2) != nil {
++	ResetDNSCache()
++	if newDNSLookup(q2).get(q2, &dnsTrace{}) != nil {
 +		t.Fatal("cache was not flushed")
 +	}
 +
@@ -582,7 +2182,7 @@
 +}
 --- netbird_orig/client/iface/netstack/connect.go
 +++ netbird_src/client/iface/netstack/connect.go
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,232 @@
 +package netstack
 +
 +// connect.go — BirdSocks: SOCKS5 TCP CONNECT handler. go-socks5's own
@@ -592,7 +2192,7 @@
 +// silent, ServeConn never returns, defer conn.Close never runs, and accepted
 +// sockets accumulate in CLOSE_WAIT. This handler clears the handshake
 +// deadline, bounds the dial, propagates half-close with a bounded idle drain,
-+// and closes both ends on error so neither sockets nor goroutines leak.
++// and drains queued replies when the other direction fails to write.
 +
 +import (
 +	"context"
@@ -646,8 +2246,8 @@
 +	// unreachable peer cannot hold an accepted client socket indefinitely.
 +	socks5DialTimeout = 15 * time.Second
 +
-+	// socks5HalfCloseTimeout bounds how long the reverse direction may remain
-+	// idle after one side cleanly closes (EOF). Active streaming refreshes the
++	// socks5HalfCloseTimeout also bounds a stalled write before EOF. On
++	// clean EOF, active streaming in the reverse direction refreshes the
 +	// deadline; a silent peer is torn down so the client socket never stays in
 +	// CLOSE_WAIT.
 +	socks5HalfCloseTimeout = 5 * time.Second
@@ -679,9 +2279,12 @@
 +			return fmt.Errorf("connect to loopback %v refused for remote client %v", req.RawDestAddr, req.RemoteAddr)
 +		}
 +
-+		dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
++		dialCtx, cancel := context.WithTimeout(withProxyClient(ctx, req.RemoteAddr), dialTimeout)
++		started := time.Now()
 +		target, err := dialer.Dial(dialCtx, "tcp", req.DestAddr.String())
 +		cancel()
++		monitor.dialCount.Add(1)
++		monitor.dialMicros.Add(time.Since(started).Microseconds())
 +		if err != nil {
 +			resp := statute.RepHostUnreachable
 +			msg := err.Error()
@@ -691,102 +2294,116 @@
 +				resp = statute.RepNetworkUnreachable
 +			}
 +			if err := socks5.SendReply(w, resp, nil); err != nil {
-+				return fmt.Errorf("failed to send reply, %v", err)
++				return fmt.Errorf("failed to send reply, %w", err)
 +			}
-+			return fmt.Errorf("connect to %v failed, %v", req.RawDestAddr, err)
++			return &proxyFailure{"dial", err}
 +		}
 +		defer target.Close()
 +
 +		if err := socks5.SendReply(w, statute.RepSuccess, target.LocalAddr()); err != nil {
-+			return fmt.Errorf("failed to send reply, %v", err)
++			return fmt.Errorf("failed to send reply, %w", err)
 +		}
 +
++		monitor.accepted.Add(1)
 +		return relayTCP(clientConn, w, req.Reader, target, halfCloseTimeout)
 +	}
 +}
 +
-+func relayTCP(clientConn net.Conn, clientWriter io.Writer, clientReader io.Reader, target net.Conn, halfCloseTimeout time.Duration) error {
++func relayTCP(clientConn net.Conn, clientWriter io.Writer, clientReader io.Reader, target net.Conn, idle time.Duration) error {
 +	var halfClosed atomic.Bool
-+	var wg sync.WaitGroup
-+	errCh := make(chan error, 2)
++	done := make(chan error, 2)
 +
-+	copyHalf := func(dst io.Writer, dstConn net.Conn, src io.Reader, srcConn net.Conn) {
-+		defer wg.Done()
-+		err := copyLoop(dst, dstConn, src, srcConn, &halfClosed, halfCloseTimeout)
++	copyHalf := func(dst io.Writer, dstConn net.Conn, src io.Reader, srcConn net.Conn, count *atomic.Int64) {
++		dstFailed, err := copyLoop(dst, dstConn, src, srcConn, &halfClosed, idle, count)
 +		if err == nil {
 +			if cw, ok := dst.(closeWriter); ok {
-+				_ = cw.CloseWrite()
++				err = cw.CloseWrite()
 +			}
-+			halfClosed.Store(true)
-+			deadline := time.Now().Add(halfCloseTimeout)
++			dstFailed = err != nil
++		}
++		if err == nil || (dstFailed && !isTimeoutErr(err)) {
++			// Like TailSocks, preserve data queued on a socket that rejected
++			// a write (e.g. a backend reset mid-response). Bound the drain
++			// even if no more data or FIN ever arrives. Only a clean EOF
++			// permits the reverse stream to refresh its read deadline.
++			if err == nil {
++				halfClosed.Store(true)
++			}
 +			if dstConn != nil {
-+				_ = dstConn.SetReadDeadline(deadline)
-+			}
-+			if srcConn != nil {
-+				_ = srcConn.SetWriteDeadline(deadline)
++				_ = dstConn.SetReadDeadline(time.Now().Add(idle))
 +			}
 +		} else {
++			// A read failure leaves nothing to drain. A blocked write
++			// has already had its full idle interval to drain in reverse.
 +			_ = target.Close()
 +			if clientConn != nil {
 +				_ = clientConn.Close()
 +			}
 +		}
-+		errCh <- err
++		// Only a read deadline used for draining after FIN is expected.
++		if !dstFailed && halfClosed.Load() && isTimeoutErr(err) {
++			err = nil
++		}
++		done <- err
 +	}
 +
-+	wg.Add(2)
-+	go copyHalf(target, target, clientReader, clientConn)
-+	go copyHalf(clientWriter, clientConn, target, target)
-+	wg.Wait()
-+	close(errCh)
++	go copyHalf(target, target, clientReader, clientConn, &monitor.sent)
++	go copyHalf(clientWriter, clientConn, target, target, &monitor.received)
 +
 +	var firstErr error
-+	for e := range errCh {
-+		if e == nil {
++	for range 2 {
++		err := <-done
++		if err == nil || errors.Is(err, net.ErrClosed) {
 +			continue
 +		}
-+		// An idle timeout after the peer already closed cleanly is expected
-+		// half-close cleanup, not a proxy error.
-+		if halfClosed.Load() && isTimeoutErr(e) {
-+			continue
-+		}
-+		if errors.Is(e, net.ErrClosed) {
-+			continue
-+		}
++
 +		if firstErr == nil {
-+			firstErr = e
++			firstErr = err
 +		}
 +	}
-+	return firstErr
++	if firstErr != nil {
++		return &proxyFailure{"relay", firstErr}
++	}
++	return nil
 +}
 +
-+func copyLoop(dst io.Writer, dstConn net.Conn, src io.Reader, srcConn net.Conn, halfClosed *atomic.Bool, halfCloseTimeout time.Duration) error {
++// The first result distinguishes writes to dst from reads of src.
++func copyLoop(dst io.Writer, dstConn net.Conn, src io.Reader, srcConn net.Conn, halfClosed *atomic.Bool, idle time.Duration, count *atomic.Int64) (dstFailed bool, err error) {
 +	bp := relayBufPool.Get().(*[]byte)
 +	defer relayBufPool.Put(bp)
 +	buf := *bp
 +
 +	for {
 +		if halfClosed.Load() && srcConn != nil {
-+			_ = srcConn.SetReadDeadline(time.Now().Add(halfCloseTimeout))
++			_ = srcConn.SetReadDeadline(time.Now().Add(idle))
 +		}
 +		n, rerr := src.Read(buf)
-+		if n > 0 {
-+			if halfClosed.Load() && dstConn != nil {
-+				_ = dstConn.SetWriteDeadline(time.Now().Add(halfCloseTimeout))
++		// A FIN may be queued behind unread data while Write is blocked
++		// (#4). Bound every write, even before either side sees EOF. A
++		// slow receiver that still makes progress gets another interval.
++		for pending := buf[:n]; len(pending) > 0; {
++			if dstConn != nil {
++				_ = dstConn.SetWriteDeadline(time.Now().Add(idle))
 +			}
-+			nw, werr := dst.Write(buf[:n])
++			nw, werr := dst.Write(pending)
++			count.Add(int64(nw))
 +			if werr != nil {
-+				return werr
++				if nw > 0 && isTimeoutErr(werr) {
++					pending = pending[nw:]
++					continue
++				}
++				return true, werr
 +			}
-+			if nw != n {
-+				return io.ErrShortWrite
++			if nw != len(pending) {
++				return true, io.ErrShortWrite
 +			}
++			break
 +		}
 +		if rerr != nil {
 +			if errors.Is(rerr, io.EOF) {
-+				return nil
++				return false, nil
 +			}
-+			return rerr
++			return false, rerr
 +		}
 +	}
 +}
@@ -937,7 +2554,7 @@
  	}
 --- netbird_orig/client/iface/netstack/route.go
 +++ netbird_src/client/iface/netstack/route.go
-@@ -0,0 +1,271 @@
+@@ -0,0 +1,267 @@
 +package netstack
 +
 +// route.go — BirdSocks: which destinations the SOCKS5 proxy sends through
@@ -1143,6 +2760,10 @@
 +func newNSResolver(n *wgbackend.NetstackNet) *nsResolver { return &nsResolver{net: n} }
 +
 +func (r *nsResolver) Resolve(ctx context.Context, name string) (context.Context, net.IP, error) {
++	return r.resolve(ctx, name, true)
++}
++
++func (r *nsResolver) resolve(ctx context.Context, name string, allowHost bool) (context.Context, net.IP, error) {
 +	// A short name: NetBird's search domains first, as a system resolver would.
 +	for _, full := range expansions(name) {
 +		tctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -1150,7 +2771,9 @@
 +		cancel()
 +		if err == nil {
 +			if ip := pickIP(addrs); ip != nil {
-+				alternatives.put(ip, parseIPs(addrs))
++				if allowHost {
++					alternatives.put(ip, parseIPs(addrs))
++				}
 +				return ctx, ip, nil
 +			}
 +		}
@@ -1160,26 +2783,16 @@
 +	cancel()
 +	if err == nil {
 +		if ip := pickIP(addrs); ip != nil {
-+			alternatives.put(ip, parseIPs(addrs))
++			if allowHost {
++				alternatives.put(ip, parseIPs(addrs))
++			}
 +			return ctx, ip, nil
 +		}
 +	}
-+	tctx, cancel = context.WithTimeout(ctx, 5*time.Second)
-+	ips, err := net.DefaultResolver.LookupIP(tctx, "ip", name)
-+	cancel()
-+	if err != nil {
-+		return ctx, nil, err
++	if !allowHost {
++		return ctx, nil, &net.DNSError{Err: "no NetBird DNS answer", Name: name}
 +	}
-+	chosen := ips[0]
-+	for _, ip := range ips {
-+		if ip.To4() != nil {
-+			chosen = ip
-+			break
-+		}
-+	}
-+	// The other addresses are what the direct dial falls back to.
-+	alternatives.put(chosen, ips)
-+	return ctx, chosen, nil
++	return resolveHost(ctx, name, true)
 +}
 +
 +func parseIPs(addrs []string) []net.IP {
@@ -1301,7 +2914,7 @@
 +}
 --- netbird_orig/client/iface/netstack/dnsproxy.go
 +++ netbird_src/client/iface/netstack/dnsproxy.go
-@@ -0,0 +1,612 @@
+@@ -0,0 +1,654 @@
 +package netstack
 +
 +// dnsproxy.go — BirdSocks: a plain DNS server on the host side of the
@@ -1354,37 +2967,48 @@
 +}
 +
 +type dnsCacheEntry struct {
++	source    string
 +	resp      []byte
 +	expiresAt time.Time
 +}
 +
++// A lookup keeps its generation through completion. An answer still in
++// flight during a network or account change must not repopulate the cache.
++type dnsLookup struct {
++	generation uint64
++	strict     bool
++	question   string
++}
++
 +var dnsAnswerCache = struct {
 +	sync.Mutex
-+	entries map[string]dnsCacheEntry
-+}{entries: map[string]dnsCacheEntry{}}
++	generation uint64
++	entries    map[dnsLookup]dnsCacheEntry
++}{entries: map[dnsLookup]dnsCacheEntry{}}
 +
-+func flushDNSCache() {
++// ResetDNSCache discards both cached answers and the slow-resolver backoff.
++func ResetDNSCache() {
 +	dnsAnswerCache.Lock()
++	dnsAnswerCache.generation++
 +	clear(dnsAnswerCache.entries)
++	resolverPausedUntil.Store(0)
 +	dnsAnswerCache.Unlock()
 +}
 +
-+func dnsCacheKey(q []byte) (string, bool) {
-+	var p dnsmessage.Parser
-+	if _, err := p.Start(q); err != nil {
-+		return "", false
++func newDNSLookup(q []byte) dnsLookup {
++	dnsAnswerCache.Lock()
++	generation := dnsAnswerCache.generation
++	dnsAnswerCache.Unlock()
++	key := dnsLookup{generation: generation, strict: dnsNoFallback() || proxyRouteMode(questionName(q)) == "netbird"}
++	// Preserve query flags and EDNS options. Only the transaction ID varies.
++	if len(q) >= 12 && len(q) <= 4096 && q[2]&0x80 == 0 && q[4] == 0 && q[5] == 1 {
++		key.question = string(q[2:])
 +	}
-+	qs, err := p.AllQuestions()
-+	if err != nil || len(qs) != 1 {
-+		return "", false
-+	}
-+	q0 := qs[0]
-+	return strings.ToLower(q0.Name.String()) + "|" + string(rune(q0.Type)) + "|" + string(rune(q0.Class)), true
++	return key
 +}
 +
-+func dnsCacheGet(q []byte) []byte {
-+	key, ok := dnsCacheKey(q)
-+	if !ok || len(q) < 2 {
++func (key dnsLookup) get(q []byte, trace *dnsTrace) []byte {
++	if key.question == "" || len(q) < 2 {
 +		return nil
 +	}
 +	now := time.Now()
@@ -1398,21 +3022,18 @@
 +	if !found || len(e.resp) < 2 {
 +		return nil
 +	}
++	trace.Source, trace.Cached = e.source, true
 +	out := append([]byte(nil), e.resp...)
 +	out[0], out[1] = q[0], q[1]
 +	return out
 +}
 +
-+func dnsCachePut(q, resp []byte) {
-+	if len(resp) < 12 {
++func (key dnsLookup) put(resp []byte, source string) {
++	if key.question == "" || len(resp) < 12 || resp[2]&0x02 != 0 {
 +		return
 +	}
 +	rcode := resp[3] & 0x0f
 +	if rcode != 0 && rcode != 3 { // cache NOERROR and NXDOMAIN only
-+		return
-+	}
-+	key, ok := dnsCacheKey(q)
-+	if !ok {
 +		return
 +	}
 +	ttl := dnsMinTTL(resp)
@@ -1425,6 +3046,10 @@
 +	stored := append([]byte(nil), resp...)
 +	now := time.Now()
 +	dnsAnswerCache.Lock()
++	defer dnsAnswerCache.Unlock()
++	if key.generation != dnsAnswerCache.generation {
++		return
++	}
 +	if len(dnsAnswerCache.entries) >= dnsCacheMaxEntries {
 +		for k, e := range dnsAnswerCache.entries {
 +			if now.After(e.expiresAt) {
@@ -1435,8 +3060,7 @@
 +			clear(dnsAnswerCache.entries)
 +		}
 +	}
-+	dnsAnswerCache.entries[key] = dnsCacheEntry{resp: stored, expiresAt: now.Add(ttl)}
-+	dnsAnswerCache.Unlock()
++	dnsAnswerCache.entries[key] = dnsCacheEntry{source: source, resp: stored, expiresAt: now.Add(ttl)}
 +}
 +
 +func dnsMinTTL(resp []byte) time.Duration {
@@ -1579,7 +3203,10 @@
 +
 +var resolverPausedUntil atomic.Int64 // Unix milliseconds
 +
-+func resolverPaused() bool { return time.Now().UnixMilli() < resolverPausedUntil.Load() }
++// Backoff is only useful when another resolver can answer.
++func (key dnsLookup) useNetBird(own bool) bool {
++	return own || key.strict || time.Now().UnixMilli() >= resolverPausedUntil.Load()
++}
 +
 +// resolveQuery answers one query: NetBird's resolver (a single-label name
 +// first under its search domains), then the fallbacks, raced. fixed is the
@@ -1587,7 +3214,24 @@
 +// expected. A name of NetBird's own is never sent to a fallback: its
 +// SERVFAIL or REFUSED is the answer. nil means nobody answered.
 +func resolveQuery(fixed *backend, q []byte) []byte {
-+	if cached := dnsCacheGet(q); cached != nil {
++	return resolveTraced(fixed, q, &dnsTrace{})
++}
++
++type dnsTrace struct {
++	Source string
++	Cached bool
++}
++
++func resolveTraced(fixed *backend, q []byte, trace *dnsTrace) []byte {
++	return resolveWithPolicy(fixed, q, trace, false)
++}
++
++// A NetBird-only port can reach the virtual VPN DNS server too. Apply its
++// policy before the lookup, including before consulting the fallback cache.
++func resolveWithPolicy(fixed *backend, q []byte, trace *dnsTrace, strict bool) []byte {
++	key := newDNSLookup(q)
++	key.strict = key.strict || strict
++	if cached := key.get(q, trace); cached != nil {
 +		return cached
 +	}
 +	b := fixed
@@ -1597,32 +3241,38 @@
 +	name := questionName(q)
 +	own := name != "" && ownName(name)
 +	var nb []byte
-+	if b != nil && (own || !resolverPaused()) {
++	if b != nil && key.useNetBird(own) {
++		trace.Source = "NetBird"
 +		if resp := resolveShort(b, q); resp != nil {
-+			dnsCachePut(q, resp)
++			key.put(resp, trace.Source)
 +			return resp
 +		}
 +		asked := time.Now()
 +		var err error
 +		nb, err = askNetBird(b, q)
 +		if err == nil && !retryable(nb) {
-+			dnsCachePut(q, nb)
++			key.put(nb, trace.Source)
 +			return nb
 +		}
-+		if !own && time.Since(asked) >= resolverSlow {
-+			resolverPausedUntil.Store(time.Now().Add(resolverPause).UnixMilli())
-+			log.Infof("DNS proxy: NetBird's resolver is not answering (%s took %v); public names go to the fallbacks for %v",
-+				name, time.Since(asked).Round(time.Millisecond), resolverPause)
++		if !own && !key.strict && time.Since(asked) >= resolverSlow {
++			dnsAnswerCache.Lock()
++			if key.generation == dnsAnswerCache.generation {
++				resolverPausedUntil.Store(time.Now().Add(resolverPause).UnixMilli())
++				log.Infof("DNS proxy: NetBird's resolver is not answering (query took %v); public names go to the fallbacks for %v",
++					time.Since(asked).Round(time.Millisecond), resolverPause)
++			}
++			dnsAnswerCache.Unlock()
 +		}
 +	}
-+	if own || dnsNoFallback() {
++	if own || key.strict {
 +		if nb == nil {
 +			nb = servfail(q)
 +		}
 +		return nb
 +	}
-+	if resp := askFallbacks(b, q); resp != nil {
-+		dnsCachePut(q, resp)
++	if resp, server := askFallbacks(b, q); resp != nil {
++		trace.Source = server
++		key.put(resp, trace.Source)
 +		return resp
 +	}
 +	// Nothing better: NetBird's own answer, SERVFAIL or REFUSED as it is.
@@ -1640,7 +3290,7 @@
 +// through an exit node when one is in use, a LAN resolver directly — and
 +// when that brings nothing behind an exit node, the fallbacks are tried
 +// once more directly.
-+func askFallbacks(b *backend, q []byte) []byte {
++func askFallbacks(b *backend, q []byte) ([]byte, string) {
 +	servers := fallbackServers()
 +	if b == nil || b.dialer == nil {
 +		return raceExchange(context.Background(), q, servers, dialUDPDirect)
@@ -1652,8 +3302,8 @@
 +	viaEngine := func(ctx context.Context, server string) (net.Conn, error) {
 +		return b.dialer.Dial(ctx, "udp", server)
 +	}
-+	if resp := raceExchange(context.Background(), q, servers, viaEngine); resp != nil || !exit {
-+		return resp
++	if resp, server := raceExchange(context.Background(), q, servers, viaEngine); resp != nil || !exit {
++		return resp, server
 +	}
 +	return raceExchange(context.Background(), q, fallbackServers(), dialUDPDirect)
 +}
@@ -1719,18 +3369,22 @@
 +// failure (SERVFAIL, REFUSED) is kept only when nobody does better. One
 +// server at a time, three seconds each, made a dead first server cost every
 +// lookup three seconds. nil when no server answered within dnsTimeout.
-+func raceExchange(ctx context.Context, q []byte, servers []string, dial func(context.Context, string) (net.Conn, error)) []byte {
++func raceExchange(ctx context.Context, q []byte, servers []string, dial func(context.Context, string) (net.Conn, error)) ([]byte, string) {
 +	if len(servers) == 0 {
-+		return nil
++		return nil, ""
 +	}
 +	ctx, cancel := context.WithTimeout(ctx, dnsTimeout)
 +	defer cancel()
-+	answers := make(chan []byte, len(servers))
++	type answer struct {
++		data   []byte
++		server string
++	}
++	answers := make(chan answer, len(servers))
 +	for _, s := range servers {
 +		go func(s string) {
 +			conn, err := dial(ctx, s)
 +			if err != nil {
-+				answers <- nil
++				answers <- answer{}
 +				return
 +			}
 +			stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
@@ -1740,39 +3394,40 @@
 +			if err != nil {
 +				resp = nil
 +			}
-+			answers <- resp
++			answers <- answer{resp, s}
 +		}(s)
 +	}
-+	var negative, failure []byte
++	var negative, failure answer
 +	var grace <-chan time.Time
 +	for settled := 0; settled < len(servers); {
 +		select {
-+		case p := <-answers:
++		case result := <-answers:
++			p := result.data
 +			settled++
 +			switch {
 +			case p == nil:
 +			case positiveAnswer(p):
-+				return p
++				return p, result.server
 +			case p[3]&0x0f == 0 || p[3]&0x0f == 3:
-+				if negative == nil {
-+					negative = p
++				if negative.data == nil {
++					negative = result
 +					grace = time.After(negativeGrace)
 +				}
 +			default:
-+				if failure == nil {
-+					failure = p
++				if failure.data == nil {
++					failure = result
 +				}
 +			}
 +		case <-grace:
-+			return negative
++			return negative.data, negative.server
 +		case <-ctx.Done():
 +			settled = len(servers)
 +		}
 +	}
-+	if negative != nil {
-+		return negative
++	if negative.data != nil {
++		return negative.data, negative.server
 +	}
-+	return failure
++	return failure.data, failure.server
 +}
 +
 +// positiveAnswer: NOERROR with at least one answer record.
@@ -1916,7 +3571,7 @@
 +}
 --- netbird_orig/client/iface/netstack/dnsproxy_test.go
 +++ netbird_src/client/iface/netstack/dnsproxy_test.go
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,125 @@
 +package netstack
 +
 +import (
@@ -1934,7 +3589,7 @@
 +	slow, _ := fakeDNS(t, 2*time.Second, func(q []byte) []byte { return answerA(q, [4]byte{1, 1, 1, 1}) })
 +	good, _ := fakeDNS(t, 0, func(q []byte) []byte { return answerA(q, [4]byte{2, 2, 2, 2}) })
 +	start := time.Now()
-+	resp := raceExchange(context.Background(), dnsQuery(t, 1, "example.com."), []string{dead, slow, good}, dialUDPDirect)
++	resp, _ := raceExchange(context.Background(), dnsQuery(t, 1, "example.com."), []string{dead, slow, good}, dialUDPDirect)
 +	if resp == nil || firstA(t, resp) != [4]byte{2, 2, 2, 2} {
 +		t.Fatalf("got %x", resp)
 +	}
@@ -1953,7 +3608,7 @@
 +		return b
 +	})
 +	inner, _ := fakeDNS(t, 100*time.Millisecond, func(q []byte) []byte { return answerA(q, [4]byte{10, 1, 2, 3}) })
-+	resp := raceExchange(context.Background(), dnsQuery(t, 1, "intranet.example."), []string{nx, inner}, dialUDPDirect)
++	resp, _ := raceExchange(context.Background(), dnsQuery(t, 1, "intranet.example."), []string{nx, inner}, dialUDPDirect)
 +	if resp == nil || firstA(t, resp) != [4]byte{10, 1, 2, 3} {
 +		t.Fatalf("got %x", resp)
 +	}
@@ -2010,9 +3665,41 @@
 +		t.Fatalf("%+v", m)
 +	}
 +}
++
++func TestDNSStrictIgnoresBackoffAndFallbackCache(t *testing.T) {
++	resetFront(t, time.Now().Add(-time.Hour))
++	t.Setenv(EnvDNSProxyNoFallback, "false")
++	q := dnsQuery(t, 7, "public.example.")
++	normal := newDNSLookup(q)
++	normal.put(answerA(q, [4]byte{1, 2, 3, 4}), "test")
++	resolverPausedUntil.Store(time.Now().Add(resolverPause).UnixMilli())
++	if normal.useNetBird(false) || !normal.useNetBird(true) {
++		t.Fatal("only public names should back off")
++	}
++	t.Setenv(EnvDNSProxyNoFallback, "true")
++	if !newDNSLookup(q).useNetBird(false) {
++		t.Fatal("strict DNS skipped its only resolver")
++	}
++	if got := resolveQuery(nil, q); rcodeOf(t, got) != dnsmessage.RCodeServerFailure {
++		t.Fatalf("strict DNS reused fallback answer: %x", got)
++	}
++}
++
++func TestDNSLateResponseAfterNetworkChange(t *testing.T) {
++	resetFront(t, time.Now().Add(-time.Hour))
++	q := dnsQuery(t, 7, "public.example.")
++	old := newDNSLookup(q)
++	resolverPausedUntil.Store(time.Now().Add(resolverPause).UnixMilli())
++	ResetDNSCache()
++	old.put(answerA(q, [4]byte{1, 2, 3, 4}), "test")
++	current := newDNSLookup(q)
++	if current.get(q, &dnsTrace{}) != nil || !current.useNetBird(false) {
++		t.Fatal("new network inherited old answer or backoff")
++	}
++}
 --- netbird_orig/client/iface/netstack/tundns.go
 +++ netbird_src/client/iface/netstack/tundns.go
-@@ -0,0 +1,248 @@
+@@ -0,0 +1,252 @@
 +package netstack
 +
 +// tundns.go — BirdSocks: the resolver of the app's VPN mode. The VPN
@@ -2067,6 +3754,10 @@
 +// "automatic" probes 853, and a refusal sends it back to 53 without a wait.
 +// handled is false for every other destination.
 +func tunDNSDial(network, addr string) (conn net.Conn, handled bool, err error) {
++	return tunDNSDialWithResolver(network, addr, tunDNSResolve)
++}
++
++func tunDNSDialWithResolver(network, addr string, resolve func([]byte) []byte) (conn net.Conn, handled bool, err error) {
 +	ap, perr := netip.ParseAddrPort(addr)
 +	if perr != nil || !isTunDNSAddress(ap.Addr().Unmap()) {
 +		return nil, false, nil
@@ -2086,7 +3777,7 @@
 +		}
 +		return nil, true, &net.OpError{Op: "dial", Net: network, Addr: raddr, Err: syscall.ECONNREFUSED}
 +	}
-+	return newTunDNSConn(ap, stream, tunDNSResolve), true, nil
++	return newTunDNSConn(ap, stream, resolve), true, nil
 +}
 +
 +// tunDNSConn is a DNS server behind a net.Conn. Datagram: every Write is a
@@ -2632,7 +4323,7 @@
 +			return err
 +		}
 +
-+		ctx, cancel := context.WithCancel(ctx)
++		ctx, cancel := context.WithCancel(withProxyClient(ctx, client))
 +		defer cancel()
 +		go relayDatagrams(ctx, relay, client.IP, req.DestAddr, dialer)
 +
@@ -3321,7 +5012,7 @@
 +}
 --- netbird_orig/client/iface/netstack/front.go
 +++ netbird_src/client/iface/netstack/front.go
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,213 @@
 +package netstack
 +
 +// front.go — BirdSocks: the SOCKS5 proxy and the DNS proxy belong to the
@@ -3392,7 +5083,8 @@
 +		return nil
 +	}
 +	front.since = time.Now()
-+	proxy, err := NewSocks5(frontDialer{}, frontResolver{})
++	primary := policyDialer{mode: "auto"}
++	proxy, err := NewSocks5(primary, primary)
 +	if err != nil {
 +		front.Unlock()
 +		return err
@@ -3402,12 +5094,9 @@
 +	front.Unlock()
 +
 +	addr := ListenAddr()
-+	go func() {
-+		if err := proxy.ListenAndServe(addr); err != nil {
-+			log.Errorf("SOCKS5 proxy on %s: %v", addr, err)
-+		}
-+	}()
++	go superviseProxy(proxy, addr, restartListener, 60*time.Second)
 +	log.Infof("SOCKS5 proxy on %s for the daemon's life", addr)
++	startExtraProxies()
 +	if dnsAddr := os.Getenv(EnvDNSProxyAddress); dnsAddr != "" {
 +		dp, err := startDNSProxy(dnsAddr, nil)
 +		if err != nil {
@@ -3429,8 +5118,8 @@
 +
 +// setBackend makes b the engine the proxies use, and wakes what waits for one.
 +func setBackend(b *backend) {
-+	flushDNSCache()
 +	front.Lock()
++	ResetDNSCache()
 +	front.current = b
 +	close(front.changed)
 +	front.changed = make(chan struct{})
@@ -3443,7 +5132,7 @@
 +	if front.current == b {
 +		front.current = nil
 +		front.since = time.Now()
-+		flushDNSCache()
++		ResetDNSCache()
 +	}
 +	front.Unlock()
 +}
@@ -3510,6 +5199,12 @@
 +	if b := waitBackend(ctx, backendWaitDial); b != nil {
 +		return b.resolver.Resolve(ctx, name)
 +	}
++	return resolveHost(ctx, name, true)
++}
++
++// Only automatic routing may try the host's other addresses. A pinned
++// request must not populate the direct fallback cache for an unrelated port.
++func resolveHost(ctx context.Context, name string, remember bool) (context.Context, net.IP, error) {
 +	tctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 +	ips, err := net.DefaultResolver.LookupIP(tctx, "ip", name)
 +	cancel()
@@ -3526,12 +5221,14 @@
 +			break
 +		}
 +	}
-+	alternatives.put(chosen, ips)
++	if remember {
++		alternatives.put(chosen, ips)
++	}
 +	return ctx, chosen, nil
 +}
 --- netbird_orig/client/iface/netstack/front_test.go
 +++ netbird_src/client/iface/netstack/front_test.go
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,93 @@
 +package netstack
 +
 +import (
@@ -3544,6 +5241,8 @@
 +// when the last engine stopped (or the daemon started).
 +func resetFront(t *testing.T, since time.Time) {
 +	t.Helper()
++	ResetDNSCache()
++	t.Cleanup(ResetDNSCache)
 +	front.Lock()
 +	saved := front.current
 +	savedSince := front.since
@@ -3625,7 +5324,7 @@
 +}
 --- netbird_orig/client/iface/netstack/dnstable.go
 +++ netbird_src/client/iface/netstack/dnstable.go
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,123 @@
 +package netstack
 +
 +// dnstable.go — BirdSocks: the DNS records and nameservers the management
@@ -3706,6 +5405,7 @@
 +	if dnsTable.sink == nil || bytes.Equal(data, dnsTable.last) {
 +		return
 +	}
++	ResetDNSCache()
 +	dnsTable.last = data
 +	dnsTable.sink(data)
 +}
@@ -3823,7 +5523,7 @@
  	}
 -	t.filteredDevice = newDeviceFilter(tunIface)
 +	// BirdSocks: the app's VPN, when it attaches, shares the device (vpn.go).
-+	t.filteredDevice = newDeviceFilter(nbnetstack.WrapForVPN(tunIface, addresses))
++	t.filteredDevice = newDeviceFilter(nbnetstack.WrapForVPN(tunIface, addresses, net))
  	t.net = net
  
  	t.device = wgbackend.NewDevice(

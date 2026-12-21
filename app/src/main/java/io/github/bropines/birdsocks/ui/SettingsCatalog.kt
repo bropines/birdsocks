@@ -181,7 +181,7 @@ object SettingsCatalog {
         row("tun_root_lan", SettingsPage.TUNNEL, R.string.nb_tun_root_lan_title, R.string.nb_tun_root_lan_desc, R.string.search_kw_tun_root_lan, R.string.nb_tun_engine_root, needs = Need.TUN_ROOT)
         row("tun_root_take", SettingsPage.TUNNEL, R.string.nb_tun_root_take_title, R.string.nb_tun_root_take_desc, R.string.search_kw_tun_root_take, R.string.nb_tun_engine_root, needs = Need.TUN_ROOT)
         row("tun_route_all", SettingsPage.TUNNEL, R.string.nb_tun_route_all_title, R.string.nb_tun_route_all_desc, R.string.search_kw_tun_route_all, vpn, needs = Need.TUN_MODE)
-        row("tun_lockdown_auto", SettingsPage.TUNNEL, R.string.nb_tun_lockdown_auto, R.string.nb_tun_lockdown_auto_desc, R.string.search_kw_tun_lockdown_auto, vpn, needs = Need.TUN_MODE)
+        row("tun_lockdown_auto", SettingsPage.TUNNEL, R.string.nb_tun_lockdown_auto, R.string.nb_tun_lockdown_auto_desc, R.string.search_kw_tun_lockdown_auto, vpn, needs = Need.TUN_VPN)
         row("tun_ipv6", SettingsPage.TUNNEL, R.string.nb_tun_ipv6_title, R.string.nb_tun_ipv6_desc, R.string.search_kw_tun_ipv6, vpn, needs = Need.TUN_MODE)
         row("tun_excluded_apps", SettingsPage.TUNNEL, R.string.nb_tun_apps_title, R.string.search_sum_tun_excluded_apps, R.string.search_kw_tun_excluded_apps, vpn, needs = Need.TUN_MODE)
         row("tun_excluded_cidrs", SettingsPage.TUNNEL, R.string.nb_tun_cidrs_title, R.string.nb_tun_cidrs_desc, R.string.search_kw_tun_excluded_cidrs, vpn, needs = Need.TUN_MODE)
@@ -195,6 +195,7 @@ object SettingsCatalog {
         row("socks_username", SettingsPage.PROXIES, R.string.nb_settings_socks_user, R.string.search_sum_socks_username, R.string.search_kw_socks_username, socks, help = R.string.nb_settings_socks_auth_desc)
         row("socks_password", SettingsPage.PROXIES, R.string.nb_settings_socks_pass, R.string.search_sum_socks_password, R.string.search_kw_socks_password, socks, help = R.string.nb_settings_socks_auth_desc)
         row("socks_link", SettingsPage.PROXIES, R.string.settings_sagernet_copy, R.string.search_sum_socks_link, R.string.search_kw_socks_link, socks)
+        row("proxy_rules", SettingsPage.PROXIES, R.string.proxy_rules_title, R.string.proxy_rules_desc, R.string.search_kw_proxy_rules, R.string.proxy_rules_section)
         row("socks_lan", SettingsPage.PROXIES, R.string.nb_settings_socks_lan, R.string.nb_settings_socks_lan_desc, R.string.search_kw_socks_lan, R.string.settings_sect_lan)
 
         // ─── DNS ─────────────────────────────────────────────────────────────────────────
@@ -214,6 +215,8 @@ object SettingsCatalog {
         val inbound = R.string.settings_card_inbound
         row("inbound_access", SettingsPage.ACCESS, R.string.nb_settings_inbound, R.string.nb_settings_inbound_desc, R.string.search_kw_inbound_access, inbound)
         row("block_inbound", SettingsPage.ACCESS, R.string.nb_settings_block_inbound, R.string.nb_settings_block_inbound_desc, R.string.search_kw_block_inbound, inbound, needs = Need.DAEMON)
+        row("mlkem", SettingsPage.ACCESS, R.string.nb_settings_mlkem, R.string.nb_settings_mlkem_desc, R.string.search_kw_mlkem, help = R.string.mlkem_policy)
+        row("rosenpass_guard", SettingsPage.ACCESS, R.string.rp_guard_title, R.string.rp_guard_help, R.string.search_kw_rp_guard, help = R.string.rp_guard_limits)
         row("publish", SettingsPage.ACCESS, R.string.nb_expose_title, R.string.settings_link_publish_desc, R.string.search_kw_publish, inbound)
 
         // ─── Connection ──────────────────────────────────────────────────────────────────
@@ -239,6 +242,11 @@ object SettingsCatalog {
         row("autostart", SettingsPage.BACKGROUND, R.string.nb_settings_boot, R.string.nb_settings_boot_desc, R.string.search_kw_autostart, background)
         row("service_watchdog", SettingsPage.BACKGROUND, R.string.nb_settings_watchdog, R.string.nb_settings_watchdog_desc, R.string.search_kw_watchdog, background)
         row("sleep_mode", SettingsPage.BACKGROUND, R.string.nb_settings_sleep_mode, R.string.nb_settings_sleep_periodic, R.string.search_kw_sleep_mode, background)
+        row("network_profiles", SettingsPage.BACKGROUND, R.string.np_title, R.string.np_desc, R.string.search_kw_network_profiles, background)
+        row("exit_failover", SettingsPage.BACKGROUND, R.string.np_failover, R.string.np_failover_summary, R.string.search_kw_exit_failover, background, help = R.string.np_failover_detection)
+        row("exit_decisions", SettingsPage.BACKGROUND, R.string.np_decisions, R.string.np_decisions_desc, R.string.search_kw_exit_decisions, background)
+        row("exit_kill_switch", SettingsPage.BACKGROUND, R.string.np_kill, R.string.np_kill_desc, R.string.search_kw_exit_kill_switch, background)
+        row("exit_card_probe", SettingsPage.BACKGROUND, R.string.np_probe, R.string.np_probe_desc, R.string.search_kw_exit_guard, background)
         row("exit_guard", SettingsPage.BACKGROUND, R.string.nb_settings_exit_guard, R.string.nb_settings_exit_guard_desc, R.string.search_kw_exit_guard, background)
         row("exit_guard_auto", SettingsPage.BACKGROUND, R.string.nb_settings_exit_guard_auto, R.string.nb_settings_exit_guard_auto_desc, R.string.search_kw_exit_guard_auto, background)
         row("hide_recents", SettingsPage.BACKGROUND, R.string.settings_hide_from_recents, R.string.settings_hide_from_recents_desc, R.string.search_kw_hide_recents, background)

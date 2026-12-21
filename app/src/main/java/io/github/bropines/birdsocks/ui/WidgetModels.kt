@@ -12,7 +12,7 @@ import kotlinx.serialization.Serializable
 // instance only when the string changed. The functions here are pure, for the unit tests.
 
 /** Bumped whenever a model's shape changes: a model stored by another build is then rebuilt, not misread. */
-internal const val WIDGET_SCHEMA = 1
+internal const val WIDGET_SCHEMA = 2
 
 /** How a status reads at a glance: the colour of its dot and of the round toggle. */
 enum class WidgetTone { ON, OFF, BUSY, WARN }
@@ -25,17 +25,23 @@ enum class WidgetStatus(val tone: WidgetTone) {
     CONNECTING(WidgetTone.BUSY),
     CONNECTED(WidgetTone.ON),
     NEEDS_LOGIN(WidgetTone.WARN),
+    IDLE(WidgetTone.WARN),
+    OFFLINE(WidgetTone.WARN),
 }
 
 /** The status line from the daemon's state and, while it runs, the connection's (NbConnState by name). */
-internal fun widgetStatus(daemon: NetbirdState.Daemon, state: String?): WidgetStatus = when (daemon) {
+internal fun widgetStatus(daemon: NetbirdState.Daemon, state: String?, online: Boolean = true): WidgetStatus = when (daemon) {
     NetbirdState.Daemon.Stopped -> WidgetStatus.STOPPED
     NetbirdState.Daemon.Starting -> WidgetStatus.STARTING
     NetbirdState.Daemon.Stopping -> WidgetStatus.STOPPING
     NetbirdState.Daemon.Running -> when (state) {
-        "Connected" -> WidgetStatus.CONNECTED
         "NeedsLogin", "LoginFailed", "SessionExpired" -> WidgetStatus.NEEDS_LOGIN
-        else -> WidgetStatus.CONNECTING
+        else -> when {
+            !online -> WidgetStatus.OFFLINE
+            state == "Connected" -> WidgetStatus.CONNECTED
+            state == "Idle" || state == "Unknown" -> WidgetStatus.IDLE
+            else -> WidgetStatus.CONNECTING
+        }
     }
 }
 
@@ -54,7 +60,7 @@ internal fun exitRows(networks: List<NbNetwork>, peers: List<NbPeer>, limit: Int
     networks.filter { it.isExitNode && it.id.isNotEmpty() }
         .distinctBy { it.id }
         .map { n ->
-            val peer = peers.firstOrNull { n.routedBy(it) }
+            val peer = n.routingPeer(peers)
             ExitRow(n.id, peer?.shortName.orEmpty(), n.selected, peer?.connected)
         }
         .sortedWith(
@@ -88,6 +94,7 @@ data class ServiceWidgetModel(
 @Serializable
 data class ExitWidgetModel(
     val schema: Int = WIDGET_SCHEMA,
+    val account: String = "",
     val title: String = "",
     /** "Exit: <name>" or "Not active". */
     val subtitle: String = "",

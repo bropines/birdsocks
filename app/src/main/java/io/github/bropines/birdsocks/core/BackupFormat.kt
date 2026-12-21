@@ -174,6 +174,9 @@ object BackupFormat {
         add(Scope.SETTING, Type.STRING, MainLayoutStore.KEY)
         // The SOCKS5 proxy; before addresses there was only a port
         add(Scope.SETTING, Type.STRING, "socks_address")
+        add(Scope.SETTING, Type.STRING, ProxyRules.HTTP_PORT)
+        add(Scope.SETTING, Type.STRING, ProxyRules.EXTRA_SOCKS)
+        add(Scope.SETTING, Type.STRING, ProxyRules.DOMAIN_RULES)
         add(Scope.SETTING, Type.INT, "socks_port")
         add(Scope.SETTING, Type.BOOLEAN, "socks_lan")
         // The DNS proxy
@@ -185,6 +188,7 @@ object BackupFormat {
         // The control plane's way to the server
         add(Scope.SETTING, Type.STRING, "cp_mode", "cp_type", "cp_host", "cp_port", "byedpi_flags")
         add(Scope.SETTING, Type.BOOLEAN, "byedpi_ipv4")
+        add(Scope.SETTING, Type.BOOLEAN, "exit_kill_switch", "exit_node_guard", "exit_node_guard_auto_direct", "exit_card_probe")
         // Lifecycle, notifications, logs
         add(Scope.SETTING, Type.BOOLEAN, "auto_start", "hide_from_recents", "event_notifications", "logs_include_logcat")
         // Updates from GitHub
@@ -194,6 +198,8 @@ object BackupFormat {
         // VPN mode
         add(Scope.SETTING, Type.BOOLEAN, "tun_mode_enabled", "tun_route_all", "tun_ipv6_enabled", "tun_root_keep_lan")
         add(Scope.SETTING, Type.STRING, "tun_excluded_apps", "tun_excluded_cidrs", "tun_address", "tun_engine")
+        add(Scope.SETTING, Type.STRING, "tun_included_apps", "tun_app_mode", "tun_vpn_engine")
+        add(Scope.SETTING, Type.BOOLEAN, "tun_lockdown_auto")
         // Secrets
         add(Scope.SECRET, Type.STRING, "socks_user", "socks_pass", "cp_user", "cp_pass", "automation_token")
         // This device: the name it registers under
@@ -204,7 +210,7 @@ object BackupFormat {
     val APPEARANCE_KEYS = setOf("app_theme", "theme_preset", "dynamic_color", "amoled_mode", "app_locale")
 
     /** Per-profile keys, the profile's name after the prefix; they come and go with NetBird's profiles. */
-    private val PROFILE_PREFIXES = listOf("account_email_", "dns_labels_", "tun_overlay_", "tun_self_")
+    private val PROFILE_PREFIXES = listOf("account_email_", "dns_labels_", "tun_overlay_", "tun_self_", "network_profiles_")
 
     fun isProfileKey(key: String): Boolean {
         val prefix = PROFILE_PREFIXES.firstOrNull { key.startsWith(it) } ?: return false

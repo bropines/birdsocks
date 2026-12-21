@@ -1,0 +1,36 @@
+<resources>
+    <string name="ins_title">Прокси</string>
+    <string name="ins_health">Основной порт SOCKS5</string>
+    <string name="ins_ok">Отвечает</string>
+    <string name="ins_bad">Нет ответа</string>
+    <string name="ins_counts">Активно %1$d · CLOSE_WAIT %2$d\nПодключений %3$d · Ошибок %4$d · Таймаутов %5$d\nПерезапусков %6$d · Подключение в среднем %7$.1f мс\n↑ %8$s    ↓ %9$s\nПамять Go %10$s · FD %11$d/%12$d\nГорутин %13$d</string>
+    <string name="ins_check">Проверить</string>
+    <string name="ins_restart">Перезапустить порт</string>
+    <string name="ins_privacy">В отчёте только версии, счётчики и история сети с отметками времени. Без адресов, приложений и логов.</string>
+    <string name="ins_save">Сохранить отчёт</string>
+    <string name="ins_error">Не удалось выполнить операцию</string>
+    <string name="ins_apps">Трафик VPN по приложениям</string>
+    <string name="ins_sample">Примерные данные, пока вкладка открыта. Короткие соединения могут остаться без владельца, приложения с общим UID объединяются.</string>
+    <string name="ins_requires">Требуется активный нативный VPN на Android 10 или новее.</string>
+    <string name="ins_unknown">Неизвестное приложение</string>
+    <string name="ins_history">Изменения сети</string>
+    <string name="ins_status">Сеть %1$s · Management %2$s · Signal %3$s · Пиров онлайн %4$d · Групп DNS с ошибками %5$d</string>
+    <string name="ins_route">DNS и маршрут прокси</string>
+    <string name="ins_host">Домен или IP</string>
+    <string name="ins_cache">Из кэша</string>
+    <string name="ins_direct">Напрямую</string>
+    <string name="ins_blocked">Заблокировано</string>
+    <string name="ins_firewall">Проверить правила NetBird</string>
+    <string name="ins_hops">Трассировка напрямую через Android (ICMP)</string>
+    <string name="ins_only">Только через NetBird</string>
+    <string name="ins_exit_title">Интернет через выходной узел</string>
+    <string name="ins_exit_description">Проверка TLS на 1.1.1.1 через порт 443 только по выходному маршруту IPv4. Сервер увидит IP выхода. Без запроса DNS, прямого подключения и смены маршрута.</string>
+    <string name="ins_exit_action">Проверить выход</string>
+    <string name="ins_exit_ok">TLS подтверждён за %1$d мс</string>
+    <string name="ins_exit_missing">Для этого адреса нет выходного маршрута IPv4. Запрос не отправлен.</string>
+    <string name="ins_exit_changed">Маршрут изменился. Повторите проверку.</string>
+    <string name="ins_exit_failed">Не удалось подтвердить TLS на этом сервере. Другие адреса могут быть доступны.</string>
+    <string name="ins_pq">Постквантовая защита</string>
+    <string name="ins_pq_summary">ML-KEM · %1$s · Защищено %2$d из %3$d</string>
+    <string name="ins_pq_hint">Учитываются только подключённые пиры. Обмен ключами может ещё идти. В памяти хранятся до 60 изменений без имён и ключей пиров.</string>
+</resources>

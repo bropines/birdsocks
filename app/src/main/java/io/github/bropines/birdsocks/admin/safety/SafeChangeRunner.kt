@@ -6,6 +6,9 @@ import io.github.bropines.birdsocks.admin.api.NetbirdApi
 import io.github.bropines.birdsocks.admin.secure.LockState
 import io.github.bropines.birdsocks.admin.secure.WriteGrant
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /** Why a change did not go out. Every one is decided before anything is sent. */
 enum class Refusal {
@@ -76,6 +79,7 @@ class SafeChangeRunner(
     private val audit: AdminAuditLog?,
     private val context: () -> SafetyContext,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val auditFailed: () -> Unit = {},
 ) {
 
     /** The guard that stops [change] whatever the person does at the gates; null if none. */
@@ -116,35 +120,37 @@ class SafeChangeRunner(
 
     suspend fun run(planned: PlannedChange, gates: GateEvidence): ChangeOutcome {
         val change = planned.change
+        val accountId = context().accountId
         val client = api()
         val refusal = check(change, gates)
             ?: if (change.needsUnlock && gates.grant?.consume(clock()) != true) Refusal.NOT_UNLOCKED else null
             ?: if (client == null) Refusal.NO_SESSION else null
         if (refusal != null || client == null) {
             val r = refusal ?: Refusal.NO_SESSION
-            record(planned, AuditResult.REFUSED, r.name)
+            record(accountId, planned, AuditResult.REFUSED, r.name)
             return ChangeOutcome.Refused(r)
         }
         try {
             planned.apply(client)
         } catch (e: CancellationException) {
-            record(planned, AuditResult.FAILED, "cancelled")
+            record(accountId, planned, AuditResult.FAILED, "cancelled")
             throw e
         } catch (e: Exception) {
-            record(planned, AuditResult.FAILED, describe(e))
+            record(accountId, planned, AuditResult.FAILED, describe(e))
             return ChangeOutcome.Failed(e)
         }
         val verified = planned.verify?.let { verify ->
             try {
                 verify(client)
             } catch (e: CancellationException) {
+                record(accountId, planned, AuditResult.APPLIED, "verification_cancelled")
                 throw e
             } catch (e: Exception) {
                 null
             }
         }
         record(
-            planned,
+            accountId, planned,
             when (verified) {
                 true -> AuditResult.VERIFIED
                 false -> AuditResult.MISMATCH
@@ -156,31 +162,36 @@ class SafeChangeRunner(
     }
 
     /** Records a refusal decided before the gates (the flow's first check), so the log has it too. */
-    fun recordRefusal(planned: PlannedChange, reason: Refusal) = record(planned, AuditResult.REFUSED, reason.name)
+    suspend fun recordRefusal(planned: PlannedChange, reason: Refusal) = record(context().accountId, planned, AuditResult.REFUSED, reason.name)
 
-    private fun record(planned: PlannedChange, result: AuditResult, detail: String?) {
+    private suspend fun record(accountId: String, planned: PlannedChange, result: AuditResult, detail: String?) {
         val change = planned.change
-        runCatching {
-            audit?.append(
-                AuditRecord(
-                    time = clock(),
-                    accountId = context().accountId,
-                    kind = change.kind.id,
-                    changeClass = change.changeClass,
-                    targetType = change.target.type,
-                    targetId = change.target.id,
-                    targetName = change.target.name,
-                    effect = change.effect,
-                    result = result,
-                    detail = detail,
-                    undo = planned.isUndo,
+        if (audit == null) return
+        val time = clock()
+        val failed = withContext(NonCancellable + Dispatchers.IO) {
+            runCatching {
+                audit.append(
+                    AuditRecord(
+                        time = time,
+                        accountId = accountId,
+                        kind = change.kind.id,
+                        changeClass = change.changeClass,
+                        targetType = change.target.type,
+                        targetId = change.target.id,
+                        targetName = change.target.name,
+                        effect = change.effect,
+                        result = result,
+                        detail = detail,
+                        undo = planned.isUndo,
+                    )
                 )
-            )
+            }.isFailure
         }
+        if (failed) auditFailed()
     }
 
     private fun describe(e: Exception): String = when (e) {
-        is AdminApiException -> listOfNotNull(e.message, e.apiMessage).joinToString(": ")
-        else -> e.javaClass.simpleName + (e.message?.let { ": ${it.take(200)}" } ?: "")
+        is AdminApiException -> if (e.status > 0) "HTTP ${e.status}" else e.javaClass.simpleName
+        else -> e.javaClass.simpleName
     }
 }

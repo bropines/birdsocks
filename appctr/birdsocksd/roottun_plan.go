@@ -91,12 +91,13 @@ type guardPrefix struct {
 
 // rootEnv is what the device looks like, read by the helper as root.
 type rootEnv struct {
-	foreign      foreignVPN
-	lan4, lan6   []netip.Prefix
-	cgnat        []guardPrefix
-	goto4, goto6 int    // the first rule in netd's band, where skipping traffic goes on
-	phys4, phys6 string // the physical network's table, the fallback when goto cannot resolve
-	ipv6         bool
+	overlayMissing bool // a repair trigger, excluded from the environment signature
+	foreign        foreignVPN
+	lan4, lan6     []netip.Prefix
+	cgnat          []guardPrefix
+	goto4, goto6   int    // the first rule in netd's band, where skipping traffic goes on
+	phys4, phys6   string // the physical network's table, the fallback when goto cannot resolve
+	ipv6           bool
 }
 
 func (e rootEnv) signature() string {
@@ -378,6 +379,39 @@ func field(f []string, key string) string {
 		}
 	}
 	return ""
+}
+
+// Use the same rule dumps as the VPN probe. A foreign priority such as
+// 190, or our DNS rule alone, cannot stand in for an overlay prefix.
+func missingOverlayRule(prefixes []netip.Prefix, table int, rules4, rules6 string) bool {
+	priority, lookup := strconv.Itoa(prefOverlay), strconv.Itoa(table)
+	for _, prefix := range prefixes {
+		rules := rules4
+		if prefix.Addr().Is6() {
+			rules = rules6
+		}
+		if strings.TrimSpace(rules) == "" {
+			continue
+		} // unavailable family or failed probe
+		found := false
+		for _, line := range strings.Split(rules, "\n") {
+			pref, rest, ok := strings.Cut(line, ":")
+			if !ok || strings.TrimSpace(pref) != priority {
+				continue
+			}
+			f := strings.Fields(rest)
+			dst := field(f, "to")
+			if (dst == prefix.String() || (prefix.IsSingleIP() && dst == prefix.Addr().String())) &&
+				field(f, "iif") == "lo" && field(f, "lookup") == lookup {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return true
+		}
+	}
+	return false
 }
 
 // firstNetdRule: the lowest priority at or above netd's band, the target of

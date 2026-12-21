@@ -74,7 +74,7 @@ object Automation {
         data class ServerConnection(val mode: String, val byeDpiFlags: String?) : Command
     }
 
-    /** What came of a command: [message] for the log and an ordered broadcast's result. */
+    /** Detailed result for the requester only. Never copy [message] into the log. */
     class Outcome(val ok: Boolean, val message: String, val extras: Bundle? = null)
 
     // --- Settings ---
@@ -226,13 +226,21 @@ object Automation {
     fun runFromActivity(activity: Activity, command: Command) {
         val app = activity.applicationContext
         // Read before running: the start below changes the state at once.
-        val starts = command == Command.Connect || (command is Command.Tun && command.on) ||
+        if (command is Command.Tun && command.on && !GlobalSettings.isTunRoot(app) && TunVpnService.isAvailable(app)) {
+            val needsConsent = runCatching { VpnService.prepare(activity) != null }.getOrNull()
+            if (needsConsent == true) {
+                // The trampoline enables the tunnel only after a grant.
+                launchConsent(activity)
+                return
+            }
+        }
+        val starts = command == Command.Connect ||
             (command == Command.Toggle && NetbirdState.daemon.value == NetbirdState.Daemon.Stopped)
         // Main.immediate: up to its first suspension it runs here, while the
         // activity is in front — where Android lets a foreground service start.
         BirdSocksApp.scope.launch {
             val outcome = run(app, command)
-            log(if (outcome.ok) "INFO" else "WARN", "${describe(command)} (app): ${outcome.message}")
+            log(if (outcome.ok) "INFO" else "WARN", "${describe(command)} (app): ${if (outcome.ok) "ok" else "failed"}")
             if (!outcome.ok) Toast.makeText(app, app.getString(R.string.automation_failed, outcome.message), Toast.LENGTH_LONG).show()
         }
         if (starts) askVpnConsent(activity)
@@ -240,8 +248,12 @@ object Automation {
 
     /** VPN mode on and no permission yet: Android's dialog, through the see-through trampoline. */
     fun askVpnConsent(activity: Activity) {
-        if (!GlobalSettings.isTunModeEnabled(activity) || !TunVpnService.isAvailable(activity)) return
-        if (VpnService.prepare(activity) != null) activity.startActivity(Intent(activity, TunPermissionActivity::class.java))
+        if (needsVpnConsent(activity)) launchConsent(activity)
+    }
+
+    private fun launchConsent(activity: Activity) {
+        runCatching { activity.startActivity(Intent(activity, TunPermissionActivity::class.java)) }
+            .onFailure { Toast.makeText(activity, R.string.nb_tun_denied, Toast.LENGTH_LONG).show() }
     }
 
     private suspend fun connect(context: Context): Outcome {
@@ -291,7 +303,7 @@ object Automation {
             start()
             null
         } catch (e: Exception) {
-            Log.w(TAG, "start refused", e)
+            log("WARN", "start refused")
             if (daemonBefore == NetbirdState.Daemon.Stopped) NetbirdState.daemonFlow.value = NetbirdState.Daemon.Stopped
             GlobalSettings.setWasRunning(context, wantedBefore)
             NetbirdState.errorFlow.value = context.getString(R.string.automation_start_refused)
@@ -302,7 +314,7 @@ object Automation {
     private suspend fun status(context: Context, replyTo: String?): Outcome {
         if (replyTo != null) {
             if (isInstalled(context, replyTo)) setStatusReceiver(context, replyTo)
-            else log("WARN", "reply_to $replyTo is not an installed app")
+            else log("WARN", "reply_to is not an installed app")
         }
         val extras = statusExtras(context)
         statusReceiver(context).takeIf { it.isNotEmpty() }?.let { send(context, it, extras) }
@@ -320,47 +332,34 @@ object Automation {
     private suspend fun setExitNode(context: Context, target: String?): Outcome {
         // Sent right after CONNECT, it waits for the connection rather than failing.
         if (!awaitConnected(20_000)) return Outcome(false, "not connected")
-        // Exit nodes arrive with the network map, a moment after Connected.
-        var exits: List<NbNetwork> = emptyList()
-        var match: NbNetwork? = null
-        for (attempt in 0 until 10) {
-            exits = runCatching { Netbird.networks() }.getOrDefault(emptyList()).filter { it.isExitNode }
-            if (target == null) break
-            match = findExitNode(exits, target, NetbirdState.status.value)
-            if (match != null) break
-            delay(1000)
-        }
+        val account = NetbirdState.status.value?.fullStatus?.localPeerState?.pubKey.orEmpty()
         if (target == null) {
-            val selected = exits.filter { it.selected }
-            if (selected.isNotEmpty()) Netbird.deselectNetworks(selected.map { it.id })
+            RouteState.select(context, account, "")
             return Outcome(true, "exit node off")
         }
-        val found = match ?: return Outcome(
-            false,
-            "no exit node \"$target\"" + if (exits.isEmpty()) "; none is offered" else "; offered: ${exits.joinToString { it.id }}"
-        )
-        // For an exit node the daemon drops the one selected before.
-        if (!found.selected) Netbird.selectNetworks(listOf(found.id))
-        return Outcome(true, "exit node ${found.id}")
+        // The network map can arrive shortly after Connected.
+        repeat(10) { attempt ->
+            val exits = Netbird.networks().filter { it.isExitNode }
+            val found = findExitNode(exits, target, NetbirdState.status.value)
+            if (found != null) {
+                RouteState.select(context, account, found.id)
+                return Outcome(true, "exit node ${found.id}")
+            }
+            if (attempt < 9) delay(1000)
+        }
+        return Outcome(false, "exit node missing or ambiguous")
     }
 
-    /**
-     * The exit node [target] names: an exit node's own name first, then a
-     * peer's (name, FQDN, NetBird IP). ListNetworks says nothing of routing
-     * peers and a peer lists only the routes chosen through it, so an unused
-     * exit node is found by its peer only when its name carries the peer's
-     * (exit-laptop for laptop).
-     */
+    /** Prefer the exact route ID. Resolve a peer only if it identifies one route. */
     internal fun findExitNode(exits: List<NbNetwork>, target: String, status: NbStatus?): NbNetwork? {
         val t = target.trim().trimEnd('.')
-        exits.firstOrNull { it.id.equals(t, ignoreCase = true) }?.let { return it }
-        val peer = status?.fullStatus?.peers?.firstOrNull { p ->
+        exits.singleOrNull { it.id == t }?.let { return it }
+        exits.singleOrNull { it.id.equals(t, ignoreCase = true) }?.let { return it }
+        val peer = status?.fullStatus?.peers?.singleOrNull { p ->
             p.fqdn.trimEnd('.').equals(t, ignoreCase = true) || p.shortName.equals(t, ignoreCase = true) ||
                 p.address == t || (p.ipv6Address.isNotEmpty() && p.ipv6Address.equals(t, ignoreCase = true))
         } ?: return null
-        exits.firstOrNull { it.selected && it.routedBy(peer) }?.let { return it }
-        val name = peer.shortName.lowercase()
-        return exits.filter { name in it.id.lowercase() }.singleOrNull()
+        return exits.singleOrNull { (it.routingPeers.isNotEmpty() || it.selected) && it.routedBy(peer) }
     }
 
     /** Profiles live in the daemon: a stopped BirdSocks is started to switch. */
@@ -377,31 +376,49 @@ object Automation {
         return Outcome(true, "account ${profile.name}")
     }
 
-    /** As Settings → Tunnel mode does it: the VPN follows the running daemon. */
+    internal fun tunAutomationRefusal(enabled: Boolean, root: Boolean, consent: Boolean?): Int? = when {
+        !enabled -> null
+        root -> R.string.route_tun_root
+        consent != true -> R.string.nb_tun_denied
+        else -> null
+    }
+
+    /** Broadcasts and app functions cannot grant consent. Never enable Root on their behalf. */
     private fun setTun(context: Context, on: Boolean): Outcome {
+        val root = GlobalSettings.isTunRoot(context)
+        val consent = if (on && !root) runCatching { VpnService.prepare(context) == null }.getOrNull() else null
+        tunAutomationRefusal(on, root, consent)?.let { return Outcome(false, context.getString(it)) }
         if (!on) {
             GlobalSettings.setTunModeEnabled(context, false)
+            TunVpnService.clearConsentNotice(context)
             TunVpnService.stop(waitMs = 0)
             return Outcome(true, "VPN mode off")
         }
         if (!TunVpnService.isAvailable(context)) return Outcome(false, "VPN mode is unavailable in this build")
         GlobalSettings.setTunModeEnabled(context, true)
         TunVpnService.clearConsentNotice(context)
-        // Without the VPN permission this posts the notification that asks for it.
         TunVpnService.start(context)
-        val consent = VpnService.prepare(context) == null
-        return Outcome(true, if (consent) "VPN mode on" else "VPN mode on; the VPN permission is asked for in a notification")
+        return Outcome(true, "VPN mode on")
+    }
+
+    internal fun serverModeAllowed(mode: String, proxy: ControlProxyDraft): Boolean = when (mode) {
+        GlobalSettings.CONTROL_DIRECT, GlobalSettings.CONTROL_BYEDPI -> true
+        GlobalSettings.CONTROL_PROXY -> proxy.valid
+        else -> false
     }
 
     /** A start option: saved, and the daemon restarted when it runs, as the restart banner does. */
     private fun setServerConnection(context: Context, command: Command.ServerConnection): Outcome {
+        val proxy = ControlProxyDraft(
+            GlobalSettings.getControlProxyType(context), GlobalSettings.getControlProxyHost(context),
+            GlobalSettings.getControlProxyPort(context), GlobalSettings.getControlProxyUser(context),
+            GlobalSettings.getControlProxyPass(context)
+        )
+        if (!serverModeAllowed(command.mode, proxy)) return Outcome(false, context.getString(R.string.route_bad_proxy))
         GlobalSettings.setControlMode(context, command.mode)
         command.byeDpiFlags?.let { GlobalSettings.setByeDpiFlags(context, it) }
-        val note = if (command.mode == GlobalSettings.CONTROL_PROXY && GlobalSettings.getControlProxyHost(context).isBlank()) {
-            "; no proxy is set in Settings, so it goes direct"
-        } else ""
-        if (NetbirdState.daemon.value == NetbirdState.Daemon.Stopped) return Outcome(true, "server connection ${command.mode}$note")
-        return restart(context).takeIf { !it.ok } ?: Outcome(true, "server connection ${command.mode}, restarting$note")
+        if (NetbirdState.daemon.value == NetbirdState.Daemon.Stopped) return Outcome(true, "server connection ${command.mode}")
+        return restart(context).takeIf { !it.ok } ?: Outcome(true, "server connection ${command.mode}, restarting")
     }
 
     // --- Status ---
@@ -410,13 +427,18 @@ object Automation {
     suspend fun statusExtras(context: Context): Bundle {
         val daemon = NetbirdState.daemon.value
         val status = NetbirdState.status.value
+        val profile = NetbirdState.profile.value
+        val owner = status?.fullStatus?.localPeerState?.pubKey.orEmpty()
+        val snapshot = RouteState.snapshot.value.forOwner(owner, profile)
         val exit = if (status?.state == NbConnState.Connected) {
-            runCatching { Netbird.networks().firstOrNull { it.isExitNode && it.selected }?.id }.getOrNull().orEmpty()
+            if (snapshot.failed || snapshot.revision != status.fullStatus.networksRevision) RouteState.refresh()
+            RouteState.snapshot.value.forOwner(owner, profile).routes.orEmpty()
+                .firstOrNull { it.isExitNode && it.selected }?.id.orEmpty()
         } else ""
         return Bundle().apply {
             putBoolean("running", daemon == NetbirdState.Daemon.Running)
             putString("state", stateName(daemon, status))
-            putString("profile", NetbirdState.profile.value.orEmpty())
+            putString("profile", profile.orEmpty())
             putString("exit_node", exit)
             putBoolean("tun", TunVpnService.running.value)
             putString("ip", status?.fullStatus?.localPeerState?.address.orEmpty())
@@ -429,7 +451,7 @@ object Automation {
 
     private fun send(context: Context, pkg: String, extras: Bundle) {
         runCatching { context.sendBroadcast(Intent(ACTION_STATUS_CHANGED).setPackage(pkg).putExtras(extras)) }
-            .onFailure { Log.w(TAG, "status to $pkg: ${it.message}") }
+            .onFailure { log("WARN", "status delivery failed") }
     }
 
     @Suppress("DEPRECATION") // the flags overload is API 33
@@ -447,8 +469,11 @@ object Automation {
         val app = context.applicationContext
         if (statusReceiver(app).isEmpty() || !watching.compareAndSet(false, true)) return
         BirdSocksApp.scope.launch {
-            combine(NetbirdState.daemon, NetbirdState.status, NetbirdState.profile, TunVpnService.running) { daemon, status, profile, tun ->
-                listOf(stateName(daemon, status), profile, tun, status?.fullStatus?.peers?.firstOrNull { it.isExitNode }?.fqdn)
+            combine(NetbirdState.daemon, NetbirdState.status, NetbirdState.profile, TunVpnService.running, RouteState.snapshot) {
+                daemon, status, profile, tun, snapshot ->
+                val owner = status?.fullStatus?.localPeerState?.pubKey.orEmpty()
+                val exit = snapshot.forOwner(owner, profile).routes?.firstOrNull { it.isExitNode && it.selected }
+                listOf(stateName(daemon, status), profile, tun, exit?.id)
             }
                 .distinctUntilChanged()
                 // What is there when watching starts was just sent, or nobody asked yet.
@@ -467,15 +492,15 @@ object Automation {
     /** What a command is, for the log. */
     fun describe(command: Command): String = when (command) {
         is Command.Status -> "GET_STATUS"
-        is Command.ExitNode -> "SET_EXIT_NODE ${command.target ?: "none"}"
-        is Command.Account -> "SWITCH_ACCOUNT ${command.name}"
+        is Command.ExitNode -> "SET_EXIT_NODE"
+        is Command.Account -> "SWITCH_ACCOUNT"
         is Command.Tun -> "SET_TUN ${command.on}"
         is Command.ServerConnection -> "SET_SERVER_CONNECTION ${command.mode}"
         else -> command.toString().uppercase()
     }
 
     fun log(level: String, message: String) {
-        Log.i(TAG, message)
         runCatching { Appctr.logAndroid(level, "CORE", "Automation: $message") }
+            .onFailure { if (level == "WARN") Log.w(TAG, message) else Log.i(TAG, message) }
     }
 }

@@ -1,0 +1,28 @@
+<resources>
+    <string name="peer_pq_mlkem_mode">ML-KEM · %1$s</string>
+    <string name="peer_pq_local">Post-quantum mode on this device</string>
+    <string name="peer_pq_key">Post-quantum key</string>
+    <string name="peer_pq_confirmed">PQ confirmed</string>
+    <string name="peer_pq_confirmed_detail">NetBird reports a post-quantum key for this connection.</string>
+    <string name="peer_pq_unconfirmed">PQ unconfirmed</string>
+    <string name="peer_pq_unconfirmed_detail">NetBird has not confirmed a post-quantum key. The exchange may still be in progress.</string>
+    <string name="peer_pq_disconnected">PQ · No connection</string>
+    <string name="peer_pq_disconnected_detail">Key status is available when the peer connects.</string>
+    <string name="peer_pq_summary">PQ confirmed for %1$d of %2$d connected</string>
+    <string name="peer_pq_no_connections">No connected peers</string>
+    <string name="peer_pq_unavailable">PQ status unknown</string>
+    <string name="peer_pq_unavailable_detail">No active post-quantum mechanism was reported for this node.</string>
+    <string name="rp_installed">Key installed</string>
+    <string name="rp_installed_detail">Waiting for a new WireGuard handshake to confirm the installed key.</string>
+    <string name="rp_expired">Key expired</string>
+    <string name="rp_expired_detail">Rosenpass did not renew the key in time. Waiting for another exchange.</string>
+    <string name="rp_failed">Key update failed</string>
+    <string name="rp_failed_detail">The daemon could not apply the new key. Check the connection and the peer settings.</string>
+    <string name="rp_rotating_summary">PQ · Rotating %1$d · Confirmed %2$d/%3$d</string>
+    <string name="rp_rotating">PQ · Key rotation</string>
+    <string name="rp_rotating_detail">Rosenpass is running. WireGuard confirmed the previous key. The new key is installed and awaits a new handshake.</string>
+    <string name="rp_previous_handshake">Previous key confirmed</string>
+    <string name="rp_latest_handshake">Current key confirmed</string>
+    <string name="rp_updated">Last key installation</string>
+    <string name="ins_rp_summary">Rosenpass · %1$s · Confirmed %2$d/%3$d. Awaiting handshake %4$d · Rotating %7$d · Expired %5$d · Failed %6$d</string>
+</resources>

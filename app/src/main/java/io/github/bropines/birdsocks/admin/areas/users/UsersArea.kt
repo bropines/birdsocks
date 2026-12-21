@@ -220,6 +220,7 @@ internal fun UserSheet(host: AdminHost, user: ApiUser, all: List<ApiUser>, onDis
     val names: (List<String>) -> List<String> = { MemberOptions.labels(groupOptions, it) }
 
     AdminDetailSheet(
+        paneKey = user.id,
         title = UserChanges.displayName(user),
         subtitle = user.email.takeIf { it != user.name },
         onDismiss = onDismiss,

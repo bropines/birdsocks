@@ -53,7 +53,8 @@ import io.github.bropines.birdsocks.core.Netbird
 import io.github.bropines.birdsocks.core.NetbirdState
 import io.github.bropines.birdsocks.core.PeerSwipe
 import io.github.bropines.birdsocks.core.PredictiveBackContainer
-import io.github.bropines.birdsocks.core.SlidingSegmentedChips
+import io.github.bropines.birdsocks.core.ScrollableSlidingSegmentedChips
+import io.github.bropines.birdsocks.core.SegmentedChipItem
 import io.github.bropines.birdsocks.core.wrapContextWithLocale
 import io.github.bropines.birdsocks.models.NbLocalPeer
 import io.github.bropines.birdsocks.models.NbPeer
@@ -72,7 +73,7 @@ class PeersActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { BirdSocksTheme { PeersScreen(onBack = { finish() }) } }
+        setContent { BirdSocksTheme { PeersScreen(onBack = { finish() }, initialKey = intent.getStringExtra("peer_key")) } }
     }
 }
 
@@ -111,7 +112,7 @@ private fun NbPeer.matches(query: String) =
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PeersScreen(onBack: () -> Unit) {
+fun PeersScreen(onBack: () -> Unit, initialKey: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // A preview hands in the network to draw, and maybe the sheet to open; see LocalDemo.
@@ -124,10 +125,10 @@ fun PeersScreen(onBack: () -> Unit) {
     // The stream speaks when a peer's state moves; byte counters, latency and handshakes move
     // without it, so a visible list re-reads them every few seconds. The last answer wins,
     // whichever of the two it came from.
-    var latest by remember { mutableStateOf(streamed) }
+    var latest by remember(profile) { mutableStateOf(streamed) }
     LaunchedEffect(streamed) { latest = streamed }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(running, lifecycle) {
+    LaunchedEffect(running, lifecycle, profile) {
         if (!running || demo != null) return@LaunchedEffect
         // Only while the screen is in front: nobody reads a list in the back stack.
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -148,15 +149,7 @@ fun PeersScreen(onBack: () -> Unit) {
     }
 
     var query by rememberSaveable { mutableStateOf("") }
-    val pager = rememberPagerState(initialPage = remember { storedPeerFilter(context).ordinal }) { PeerFilter.entries.size }
-    LaunchedEffect(pager) {
-        // Where a swipe or a tap settles is kept for the next visit; the first value is only
-        // where the pager opened.
-        snapshotFlow { pager.settledPage }.drop(1).collect { page ->
-            GlobalSettings.setString(context, PEERS_FILTER_PREF, PeerFilter.entries[page].name)
-        }
-    }
-    var openKey by rememberSaveable { mutableStateOf(demo?.openPeer) }
+    var openKey by rememberSaveable(profile) { mutableStateOf(demo?.openPeer ?: initialKey) }
     // The peer whose "Copy as…" is open, from a long press on its row: its name and forms.
     var copyAs by remember { mutableStateOf<Pair<String, List<PeerCopyForm>>?>(null) }
     val clipboard = LocalClipboard.current
@@ -220,7 +213,7 @@ fun PeersScreen(onBack: () -> Unit) {
     val searchPinned = query.isNotEmpty()
     LaunchedEffect(searchPinned) { if (searchPinned && reveal.fraction < 1f) reveal.animateTo(1f) }
 
-    val status = latest
+    val status = latest?.forPeerDisplay(running)
     val fs = status?.fullStatus
     val lazy = fs?.lazyConnectionEnabled == true
     // Connected first, then connecting, then idle; by name within each.
@@ -228,6 +221,18 @@ fun PeersScreen(onBack: () -> Unit) {
         fs?.peers.orEmpty().sortedWith(compareBy<NbPeer> { it.conn.ordinal }.thenBy { it.shortName.lowercase() })
     }
     val matching = remember(peers, query) { if (query.isBlank()) peers else peers.filter { it.matches(query) } }
+    val filters = remember(peers) { PeerFilter.entries.filter { it == PeerFilter.All || peers.any(it::admits) } }
+    val rows = remember(matching, filters) { filters.associateWith { filter -> matching.filter(filter::admits) } }
+    var selectedFilter by rememberSaveable { mutableStateOf(storedPeerFilter(context)) }
+    val pager = key(filters) {
+        rememberPagerState(initialPage = filters.indexOf(selectedFilter).coerceAtLeast(0)) { filters.size }
+    }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.drop(1).collect { page ->
+            selectedFilter = filters[page]
+            GlobalSettings.setString(context, PEERS_FILTER_PREF, selectedFilter.name)
+        }
+    }
     // This device, while it has an address and the search leaves it on screen. The row and
     // the sheet's page turn both read this one value, so a search that hides the row also
     // keeps the sheet from paging onto a device that is not in the list behind it.
@@ -243,7 +248,44 @@ fun PeersScreen(onBack: () -> Unit) {
     /** What the sheet pages through on a filter's page: the list behind it, in its order. */
     fun pagesOf(filter: PeerFilter): List<PeerPage> =
         listOfNotNull(status?.takeIf { selfShown != null && filter == PeerFilter.All }?.let { PeerPage.Self(it, dnsLabels) }) +
-            matching.filter(filter::admits).map { PeerPage.Peer(it, lazy) }
+            rows.getValue(filter).map { PeerPage.Peer(it, lazy, fs?.localPeerState) }
+
+    val window = rememberWindowLayout()
+    val split = running && (window.listDetail || window.fold is Fold.Horizontal)
+    val details: @Composable () -> Unit = {
+        val pages = pagesOf(filters[pager.currentPage])
+        val selected = if (split) openKey?.takeIf { k -> pages.any { it.key == k } } ?: pages.firstOrNull()?.key else openKey
+        if (split && selected == null) {
+            EmptyState(Icons.Default.Devices, stringResource(R.string.nb_peers_empty), Modifier.fillMaxSize())
+        }
+        selected?.let { key ->
+            // The sheet pages through the list on screen, so the list stays here and the
+            // sheet borrows a window onto it. By key, not by object: every refresh replaces
+            // each peer with an equal-looking but unequal instance.
+            val index = pages.indexOfFirst { it.key == key }
+            // A refresh or a search can take the open page out of the list behind the sheet:
+            // then it is the only page there is, as long as the daemon still reports it.
+            val alone = if (index >= 0) null else when (key) {
+                SELF_PAGE_KEY -> status?.takeIf { it.fullStatus.localPeerState.address.isNotEmpty() }?.let { PeerPage.Self(it, dnsLabels) }
+                else -> peers.firstOrNull { it.pubKey == key }?.let { PeerPage.Peer(it, lazy, fs?.localPeerState) }
+            }
+            if (index < 0 && alone == null) {
+                // Gone from the network, or the daemon stopped: nothing left to show.
+                LaunchedEffect(key) { openKey = null }
+            } else {
+                PeerDetailsModal(
+                    peerAt = { offset -> if (index < 0) alone?.takeIf { offset == 0 } else pages.getOrNull(index + offset) },
+                    // From the daemon, not from the row: a search that hides this device's row
+                    // does not change which address the connections leave from.
+                    selfAddress = fs?.localPeerState?.address.orEmpty(),
+                    nowMillis = nowMillis,
+                    onDismiss = { openKey = null },
+                    onSelectPage = { openKey = it.key },
+                    inlineDetails = split,
+                )
+            }
+        }
+    }
 
     PredictiveBackContainer(
         onBack = onBack,
@@ -255,6 +297,9 @@ fun PeersScreen(onBack: () -> Unit) {
             Column {
                 AppTopBar(
                     title = stringResource(R.string.nb_menu_peers),
+                    subtitle = if (running && fs != null && (fs.localPeerState.mlkemEnabled || fs.localPeerState.showRosenpass)) {
+                        remember(context, fs) { context.protectionSummary(fs) }
+                    } else null,
                     onBack = onBack,
                     actions = {
                         if (running) {
@@ -275,7 +320,7 @@ fun PeersScreen(onBack: () -> Unit) {
                             }
                             // The one way to reload, and the sign that a reload is running.
                             IconButton(onClick = { refresh() }, enabled = !refreshing) {
-                                if (refreshing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                if (refreshing) ButtonBusyIndicator(20.dp)
                                 else Icon(Icons.Default.Refresh, stringResource(R.string.nb_peers_refresh))
                             }
                         }
@@ -319,22 +364,25 @@ fun PeersScreen(onBack: () -> Unit) {
                 }
             }
         }) { padding ->
-            // Held to a readable width on a tablet; see ReadableWidth.
-            ReadableWidth {
-                Column(Modifier.padding(padding).fillMaxSize()) {
+            AdaptivePanes(window, padding, split, list = true, secondary = details) {
+                Column(Modifier.fillMaxSize()) {
                     if (!running) {
                         DaemonStoppedState(onStarted = { refresh() })
                     } else {
                         if (lazy) {
                             HelpText(stringResource(R.string.nb_peers_lazy), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                         }
-                        SlidingSegmentedChips(
-                            options = listOf(
-                                stringResource(R.string.nb_peers_filter_all),
-                                stringResource(R.string.nb_peers_filter_connected),
-                                stringResource(R.string.nb_peers_filter_connecting),
-                                stringResource(R.string.nb_peers_filter_idle)
-                            ),
+                        ScrollableSlidingSegmentedChips(
+                            items = filters.map { filter ->
+                                val label = when (filter) {
+                                    PeerFilter.All -> R.string.nb_peers_filter_all
+                                    PeerFilter.Connected -> R.string.nb_peers_filter_connected
+                                    PeerFilter.Connecting -> R.string.nb_peers_filter_connecting
+                                    PeerFilter.Idle -> R.string.nb_peers_filter_idle
+                                }
+                                SegmentedChipItem(stringResource(label), count = rows.getValue(filter).size +
+                                    if (filter == PeerFilter.All && selfShown != null) 1 else 0)
+                            },
                             selectedIndex = pager.currentPage,
                             onOptionSelected = { scope.launch { pager.animateScrollToPage(it) } },
                             positionOffset = pager.currentPage + pager.currentPageOffsetFraction,
@@ -344,8 +392,8 @@ fun PeersScreen(onBack: () -> Unit) {
                         // under the finger.
                         Box(Modifier.fillMaxSize()) {
                             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().nestedScroll(reveal.connection)) { index ->
-                                val filter = PeerFilter.entries[index]
-                                val list = matching.filter(filter::admits)
+                                val filter = filters[index]
+                                val list = rows.getValue(filter)
                                 val self = selfShown?.takeIf { filter == PeerFilter.All }
                                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp)) {
                                     if (self != null) {
@@ -375,6 +423,7 @@ fun PeersScreen(onBack: () -> Unit) {
                                             PeerItem(
                                                 peer,
                                                 nowMillis,
+                                                local = fs?.localPeerState,
                                                 modifier = Modifier,
                                                 onLongClick = { copyAs = peer.shortName to peerCopyForms(peer.shortName, peer.fqdn, peer.address, peer.ipv6Address) }
                                             ) { openKey = peer.pubKey }
@@ -425,33 +474,7 @@ fun PeersScreen(onBack: () -> Unit) {
             PeerCopyAsSheet(title = title, forms = forms, onDismiss = { copyAs = null })
         }
 
-        openKey?.let { key ->
-            // The sheet pages through the list on screen, so the list stays here and the
-            // sheet borrows a window onto it. By key, not by object: every refresh replaces
-            // each peer with an equal-looking but unequal instance.
-            val pages = pagesOf(PeerFilter.entries[pager.currentPage])
-            val index = pages.indexOfFirst { it.key == key }
-            // A refresh or a search can take the open page out of the list behind the sheet:
-            // then it is the only page there is, as long as the daemon still reports it.
-            val alone = if (index >= 0) null else when (key) {
-                SELF_PAGE_KEY -> status?.takeIf { it.fullStatus.localPeerState.address.isNotEmpty() }?.let { PeerPage.Self(it, dnsLabels) }
-                else -> peers.firstOrNull { it.pubKey == key }?.let { PeerPage.Peer(it, lazy) }
-            }
-            if (index < 0 && alone == null) {
-                // Gone from the network, or the daemon stopped: nothing left to show.
-                LaunchedEffect(key) { openKey = null }
-            } else {
-                PeerDetailsModal(
-                    peerAt = { offset -> if (index < 0) alone?.takeIf { offset == 0 } else pages.getOrNull(index + offset) },
-                    // From the daemon, not from the row: a search that hides this device's row
-                    // does not change which address the connections leave from.
-                    selfAddress = fs?.localPeerState?.address.orEmpty(),
-                    nowMillis = nowMillis,
-                    onDismiss = { openKey = null },
-                    onSelectPage = { openKey = it.key }
-                )
-            }
-        }
+        if (!split && openKey != null) details()
     }
 }
 

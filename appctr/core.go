@@ -375,10 +375,30 @@ var daemonLine = regexp.MustCompile(`^\S+T\S+\s+(TRAC|DEBG|INFO|WARN|ERRO|FATL|P
 // pipeDaemonLog files every daemon line under NETBIRD in the Logs screen,
 // with the level the line carries.
 func pipeDaemonLog(r io.Reader) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	for sc.Scan() {
-		line := sc.Text()
+	reader := bufio.NewReaderSize(r, 64*1024)
+	for {
+		fragment, more, err := reader.ReadLine()
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				slog.Warn("daemon log stream interrupted")
+			}
+			return
+		}
+		line := string(fragment)
+		// Drain the entire record even when it exceeds the capture limit.
+		for more {
+			fragment, more, err = reader.ReadLine()
+			if err != nil {
+				break
+			}
+			if len(line) <= 1<<20 {
+				line += string(fragment)
+			}
+		}
+		if len(line) > 1<<20 {
+			slog.Warn("oversized daemon log record omitted", "src", "daemon")
+			continue
+		}
 		level := slog.LevelInfo
 		if strings.HasPrefix(line, "panic:") || strings.HasPrefix(line, "fatal error:") {
 			level = slog.LevelError
@@ -402,6 +422,18 @@ func ownPorts(opt *StartOptions) string {
 	ports := []string{strconv.Itoa(opt.SocksPort)}
 	if _, p, err := net.SplitHostPort(opt.DNSProxy); err == nil {
 		ports = append(ports, p)
+	}
+	for _, line := range strings.Split(opt.Env, "\n") {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		if key != "NB_BIRDSOCKS_EXTRA_SOCKS" && key != "NB_BIRDSOCKS_HTTP_PORT" {
+			continue
+		}
+		for _, entry := range strings.Split(value, ",") {
+			port, _, _ := strings.Cut(strings.TrimSpace(entry), ":")
+			if n, err := strconv.ParseUint(port, 10, 16); err == nil && n > 0 {
+				ports = append(ports, strconv.FormatUint(n, 10))
+			}
+		}
 	}
 	return strings.Join(ports, ",")
 }

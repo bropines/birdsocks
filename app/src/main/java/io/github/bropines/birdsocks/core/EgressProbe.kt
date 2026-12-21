@@ -22,9 +22,12 @@ object EgressProbe {
     private const val TIMEOUT_MS = 8_000
 
     /** True when any target accepts a connection through the proxy. */
-    suspend fun internetThroughProxy(context: Context): Boolean = coroutineScope {
-        val host = if (GlobalSettings.isSocksLanShared(context)) NetAddr.LOOPBACK_V4 else GlobalSettings.getSocksHost(context)
-        val port = GlobalSettings.getSocksPort(context)
+    suspend fun internetThroughProxy(context: Context): Boolean? = coroutineScope {
+        if (!GlobalSettings.isExitCardProbeEnabled(context)) return@coroutineScope null
+        val address = GlobalSettings.getSocksAddress(context)
+        if (!GlobalSettings.isLoopbackAddress(address)) return@coroutineScope null
+        val host = if (GlobalSettings.isSocksLanShared(context)) NetAddr.LOOPBACK_V4 else NetAddr.host(address)
+        val port = NetAddr.port(address) ?: return@coroutineScope null
         val user = GlobalSettings.getSocksUser(context)
         val pass = GlobalSettings.getSocksPass(context)
         TARGETS.map { target -> async(Dispatchers.IO) { runCatching { connect(host, port, user, pass, target) }.getOrDefault(false) } }
@@ -42,8 +45,9 @@ object EgressProbe {
                 out.write(byteArrayOf(5, 1, if (auth) 2 else 0))
                 if (inp.readByte().toInt() != 5) return@withContext false
                 when (inp.readByte().toInt()) {
-                    0 -> Unit
+                    0 -> if (auth) return@withContext false
                     2 -> {
+                        if (!auth) return@withContext false
                         val u = user.toByteArray()
                         val p = pass.toByteArray()
                         out.write(byteArrayOf(1, u.size.toByte()) + u + byteArrayOf(p.size.toByte()) + p)

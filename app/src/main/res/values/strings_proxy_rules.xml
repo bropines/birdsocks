@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="proxy_rules_section">Routing</string>
+    <string name="proxy_rules_title">Proxy ports and domain rules</string>
+    <string name="proxy_rules_desc">Add local SOCKS5 and HTTP CONNECT ports or choose a route for specific domains.</string>
+    <string name="search_kw_proxy_rules">extra ports, http connect, socks5, domain rules, subdomains, direct, netbird, egress, routing</string>
+    <string name="proxy_rules_summary">HTTP CONNECT: %1$s · Extra SOCKS5 ports: %2$d · Domain rules: %3$d</string>
+    <string name="proxy_rules_local">Extra ports listen only on 127.0.0.1, even with Wi-Fi sharing enabled. They use the main SOCKS5 credentials. Clear a field to disable it.</string>
+    <string name="proxy_rules_http">HTTP CONNECT port</string>
+    <string name="proxy_rules_socks">Extra SOCKS5 ports</string>
+    <string name="proxy_rules_domains">Domain rules</string>
+    <string name="proxy_rules_modes">Enter one port:mode per line. Use auto for domain rules, direct for the device network or netbird for NetBird only. The kill switch overrides all modes.</string>
+    <string name="proxy_rules_match">Enter one domain:mode per line. Rules cover subdomains. The most specific name wins. Main SOCKS5, HTTP CONNECT and auto ports apply rules only when the client sends a name instead of an IP address.</string>
+    <string name="proxy_rules_bad_http">Use a port from 1024 to 65535.</string>
+    <string name="proxy_rules_bad_socks">Use up to 8 unique ports from 1024 to 65535 with auto, direct or netbird. Example: 1081:direct</string>
+    <string name="proxy_rules_bad_domain">Use up to 256 unique domains with auto, direct or netbird. Example: example.org:netbird</string>
+    <string name="proxy_rules_conflict">Choose different ports for HTTP CONNECT, main SOCKS5 and each extra SOCKS5 proxy.</string>
+    <string name="proxy_qr_title">SOCKS5 QR code</string>
+    <string name="proxy_qr_local">This address works only on this device. To connect another device, enable sharing and select Wi-Fi.</string>
+    <string name="proxy_qr_credentials">The code includes your username and password. Anyone who scans it can read both.</string>
+    <string name="proxy_qr_show">Show code</string>
+    <string name="proxy_qr_too_long">The proxy link is too long to fit in a QR code.</string>
+</resources>

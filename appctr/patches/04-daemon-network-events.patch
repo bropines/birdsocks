@@ -30,3 +30,87 @@
 +func (s *Server) SetNetworkAvailable(available bool) {
 +	s.netEvents.SetNetworkAvailable(available)
 +}
+--- netbird_orig/client/server/network.go
++++ netbird_src/client/server/network.go
+@@ -108,6 +108,16 @@
+ 			Selected:    route.Selected,
+ 		}
+ 
++		// BirdSocks needs the candidate keys before selection, when the
++		// status stream has no installed route to identify a peer by.
++		for _, candidate := range routesMap[route.NetID] {
++			if candidate.Peer != "" {
++				pbRoute.RoutingPeers = append(pbRoute.RoutingPeers, candidate.Peer)
++			}
++		}
++		slices.Sort(pbRoute.RoutingPeers)
++		pbRoute.RoutingPeers = slices.Compact(pbRoute.RoutingPeers)
++
+ 		// Group resolved IPs by their parent domain
+ 		domainMap := map[domain.Domain][]string{}
+ 
+--- netbird_orig/client/proto/daemon.proto
++++ netbird_src/client/proto/daemon.proto
+@@ -597,6 +597,8 @@
+   bool selected = 3;
+   repeated string domains = 4;
+   map<string, IPList> resolvedIPs = 5;
++  // BirdSocks: all candidate routing peers, including deselected exit nodes.
++  repeated string routingPeers = 6;
+ }
+ 
+ // PortInfo, ForwardingRule and ForwardingRulesResponse are unused; the ingress
+--- netbird_orig/client/proto/daemon.pb.go
++++ netbird_src/client/proto/daemon.pb.go
+@@ -2991,12 +2991,14 @@
+ }
+ 
+ type Network struct {
+-	state         protoimpl.MessageState `protogen:"open.v1"`
+-	ID            string                 `protobuf:"bytes,1,opt,name=ID,proto3" json:"ID,omitempty"`
+-	Range         string                 `protobuf:"bytes,2,opt,name=range,proto3" json:"range,omitempty"`
+-	Selected      bool                   `protobuf:"varint,3,opt,name=selected,proto3" json:"selected,omitempty"`
+-	Domains       []string               `protobuf:"bytes,4,rep,name=domains,proto3" json:"domains,omitempty"`
+-	ResolvedIPs   map[string]*IPList     `protobuf:"bytes,5,rep,name=resolvedIPs,proto3" json:"resolvedIPs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
++	state       protoimpl.MessageState `protogen:"open.v1"`
++	ID          string                 `protobuf:"bytes,1,opt,name=ID,proto3" json:"ID,omitempty"`
++	Range       string                 `protobuf:"bytes,2,opt,name=range,proto3" json:"range,omitempty"`
++	Selected    bool                   `protobuf:"varint,3,opt,name=selected,proto3" json:"selected,omitempty"`
++	Domains     []string               `protobuf:"bytes,4,rep,name=domains,proto3" json:"domains,omitempty"`
++	ResolvedIPs map[string]*IPList     `protobuf:"bytes,5,rep,name=resolvedIPs,proto3" json:"resolvedIPs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
++	// BirdSocks: all candidate routing peers, including deselected exit nodes.
++	RoutingPeers  []string `protobuf:"bytes,6,rep,name=routingPeers,proto3" json:"routingPeers,omitempty"`
+ 	unknownFields protoimpl.UnknownFields
+ 	sizeCache     protoimpl.SizeCache
+ }
+@@ -3066,6 +3068,13 @@
+ 	return nil
+ }
+ 
++func (x *Network) GetRoutingPeers() []string {
++	if x != nil {
++		return x.RoutingPeers
++	}
++	return nil
++}
++
+ // PortInfo, ForwardingRule and ForwardingRulesResponse are unused; the ingress
+ // port-forwarding feature was discontinued.
+ //
+@@ -8139,13 +8148,14 @@
+ 	"\x03all\x18\x03 \x01(\bR\x03all\"\x18\n" +
+ 	"\x16SelectNetworksResponse\"\x1a\n" +
+ 	"\x06IPList\x12\x10\n" +
+-	"\x03ips\x18\x01 \x03(\tR\x03ips\"\xf9\x01\n" +
++	"\x03ips\x18\x01 \x03(\tR\x03ips\"\x9d\x02\n" +
+ 	"\aNetwork\x12\x0e\n" +
+ 	"\x02ID\x18\x01 \x01(\tR\x02ID\x12\x14\n" +
+ 	"\x05range\x18\x02 \x01(\tR\x05range\x12\x1a\n" +
+ 	"\bselected\x18\x03 \x01(\bR\bselected\x12\x18\n" +
+ 	"\adomains\x18\x04 \x03(\tR\adomains\x12B\n" +
+-	"\vresolvedIPs\x18\x05 \x03(\v2 .daemon.Network.ResolvedIPsEntryR\vresolvedIPs\x1aN\n" +
++	"\vresolvedIPs\x18\x05 \x03(\v2 .daemon.Network.ResolvedIPsEntryR\vresolvedIPs\x12\"\n" +
++	"\froutingPeers\x18\x06 \x03(\tR\froutingPeers\x1aN\n" +
+ 	"\x10ResolvedIPsEntry\x12\x10\n" +
+ 	"\x03key\x18\x01 \x01(\tR\x03key\x12$\n" +
+ 	"\x05value\x18\x02 \x01(\v2\x0e.daemon.IPListR\x05value:\x028\x01\"\x96\x01\n" +

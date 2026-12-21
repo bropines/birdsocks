@@ -35,11 +35,11 @@
     <string name="search_kw_psk">psk, общий ключ, общий секрет, ключ wireguard</string>
 
     <!-- Режим туннеля -->
-    <string name="search_kw_tunnel_mode">впн, vpn, tun, прокси, рут, root, magisk, kernelsu, режим, kill switch, постоянный vpn</string>
+    <string name="search_kw_tunnel_mode">впн, vpn, tun, прокси, рут, root, magisk, kernelsu, режим, постоянный vpn</string>
     <string name="search_kw_tun_engine">нативный, hev, hev-socks5-tunnel, через прокси, tun2socks, движок</string>
     <string name="search_kw_tun_route_all">весь трафик, полный туннель, маршрут по умолчанию, 0.0.0.0/0, всё через vpn</string>
     <string name="search_kw_tun_ipv6">ipv6, айпи6, ::/0, утечка ipv6</string>
-    <string name="search_kw_tun_excluded_apps">раздельное туннелирование, исключения, приложения в обход, список приложений, мимо vpn</string>
+    <string name="search_kw_tun_excluded_apps">только выбранные, приложения в vpn, раздельное туннелирование, исключения, приложения в обход, список приложений, мимо vpn</string>
     <string name="search_kw_tun_excluded_cidrs">раздельное туннелирование, исключить подсети, диапазоны, cidr, локальная сеть мимо vpn</string>
     <string name="search_kw_tun_address">адрес интерфейса, ip туннеля, 198.18.0.1, ip vpn</string>
     <string name="search_kw_tun_proxy_listeners">локальные прокси, socks5, адрес прослушивания, настройки прокси</string>
@@ -49,7 +49,7 @@
     <string name="search_kw_socks_address">порт socks, порт прокси, адрес прослушивания, 127.0.0.1, 1080, порт</string>
     <string name="search_kw_socks_username">логин, пользователь, авторизация прокси, учётные данные</string>
     <string name="search_kw_socks_password">пароль прокси, секрет, авторизация прокси, учётные данные</string>
-    <string name="search_kw_socks_link">ссылка, поделиться, nekobox, v2rayng, sagernet, импорт прокси, буфер обмена</string>
+    <string name="search_kw_socks_link">ссылка, поделиться, nekobox, v2rayng, sagernet, импорт прокси, буфер обмена, qr-код</string>
     <string name="search_kw_socks_lan">вайфай, вай фай, wifi, точка доступа, хотспот, раздача, другие устройства, 0.0.0.0</string>
 
     <!-- DNS -->
@@ -62,6 +62,8 @@
 
     <!-- Доступ к телефону -->
     <string name="search_kw_inbound_access">входящие, входящие подключения, ssh на телефон, доступ к телефону, сервисы телефона</string>
+    <string name="search_kw_mlkem">млкем, постквантовый, обмен ключами, строгий режим, гибкий режим, совместимый режим, квантовое шифрование, розенпасс</string>
+    <string name="search_kw_rp_guard">строгий Rosenpass, розенпасс, блокировать трафик до подтверждения ключа, подтверждение ключа, блокировка трафика</string>
     <string name="search_kw_block_inbound">файрвол, брандмауэр, запретить входящие, блокировка подключений, невидимость</string>
     <string name="search_kw_publish">проброс порта, публичный адрес, опубликовать, обратный прокси, ngrok, выставить наружу</string>
 
@@ -128,4 +130,8 @@
     <string name="search_kw_gestures_back">предпросмотр, жест назад, анимация, свайп назад, возврат</string>
     <string name="search_kw_gesture_peer">смахивание, свайп, жесты, узел, копировать ip, подробности</string>
     <string name="search_kw_gesture_status">смахивание, свайп, жесты, карточка статуса, сменить аккаунт, переподключить</string>
+    <string name="search_kw_network_profiles">SSID, Wi-Fi, мобильная сеть, автоматический выбор выходного узла, профили сети, задержка, Ethernet</string>
+    <string name="search_kw_exit_failover">резервирование, резервный узел, отказоустойчивость, автоматический возврат</string>
+    <string name="search_kw_exit_decisions">журнал решений, история переключений, смена выхода, журнал выбора узла</string>
+    <string name="search_kw_exit_kill_switch">kill switch, блокировка, выходной узел, запрет прямого соединения, утечка</string>
 </resources>

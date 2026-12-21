@@ -108,7 +108,7 @@ fun SwipeActionBox(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    if (toEnd == null && toStart == null) {
+    if ((toEnd == null && toStart == null) || isTv) {
         Box(modifier) { content() }
         return
     }

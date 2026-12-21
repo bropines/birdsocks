@@ -1,6 +1,11 @@
 package io.github.bropines.birdsocks.ui
 
 import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.focusGroup
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.res.stringResource
+import io.github.bropines.birdsocks.R
 import android.content.res.Configuration
 import android.content.res.Resources
 import androidx.compose.foundation.layout.Arrangement
@@ -68,7 +73,30 @@ fun AppModalSheet(
     properties: ModalBottomSheetProperties = ModalBottomSheetDefaults.properties,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val locals = rememberSheetParentLocals()
+    val locals = rememberWindowParentLocals()
+    val entry = rememberWindowEntry()
+    if (entry != null) {
+        // A D-pad scrolling the list must not drag its sheet off the display.
+        ModalBottomSheet(
+            onDismissRequest = onDismissRequest,
+            modifier = modifier.padding(LocalTvSafeArea.current),
+            sheetState = sheetState,
+            properties = properties,
+            sheetGesturesEnabled = false,
+            dragHandle = null,
+            shape = MaterialTheme.shapes.extraLarge,
+            contentWindowInsets = { WindowInsets(0) },
+        ) {
+            locals.Provide {
+                Spacer(Modifier.height(20.dp))
+                BoundedSheetContent {
+                    Column(Modifier.tvWindowEntered(entry).tvEntryPoint(entry).focusGroup(), content = content)
+                    TvWindowEntry(entry)
+                }
+            }
+        }
+        return
+    }
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
@@ -105,7 +133,7 @@ fun SheetHeader(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     onClose: (() -> Unit)? = null,
-    closeContentDescription: String = "Close",
+    closeContentDescription: String = stringResource(R.string.action_close),
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
@@ -152,10 +180,12 @@ fun SheetScrollBody(
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(12.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val scroll = rememberScrollState()
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .tvScrollPastStops(scroll)
+            .verticalScroll(scroll)
             .padding(contentPadding),
         verticalArrangement = verticalArrangement,
         content = content,
@@ -209,14 +239,14 @@ private fun BoundedSheetContent(content: @Composable ColumnScope.() -> Unit) {
     val statusBar = WindowInsets.statusBars.getTop(density)
     val ceiling = with(density) { (window - statusBar).toDp() } - SHEET_TOP_ROOM
     Column(
-        modifier = if (window > 0) Modifier.heightIn(max = ceiling) else Modifier,
+        modifier = if (window > 0) Modifier.heightIn(max = ceiling.coerceAtLeast(0.dp)) else Modifier,
         content = content,
     )
 }
 
 private val SHEET_TOP_ROOM = 72.dp
 
-private class SheetParentLocals(
+private class WindowParentLocals(
     private val context: Context,
     private val configuration: Configuration,
     private val resources: Resources,
@@ -233,11 +263,41 @@ private class SheetParentLocals(
 }
 
 @Composable
-private fun rememberSheetParentLocals(): SheetParentLocals {
+private fun rememberWindowParentLocals(): WindowParentLocals {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val resources = LocalResources.current
     return remember(context, configuration, resources) {
-        SheetParentLocals(context, configuration, resources)
+        WindowParentLocals(context, configuration, resources)
     }
+}
+
+/** All confirmation dialogs inherit the same language as sheets. On TV the safe action gets focus. */
+@Composable
+internal fun AppAlertDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+    icon: (@Composable () -> Unit)? = null,
+    title: @Composable () -> Unit,
+    text: @Composable () -> Unit,
+) {
+    val locals = rememberWindowParentLocals()
+    val entry = rememberWindowEntry()
+    AlertDialog(
+        modifier = Modifier.tvWindowEntered(entry),
+        onDismissRequest = onDismissRequest,
+        title = { locals.Provide(title) },
+        text = { locals.Provide(text) },
+        icon = if (icon == null) null else { { locals.Provide(icon) } },
+        confirmButton = {
+            Box(if (dismissButton == null) Modifier.tvEntryPoint(entry) else Modifier) {
+                locals.Provide(confirmButton)
+            }
+        },
+        dismissButton = if (dismissButton == null) null else {
+            { Box(Modifier.tvEntryPoint(entry)) { locals.Provide(dismissButton) } }
+        },
+    )
+    TvWindowEntry(entry)
 }

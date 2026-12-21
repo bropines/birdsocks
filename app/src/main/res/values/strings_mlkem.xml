@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nb_settings_mlkem">Post-quantum key exchange</string>
+    <string name="nb_settings_mlkem_desc">Choose one experimental mechanism for this profile, ML-KEM or Rosenpass.</string>
+    <string name="nb_settings_mlkem_off">Off</string>
+    <string name="nb_settings_mlkem_permissive">Flexible</string>
+    <string name="nb_settings_mlkem_strict">Strict</string>
+    <string name="mlkem_profile">Saved in this profile</string>
+    <string name="mlkem_effective">On this node now</string>
+    <string name="mlkem_unknown">Unavailable</string>
+    <string name="mlkem_compatibility">Hybrid X25519 + ML-KEM-1024 exchange for WireGuard peers. Flexible mode allows peers without ML-KEM.</string>
+    <string name="mlkem_policy">Device policy and daemon environment variables can override the profile. The management server can require ML-KEM, which takes precedence over Rosenpass.</string>
+    <string name="mlkem_mismatch">The running node reports a different mode.</string>
+    <string name="mlkem_confirm_body">Strict ML-KEM blocks traffic to each peer until the exchange succeeds. Peers without support and routes through them will be unreachable.</string>
+    <string name="pq_rp_help">Rosenpass requires the BirdSocks userspace network stack. Flexible mode allows peers without Rosenpass. Node status alone cannot confirm a successful key exchange with each peer.</string>
+    <string name="pq_rp_strict">Strict Rosenpass requires peer support. Incompatible peers and their routes may become unreachable. Traffic may flow before the key exchange completes.</string>
+    <string name="pq_conflict">Both mechanisms are enabled in the profile. Choose one or turn both off before saving.</string>
+    <string name="pq_both">ML-KEM + Rosenpass</string>
+    <string name="pq_confirm_title">Change key exchange?</string>
+    <string name="pq_confirm_change">Saved now — %1$s. After saving — %2$s. BirdSocks will reconnect this node.</string>
+    <string name="pq_confirm_switch">The previous mechanism will be disabled in this profile. Peers using it may disconnect.</string>
+    <string name="pq_confirm_off">This turns off both mechanisms in the profile. Policies may still enforce ML-KEM.</string>
+    <string name="pq_confirm">Save and reconnect</string>
+    <string name="pq_mode_label">%1$s · %2$s</string>
+    <string name="psk_configured">A key is set. Enter a replacement or remove the saved key.</string>
+    <string name="psk_remove">Remove key</string>
+    <string name="psk_remove_title">Remove the saved key?</string>
+    <string name="psk_remove_warning">Peers that require this key will no longer be reachable.</string>
+    <string name="mlkem_config_missing">Profile settings are currently unavailable.</string>
+    <string name="mlkem_reconnect">Changing mode reconnects this node</string>
+</resources>

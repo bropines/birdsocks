@@ -37,6 +37,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.github.bropines.birdsocks.R
+import io.github.bropines.birdsocks.admin.LocalAdminPane
+import io.github.bropines.birdsocks.admin.Show
 import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 
@@ -51,9 +53,18 @@ fun AdminDetailSheet(
     title: String,
     onDismiss: () -> Unit,
     subtitle: String? = null,
+    // Opt in for browsable objects only. Editors and reviews stay modal.
+    paneKey: Any? = null,
     badges: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val pane = LocalAdminPane.current
+    if (pane != null && paneKey != null) {
+        pane.Show(onDismiss) {
+            androidx.compose.runtime.key(paneKey) { DetailSheetBody(title, subtitle, badges, content) }
+        }
+        return
+    }
     AppModalSheet(onDismissRequest = onDismiss) {
         DetailSheetBody(title, subtitle, badges, content)
     }

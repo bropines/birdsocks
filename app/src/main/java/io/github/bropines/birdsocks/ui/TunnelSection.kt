@@ -18,7 +18,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,7 +39,6 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.VpnLock
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -106,7 +105,7 @@ private data class TunnelModeOption(
  * Its settings apply at once — a changed route set or exclusion list rebuilds the VPN.
  */
 @Composable
-fun ColumnScope.TunnelSettings(
+fun TunnelSettings(
     onOpenProxies: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -124,6 +123,9 @@ fun ColumnScope.TunnelSettings(
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
 
     var engine by remember { mutableStateOf(GlobalSettings.getTunEngine(context)) }
+    var vpnEngine by remember {
+        mutableStateOf(vpnTabEngine(engine, GlobalSettings.getString(context, VPN_TAB_ENGINE, "")))
+    }
     val rootMode = tunOn && engine == GlobalSettings.TUN_ENGINE_ROOT
     val socks5 = remember(lifecycle) { NetAddr.dialable(GlobalSettings.getSocksAddress(context)) }
     val scope = rememberCoroutineScope()
@@ -139,17 +141,18 @@ fun ColumnScope.TunnelSettings(
         tunOn = false
         TunVpnService.stop(waitMs = 0)
     }
-    /** VPN through Android's slot, once the slot warning and the consent are through; from Root, the native engine. */
+    /** Commit the preconfigured engine only after the user confirms and grants VPN consent. */
     fun enableVpn() {
-        if (engine == GlobalSettings.TUN_ENGINE_ROOT) {
-            GlobalSettings.setTunEngine(context, GlobalSettings.TUN_ENGINE_NATIVE)
-            engine = GlobalSettings.TUN_ENGINE_NATIVE
+        if (engine != vpnEngine) {
+            GlobalSettings.setTunEngine(context, vpnEngine)
+            engine = vpnEngine
         }
         enable()
     }
     /** Root asks su here, so the root manager's prompt comes when the user picks it; a refusal changes nothing. */
     fun enableRoot() = scope.launch {
         if (withContext(Dispatchers.IO) { RootTun.isRootAvailable() }) {
+            GlobalSettings.setString(context, VPN_TAB_ENGINE, vpnEngine)
             GlobalSettings.setTunEngine(context, GlobalSettings.TUN_ENGINE_ROOT)
             engine = GlobalSettings.TUN_ENGINE_ROOT
             enable()
@@ -168,6 +171,10 @@ fun ColumnScope.TunnelSettings(
         else -> 1
     }
     var settingsTab by remember { mutableIntStateOf(activeMode) }
+    val target = LocalSettingTarget.current
+    LaunchedEffect(target) {
+        target?.entry?.let { settingsTab = tunnelSearchTab(it, activeMode) }
+    }
 
     val otherVpnActive = remember(context, askingSwitch) {
         if (inPreview) false else runCatching { TunVpnService.otherVpnActive(context) }.getOrDefault(false)
@@ -341,6 +348,7 @@ fun ColumnScope.TunnelSettings(
                                     R.string.nb_tun_routes_all,
                                     stringResource(
                                         when (reason) {
+                                            "kill switch" -> R.string.np_kill
                                             "exit node" -> R.string.nb_tun_reason_exit
                                             "domain route" -> R.string.nb_tun_reason_domain
                                             else -> R.string.nb_tun_reason_all
@@ -359,7 +367,7 @@ fun ColumnScope.TunnelSettings(
                         color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     // Root says what it claims: beside another VPN it routes less, and says so.
-                    val claim = rootState?.takeIf { rootMode && running }
+                    val claim = rootState?.takeIf { showRootCard && rootMode && running }
                     if (claim != null) {
                         val text = when (claim.mode) {
                             RootTun.Mode.Own -> null
@@ -388,19 +396,24 @@ fun ColumnScope.TunnelSettings(
                                 stringResource(R.string.nb_tun_engine_native),
                                 stringResource(R.string.nb_tun_engine_socks),
                             ),
-                            selectedIndex = if (engine == GlobalSettings.TUN_ENGINE_SOCKS) 1 else 0,
+                            selectedIndex = if (vpnEngine == GlobalSettings.TUN_ENGINE_SOCKS) 1 else 0,
                             onOptionSelected = { i ->
                                 val next = if (i == 1) GlobalSettings.TUN_ENGINE_SOCKS else GlobalSettings.TUN_ENGINE_NATIVE
-                                if (next != engine) {
-                                    GlobalSettings.setTunEngine(context, next)
-                                    engine = next
-                                    if (tunOn) TunVpnService.start(context)
+                                if (next != vpnEngine) {
+                                    vpnEngine = next
+                                    if (engine == GlobalSettings.TUN_ENGINE_ROOT) {
+                                        GlobalSettings.setString(context, VPN_TAB_ENGINE, next)
+                                    } else {
+                                        GlobalSettings.setTunEngine(context, next)
+                                        engine = next
+                                        if (tunOn) TunVpnService.start(context)
+                                    }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth().settingAnchor(stringResource(R.string.nb_tun_engine_title))
                         )
                     }
-                    if (!showRootCard && engine == GlobalSettings.TUN_ENGINE_SOCKS) {
+                    if (!showRootCard && vpnEngine == GlobalSettings.TUN_ENGINE_SOCKS) {
                         Spacer(Modifier.height(4.dp))
                         SettingsClickableItem(
                             title = stringResource(R.string.settings_tun_uses_socks_title),
@@ -446,7 +459,7 @@ fun ColumnScope.TunnelSettings(
                                 TunVpnService.start(context)
                             }
                         }
-                        if (askTake) AlertDialog(
+                        if (askTake) AppAlertDialog(
                             onDismissRequest = { askTake = false },
                             title = { Text(stringResource(R.string.nb_tun_root_take_confirm_title)) },
                             text = { Text(stringResource(R.string.nb_tun_root_take_confirm_body)) },
@@ -472,15 +485,17 @@ fun ColumnScope.TunnelSettings(
                         GlobalSettings.setTunRouteAll(context, it); routeAll = it
                         TunVpnService.start(context)
                     }
-                    var lockdownAuto by remember { mutableStateOf(GlobalSettings.isTunLockdownAuto(context)) }
-                    SettingsSwitchItem(
-                        stringResource(R.string.nb_tun_lockdown_auto),
-                        stringResource(R.string.nb_tun_lockdown_auto_desc),
-                        Icons.Default.Security,
-                        lockdownAuto
-                    ) {
-                        GlobalSettings.setTunLockdownAuto(context, it); lockdownAuto = it
-                        TunVpnService.start(context)
+                    if (!showRootCard) {
+                        var lockdownAuto by remember { mutableStateOf(GlobalSettings.isTunLockdownAuto(context)) }
+                        SettingsSwitchItem(
+                            stringResource(R.string.nb_tun_lockdown_auto),
+                            stringResource(R.string.nb_tun_lockdown_auto_desc),
+                            Icons.Default.Security,
+                            lockdownAuto
+                        ) {
+                            GlobalSettings.setTunLockdownAuto(context, it); lockdownAuto = it
+                            TunVpnService.start(context)
+                        }
                     }
                     var ipv6 by remember { mutableStateOf(GlobalSettings.isTunIpv6Enabled(context)) }
                     SettingsSwitchItem(
@@ -493,30 +508,40 @@ fun ColumnScope.TunnelSettings(
                         TunVpnService.start(context)
                     }
                     var appMode by remember { mutableStateOf(GlobalSettings.getTunAppMode(context)) }
-                    val appModes = listOf(GlobalSettings.TUN_APP_EXCLUDE, GlobalSettings.TUN_APP_INCLUDE)
-                    val appModeLabels = listOf(
-                        stringResource(R.string.nb_tun_app_mode_exclude),
-                        stringResource(R.string.nb_tun_app_mode_include),
-                    )
-                    SlidingSegmentedChips(
-                        appModeLabels,
-                        appModes.indexOf(appMode).coerceAtLeast(0),
-                        { i ->
-                            val next = appModes[i]
-                            GlobalSettings.setTunAppMode(context, next); appMode = next
-                            TunVpnService.start(context)
-                        },
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                    )
-                    val selectedAppCount = remember(lifecycle, appMode) {
-                        if (appMode == GlobalSettings.TUN_APP_INCLUDE) GlobalSettings.getTunIncludedApps(context).size
+                    if (!showRootCard) {
+                        val appModes = listOf(GlobalSettings.TUN_APP_EXCLUDE, GlobalSettings.TUN_APP_INCLUDE)
+                        val appModeLabels = listOf(
+                            stringResource(R.string.nb_tun_app_mode_exclude),
+                            stringResource(R.string.nb_tun_app_mode_include),
+                        )
+                        SlidingSegmentedChips(
+                            appModeLabels,
+                            appModes.indexOf(appMode).coerceAtLeast(0),
+                            { i ->
+                                val next = appModes[i]
+                                GlobalSettings.setTunAppMode(context, next); appMode = next
+                                TunVpnService.start(context)
+                            },
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
+                    }
+                    val include = useAppAllowlist(showRootCard, appMode)
+                    val selectedAppCount = remember(lifecycle, include) {
+                        if (include) GlobalSettings.getTunIncludedApps(context).size
                         else GlobalSettings.getTunExcludedApps(context).size
                     }
                     SettingsClickableItem(
-                        title = stringResource(R.string.nb_tun_apps_title),
-                        subtitle = stringResource(R.string.nb_tun_apps_desc, selectedAppCount),
+                        title = stringResource(if (!include) R.string.nb_tun_apps_title else R.string.tun_included_apps_title),
+                        modifier = if (include) Modifier.settingAnchor(stringResource(R.string.nb_tun_apps_title)) else Modifier,
+                        subtitle = stringResource(
+                            when {
+                                include -> R.string.tun_included_apps_desc
+                                showRootCard -> R.string.tun_root_apps_desc
+                                else -> R.string.nb_tun_apps_desc
+                            }, selectedAppCount
+                        ),
                         icon = Icons.Default.Apps
-                    ) { context.startActivity(Intent(context, TunExcludedAppsActivity::class.java)) }
+                    ) { context.startActivity(TunExcludedAppsActivity.intent(context, include)) }
                     var cidrs by remember { mutableStateOf(GlobalSettings.getTunExcludedCIDRs(context)) }
                     SettingsEditItem(
                         stringResource(R.string.nb_tun_cidrs_title),
@@ -537,7 +562,7 @@ fun ColumnScope.TunnelSettings(
                     }
                     var address by remember { mutableStateOf(GlobalSettings.getTunAddress(context)) }
                     // The native interface takes NetBird's address.
-                    if (!showRootCard && engine == GlobalSettings.TUN_ENGINE_SOCKS) SettingsEditItem(
+                    if (!showRootCard && vpnEngine == GlobalSettings.TUN_ENGINE_SOCKS) SettingsEditItem(
                         stringResource(R.string.nb_tun_address_title),
                         address,
                         Icons.Default.SettingsEthernet,
@@ -546,7 +571,7 @@ fun ColumnScope.TunnelSettings(
                     ) { v ->
                         val value = v.trim().ifEmpty { GlobalSettings.DEFAULT_TUN_ADDRESS }
                         val withPrefix = if ('/' in value) value else "$value/32"
-                        if (':' in value || TunRoutes.normalize(withPrefix) == null || withPrefix.substringAfter('/').toInt() !in 1..32) {
+                        if (io.github.bropines.birdsocks.core.hevAddress(withPrefix) == null) {
                             Toast.makeText(context, context.getString(R.string.nb_tun_address_invalid, v), Toast.LENGTH_SHORT).show()
                         } else {
                             GlobalSettings.setTunAddress(context, withPrefix)
@@ -621,4 +646,24 @@ private fun ModeSwitchSheet(
             }
         }
     }
+}
+
+
+// Root routes by UID with exclusions only. Preserve the VPN preference while editing Root.
+internal fun useAppAllowlist(root: Boolean, mode: String): Boolean =
+    !root && mode == GlobalSettings.TUN_APP_INCLUDE
+
+internal fun tunnelSearchTab(entry: SettingEntry, activeMode: Int): Int = when {
+    entry.id == "tun_proxy_listeners" -> 0
+    entry.needs == Need.TUN_ROOT -> 2
+    entry.needs == Need.TUN_VPN || entry.needs == Need.TUN_SOCKS -> 1
+    entry.needs == Need.TUN_MODE -> if (activeMode == 2) 2 else 1
+    else -> activeMode
+}
+
+internal const val VPN_TAB_ENGINE = "tun_vpn_engine"
+
+internal fun vpnTabEngine(engine: String, saved: String): String {
+    val candidate = if (engine == GlobalSettings.TUN_ENGINE_ROOT) saved else engine
+    return if (candidate == GlobalSettings.TUN_ENGINE_SOCKS) candidate else GlobalSettings.TUN_ENGINE_NATIVE
 }

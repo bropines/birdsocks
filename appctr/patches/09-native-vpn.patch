@@ -1,6 +1,6 @@
 --- netbird_orig/client/iface/netstack/vpn.go
 +++ netbird_src/client/iface/netstack/vpn.go
-@@ -0,0 +1,411 @@
+@@ -0,0 +1,426 @@
 +//go:build linux
 +
 +package netstack
@@ -88,13 +88,22 @@
 +
 +// WrapForVPN is the engine's netstack device, made able to share the
 +// device with the VPN when the daemon serves one; dev itself otherwise.
-+func WrapForVPN(dev wgbackend.TUN, local []netip.Addr) wgbackend.TUN {
++func WrapForVPN(dev wgbackend.TUN, local []netip.Addr, ns *wgbackend.NetstackNet) wgbackend.TUN {
 +	if !vpnServing.Load() {
 +		return dev
 +	}
 +	s := newSplitTUN(dev, local)
++	s.owner = ns
 +	vpnSplit.Store(s)
 +	return s
++}
++
++// ReservePQPort keeps an engine's overlay-only listener in its own netstack
++// until the device closes, including while Android detaches and reattaches.
++func ReservePQPort(ns *wgbackend.NetstackNet, port uint16) {
++	if s := vpnSplit.Load(); s != nil && ns != nil && ns == s.owner {
++		s.pqPort.Store(uint32(port))
++	}
 +}
 +
 +func releaseSplit(s *splitTUN) { vpnSplit.CompareAndSwap(s, nil) }
@@ -138,6 +147,7 @@
 +}
 +
 +func (k *kernelTun) write(p []byte) {
++	noteIncoming(p)
 +	if _, err := k.f.Write(p); err != nil && !k.closed.Load() {
 +		log.Debugf("VPN interface write: %v", err)
 +	}
@@ -150,6 +160,7 @@
 +	if k.closed.Load() {
 +		return nil
 +	}
++	noteIncoming(packet)
 +	_, err := k.f.Write(packet)
 +	if err != nil && k.closed.Load() {
 +		return nil
@@ -182,6 +193,7 @@
 +	if !ok {
 +		return
 +	}
++	noteTraffic(pi, len(p), false)
 +	dst := pi.dst.Unmap()
 +	if isTunDNSAddress(dst) {
 +		k.inject(p)
@@ -191,7 +203,7 @@
 +		s.fromKernel(p, pi)
 +		return
 +	}
-+	if inOverlayNetwork(dst) {
++	if killSwitchEnabled() || inOverlayNetwork(dst) {
 +		// No engine: no peer to give it to, and never the internet.
 +		return
 +	}
@@ -215,6 +227,9 @@
 +func vpnDial(ctx context.Context, network, addr string) (net.Conn, error) {
 +	if conn, handled, err := tunDNSDial(network, addr); handled {
 +		return conn, err
++	}
++	if killSwitchEnabled() {
++		return nil, errors.New("direct VPN egress disabled")
 +	}
 +	return dialDirect(ctx, network, addr)
 +}
@@ -414,7 +429,7 @@
 +}
 --- netbird_orig/client/iface/netstack/vpn_split.go
 +++ netbird_src/client/iface/netstack/vpn_split.go
-@@ -0,0 +1,400 @@
+@@ -0,0 +1,434 @@
 +//go:build linux
 +
 +package netstack
@@ -433,6 +448,7 @@
 +	"net/netip"
 +	"os"
 +	"sync"
++	"sync/atomic"
 +	"time"
 +
 +	"github.com/netbirdio/netbird/client/iface/wgbackend"
@@ -621,8 +637,11 @@
 +// splitTUN is the engine's tun device with the VPN beside the netstack.
 +// Without a VPN attached it passes everything to and from the netstack.
 +type splitTUN struct {
-+	ns    wgbackend.TUN
-+	local []netip.Addr
++	owner       *wgbackend.NetstackNet
++	pqPort      atomic.Uint32
++	pqFragments flowTable
++	ns          wgbackend.TUN
++	local       []netip.Addr
 +
 +	in     chan []byte
 +	done   chan struct{}
@@ -751,6 +770,12 @@
 +	if !ok || !s.isLocal(pi.dst) {
 +		return false
 +	}
++	// The peer may initiate a key update without any prior UDP flow. Only
++	// the first IPv4 fragment contains the destination port. The firewall
++	// has checked the fragments; keep the whole datagram on the same stack.
++	if pi.proto == protoUDP && pi.dst.Is4() && s.pqDatagram(p, pi) {
++		return false
++	}
 +	if pi.ports && (pi.proto == protoTCP || pi.proto == protoUDP) {
 +		key := inboundKey(pi)
 +		if s.nsFlows.has(key) {
@@ -764,6 +789,30 @@
 +		k.write(p)
 +	}
 +	return true
++}
++
++func (s *splitTUN) pqDatagram(p []byte, pi pktInfo) bool {
++	port := uint16(s.pqPort.Load())
++	if port == 0 {
++		return false
++	}
++	owned := pi.ports && pi.dstPort == port
++	frag := binary.BigEndian.Uint16(p[6:8])
++	if frag&0x3fff == 0 {
++		return owned
++	}
++	// One overlay IPv4 per device. The tuple is scoped to this device
++	// and to UDP, with the IPv4 identification field in place of a port.
++	key := flowKey{proto: protoUDP, local: port, remote: netip.AddrPortFrom(pi.src, binary.BigEndian.Uint16(p[4:6]))}
++	if frag&0x1fff != 0 {
++		return s.pqFragments.has(key)
++	}
++	if owned {
++		s.pqFragments.touch(key, 15*time.Second)
++	} else {
++		s.pqFragments.remove(key)
++	}
++	return owned
 +}
 +
 +func (s *splitTUN) isLocal(ip netip.Addr) bool {
@@ -817,7 +866,7 @@
 +func (s *splitTUN) BatchSize() int                    { return 1 }
 --- netbird_orig/client/iface/netstack/vpn_other.go
 +++ netbird_src/client/iface/netstack/vpn_other.go
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,30 @@
 +//go:build !linux
 +
 +package netstack
@@ -834,7 +883,12 @@
 +func VPNAttached() bool { return false }
 +
 +// WrapForVPN returns dev: only the Linux daemon takes a VPN interface.
-+func WrapForVPN(dev wgbackend.TUN, _ []netip.Addr) wgbackend.TUN { return dev }
++func WrapForVPN(dev wgbackend.TUN, _ []netip.Addr, _ *wgbackend.NetstackNet) wgbackend.TUN {
++	return dev
++}
++
++// ReservePQPort is only needed with Android's split TUN.
++func ReservePQPort(*wgbackend.NetstackNet, uint16) {}
 +
 +// DirectEgressFactory is the Linux daemon's (vpn.go).
 +type DirectEgressFactory any
@@ -845,7 +899,7 @@
 +}
 --- netbird_orig/client/iface/netstack/vpn_test.go
 +++ netbird_src/client/iface/netstack/vpn_test.go
-@@ -0,0 +1,432 @@
+@@ -0,0 +1,512 @@
 +//go:build linux
 +
 +package netstack
@@ -1277,6 +1331,86 @@
 +		return nil, err
 +	}
 +	return f, nil
++}
++
++func TestSplitPQIncoming(t *testing.T) {
++	for _, allow := range []bool{false, true} {
++		t.Run(map[bool]string{false: "blocked", true: "allowed"}[allow], func(t *testing.T) {
++			android := fakeKernel(t)
++			setInbound(t, allow, 48125)
++			fake := newFakeNS()
++			split := newSplitTUN(fake, []netip.Addr{vpnSelf})
++			defer split.Close()
++			split.owner = new(wgbackend.NetstackNet)
++			old := vpnSplit.Swap(split)
++			defer vpnSplit.Store(old)
++			ReservePQPort(split.owner, 56432)
++			ReservePQPort(new(wgbackend.NetstackNet), 51833)
++			send := func(port uint16) []byte {
++				p := ipv4Packet(t, protoUDP, netip.AddrPortFrom(vpnPeer, 51833), netip.AddrPortFrom(vpnSelf, port), 0, []byte("test"))
++				_, err := split.Write([][]byte{p}, 0)
++				require.NoError(t, err)
++				return p
++			}
++			first := send(56432)
++			assert.Equal(t, first, recvNS(fake, time.Second))
++			other := send(51833)
++			if allow {
++				assert.Equal(t, other, readPacket(t, android, time.Second))
++			}
++			assert.Nil(t, readPacket(t, android, 50*time.Millisecond))
++			assert.Nil(t, recvNS(fake, 50*time.Millisecond))
++		})
++	}
++}
++
++// The key update exceeds a common WireGuard MTU. Deliver a complete datagram to
++// a real netstack listener through the same split device as the Android VPN.
++func TestSplitPQReassembly(t *testing.T) {
++	android := fakeKernel(t)
++	setInbound(t, true, 48125)
++	local := []netip.Addr{vpnSelf}
++	dev, ns, err := wgbackend.CreateNetTUN(local, nil, 1280)
++	require.NoError(t, err)
++	split := newSplitTUN(dev, local)
++	defer split.Close()
++	split.owner = ns
++	old := vpnSplit.Swap(split)
++	defer vpnSplit.Store(old)
++	dst := netip.AddrPortFrom(vpnSelf, 51833)
++	conn, err := ns.ListenUDPAddrPort(dst)
++	require.NoError(t, err)
++	defer conn.Close()
++	ReservePQPort(ns, dst.Port())
++	payload := make([]byte, 1700)
++	for i := range payload {
++		payload[i] = byte(i)
++	}
++	packet := ipv4Packet(t, protoUDP, netip.AddrPortFrom(vpnPeer, 45678), dst, 0, payload)
++	fragment := func(start, end int, flags uint16) []byte {
++		p := append([]byte(nil), packet[:20]...)
++		p = append(p, packet[20+start:20+end]...)
++		binary.BigEndian.PutUint16(p[2:4], uint16(len(p)))
++		binary.BigEndian.PutUint16(p[4:6], 321)
++		binary.BigEndian.PutUint16(p[6:8], flags|uint16(start/8))
++		ip := header.IPv4(p)
++		ip.SetChecksum(0)
++		ip.SetChecksum(^ip.CalculateChecksum())
++		return p
++	}
++	first, last := fragment(0, 1200, 0x2000), fragment(1200, len(packet)-20, 0)
++	_, err = split.Write([][]byte{first, last}, 0)
++	require.NoError(t, err)
++	require.NoError(t, conn.SetReadDeadline(time.Now().Add(time.Second)))
++	buf := make([]byte, 2048)
++	n, _, err := conn.ReadFrom(buf)
++	require.NoError(t, err)
++	assert.Equal(t, payload, buf[:n])
++	assert.Nil(t, readPacket(t, android, 50*time.Millisecond))
++	// A later Android datagram from the same peer may reuse the ID.
++	binary.BigEndian.PutUint16(first[22:24], 1716)
++	assert.True(t, split.toKernel(first))
++	assert.True(t, split.toKernel(last))
 +}
 --- netbird_orig/client/firewall/uspfilter/filter.go
 +++ netbird_src/client/firewall/uspfilter/filter.go

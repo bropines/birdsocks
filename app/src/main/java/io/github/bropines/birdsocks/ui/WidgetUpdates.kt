@@ -10,11 +10,10 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
 import io.github.bropines.birdsocks.R
-import io.github.bropines.birdsocks.core.Netbird
+import io.github.bropines.birdsocks.core.RouteState
 import io.github.bropines.birdsocks.core.NetbirdState
 import io.github.bropines.birdsocks.core.TunVpnService
 import io.github.bropines.birdsocks.core.wrapContextWithLocale
-import io.github.bropines.birdsocks.models.NbNetwork
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -43,9 +42,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object WidgetUpdates {
     private const val TAG = "WidgetUpdates"
 
-    /** The exit-node list is read from the daemon at most this often, unless asked for. */
-    private const val NETWORKS_MS = 60_000L
-
+    private val reread = AtomicBoolean(false)
     internal val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val lock = Mutex()
     private val queued = AtomicBoolean(false)
@@ -53,10 +50,6 @@ object WidgetUpdates {
 
     // Guarded by [lock]. Empty after a process start, so the first pass repaints every instance.
     private val painted = HashMap<Int, String>()
-    private var networks: List<NbNetwork> = emptyList()
-    private var networksAt = 0L
-    /** The daemon and connection state the network list was read in: a change reads it again. */
-    private var networksKey: Pair<NetbirdState.Daemon, String?>? = null
 
     private var localeListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
@@ -65,13 +58,15 @@ object WidgetUpdates {
     fun watch(context: Context) {
         val app = context.applicationContext
         scope.launch {
-            combine(NetbirdState.daemon, NetbirdState.status, NetbirdState.profile, TunVpnService.running) { d, s, p, vpn ->
-                listOf(d, s?.state?.name, p, vpn, s?.fullStatus?.localPeerState?.address, s?.fullStatus?.peers?.count { it.connected })
+            combine(NetbirdState.daemon, NetbirdState.status, NetbirdState.profile, TunVpnService.running, NetbirdState.network) { d, s, p, vpn, online ->
+                listOf(d, s?.state?.name, p, vpn, online, s?.fullStatus?.localPeerState,
+                    s?.fullStatus?.peers?.map { it.pubKey to it.connected })
             }
                 .distinctUntilChanged()
                 .debounce(300)
                 .collect { request(app) }
         }
+        scope.launch { RouteState.snapshot.collect { request(app) } }
         // The app's own language, picked in Settings: every word on a widget is resolved in it.
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "app_locale") request(app, force = true)
@@ -82,7 +77,7 @@ object WidgetUpdates {
 
     /** Asks for a pass soon; a pass already waiting absorbs this one. [force] repaints every instance. */
     fun request(context: Context, force: Boolean = false, networks: Boolean = false) {
-        if (networks) networksAt = 0L
+        if (networks) reread.set(true)
         if (force) forceQueued.set(true)
         if (!queued.compareAndSet(false, true)) return
         val app = context.applicationContext
@@ -94,11 +89,11 @@ object WidgetUpdates {
         lock.withLock {
             queued.set(false)
             val forced = forceQueued.getAndSet(false) || force
-            if (rereadNetworks) networksAt = 0L
+            if (reread.getAndSet(false) || rereadNetworks) RouteState.refresh()
             try {
                 pass(context.applicationContext, forced)
             } catch (e: Exception) {
-                Log.w(TAG, "widget refresh failed: ${e.message}")
+                Log.w(TAG, "widget refresh failed")
             }
         }
     }
@@ -125,25 +120,15 @@ object WidgetUpdates {
         val state = status?.state?.name
         val running = daemon == NetbirdState.Daemon.Running
 
-        // The daemon's network list, for the exit nodes: read when due, gone with the daemon.
-        val now = System.currentTimeMillis()
-        val key = daemon to state
-        if (!running) {
-            networks = emptyList()
-            networksKey = null
-        } else if (key != networksKey || now - networksAt >= NETWORKS_MS) {
-            runCatching { Netbird.networks() }.onSuccess {
-                networks = it
-                networksAt = now
-                networksKey = key
-            }.onFailure { Log.w(TAG, "networks: ${it.message}") }
-        }
+        val account = status?.fullStatus?.localPeerState?.pubKey.orEmpty()
+        val snapshot = RouteState.snapshot.value.forOwner(account, NetbirdState.profile.value)
+        val networks = snapshot.routes.orEmpty().takeIf { state == "Connected" }.orEmpty()
         val rows = exitRows(networks, status?.fullStatus?.peers.orEmpty())
         val selected = rows.firstOrNull { it.selected }
         val exitLabel = selected?.let { res.getString(R.string.widget_exit_format, it.id) }.orEmpty()
 
         if (serviceIds.isNotEmpty()) {
-            val widgetStatus = widgetStatus(daemon, state)
+            val widgetStatus = widgetStatus(daemon, state, NetbirdState.network.value)
             val on = daemon == NetbirdState.Daemon.Starting || daemon == NetbirdState.Daemon.Running
             val local = status?.fullStatus?.localPeerState
             val profile = NetbirdState.profile.value?.takeIf { it != "default" }.orEmpty()
@@ -166,12 +151,18 @@ object WidgetUpdates {
 
         if (exitIds.isNotEmpty()) {
             val model = ExitWidgetModel(
+                account = account,
                 title = res.getString(R.string.nb_exit_node),
-                subtitle = exitLabel.ifEmpty { res.getString(R.string.widget_exit_inactive) },
+                subtitle = if (snapshot.failed) res.getString(R.string.route_load_failed) else exitLabel.ifEmpty { res.getString(R.string.widget_exit_inactive) },
                 active = selected != null,
                 running = running,
                 directLabel = res.getString(R.string.widget_exit_direct),
-                emptyText = res.getString(if (running) R.string.widget_exit_none else R.string.widget_exit_stopped),
+                emptyText = res.getString(when {
+                    !running -> R.string.widget_exit_stopped
+                    state != "Connected" -> R.string.route_disconnected
+                    snapshot.failed -> R.string.route_load_failed
+                    else -> R.string.widget_exit_none
+                }),
                 refreshLabel = res.getString(R.string.widget_refresh),
                 offlineLabel = res.getString(R.string.widget_offline),
                 rows = rows,
@@ -212,6 +203,8 @@ object WidgetUpdates {
     }
 
     private fun statusRes(status: WidgetStatus, vpn: Boolean, context: Context): Int = when (status) {
+        WidgetStatus.IDLE -> R.string.nb_status_idle
+        WidgetStatus.OFFLINE -> R.string.nb_status_offline
         WidgetStatus.STOPPED -> R.string.main_status_state_off
         WidgetStatus.STARTING -> R.string.main_status_starting
         WidgetStatus.STOPPING -> R.string.nb_status_stopping

@@ -1,0 +1,7 @@
+<resources>
+    <string name="tv_start">Press OK to start</string>
+    <string name="tv_stop_title">Stop BirdSocks?</string>
+    <string name="tv_stop_message">Apps using this proxy or VPN will lose their connection through BirdSocks.</string>
+    <string name="tv_login_scan">Scan with your phone to sign in. Enter the code below if prompted.</string>
+    <string name="tv_login_browser">Open on TV</string>
+</resources>

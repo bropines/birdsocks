@@ -1,0 +1,60 @@
+--- netbird_orig/client/internal/stdnet/wgdetector.go
++++ netbird_src/client/internal/stdnet/wgdetector.go
+@@ -1,6 +1,7 @@
+ package stdnet
+ 
+ import (
++	"os"
+ 	"sync"
+ 	"time"
+ 
+@@ -116,6 +117,11 @@
+ }
+ 
+ func probeWireGuard(iFace string) bool {
++	// Android app UIDs cannot access generic netlink. The own interface
++	// was already matched by name in IsWireGuard, before this system probe.
++	if os.Getenv("NB_ANDROID_SDK") != "" && os.Getenv("NB_USE_NETSTACK_MODE") == "true" {
++		return false
++	}
+ 	wg, err := wgctrl.New()
+ 	if err != nil {
+ 		log.Debugf("trying to create a wgctrl client failed with: %v", err)
+--- netbird_orig/client/internal/ipcauth/authz_gate.go
++++ netbird_src/client/internal/ipcauth/authz_gate.go
+@@ -151,7 +151,18 @@
+ 			return ctx, err
+ 		}
+ 	}
+-	if policy.Audit {
++	// Do not flood the audit log with successful, read-only inspector polls.
++	// Denials and state changes (including restart) are always audited.
++	poll := false
++	if method == "/birdsocks.Inspector/Inspect" {
++		if r, ok := msg.(interface{ GetValue() string }); ok {
++			switch r.GetValue() {
++			case "stats", "flows", "stats\n", "flows\n":
++				poll = true
++			}
++		}
++	}
++	if policy.Audit && !poll {
+ 		log.Infof("ipc authz: allow %s for %s (%s)", method, id, req.Level)
+ 	}
+ 	if !target.Owned {
+--- netbird_orig/client/server/debug.go
++++ netbird_src/client/server/debug.go
+@@ -51,11 +51,11 @@
+ 	defer cancel()
+ 	key, err := debug.UploadDebugBundle(uploadCtx, req.GetUploadURL(), managementURL, path, req.GetUploadInsecure())
+ 	if err != nil {
+-		log.Errorf("failed to upload debug bundle to %s: %v", req.GetUploadURL(), err)
++		log.Error("failed to upload debug bundle")
+ 		return &proto.DebugBundleResponse{Path: path, UploadFailureReason: err.Error()}, nil
+ 	}
+ 
+-	log.Infof("debug bundle uploaded to %s with key %s", req.GetUploadURL(), key)
++	log.Info("debug bundle uploaded")
+ 
+ 	return &proto.DebugBundleResponse{Path: path, UploadedKey: key}, nil
+ }

@@ -1,0 +1,36 @@
+<resources>
+    <string name="ins_title">Proxy</string>
+    <string name="ins_health">Primary SOCKS5 listener</string>
+    <string name="ins_ok">Responding</string>
+    <string name="ins_bad">No response</string>
+    <string name="ins_counts">Active %1$d · CLOSE_WAIT %2$d\nConnections %3$d · Errors %4$d · Timeouts %5$d\nRestarts %6$d · Mean dial time %7$.1f ms\n↑ %8$s    ↓ %9$s\nGo heap %10$s · FD %11$d/%12$d\nGoroutines %13$d</string>
+    <string name="ins_check">Check</string>
+    <string name="ins_restart">Restart listener</string>
+    <string name="ins_privacy">Report includes versions, counters and network history with timestamps. Addresses, apps and logs are excluded.</string>
+    <string name="ins_save">Save diagnostic report</string>
+    <string name="ins_error">Could not complete the operation</string>
+    <string name="ins_apps">VPN traffic by app</string>
+    <string name="ins_sample">Estimates while this tab is open. Short connections and shared UIDs may be unattributed or grouped.</string>
+    <string name="ins_requires">Requires an active native VPN on Android 10 or later.</string>
+    <string name="ins_unknown">Unknown app</string>
+    <string name="ins_history">Recent network changes</string>
+    <string name="ins_status">Network %1$s · Management %2$s · Signal %3$s · Peers online %4$d · DNS groups with errors %5$d</string>
+    <string name="ins_route">DNS and proxy route</string>
+    <string name="ins_host">Domain or IP</string>
+    <string name="ins_cache">Cached</string>
+    <string name="ins_direct">Direct</string>
+    <string name="ins_blocked">Blocked</string>
+    <string name="ins_firewall">Check NetBird firewall</string>
+    <string name="ins_hops">Trace direct Android route (ICMP)</string>
+    <string name="ins_only">Use NetBird only</string>
+    <string name="ins_exit_title">Internet through the exit node</string>
+    <string name="ins_exit_description">Check TLS to 1.1.1.1 on port 443 through the IPv4 exit only. The server sees the exit IP. No DNS lookup, direct fallback or route change.</string>
+    <string name="ins_exit_action">Check exit</string>
+    <string name="ins_exit_ok">TLS verified in %1$d ms</string>
+    <string name="ins_exit_missing">No IPv4 exit route to this destination. Nothing was sent.</string>
+    <string name="ins_exit_changed">The active route changed. Run the check again.</string>
+    <string name="ins_exit_failed">Could not verify TLS to this server. Other destinations may still work.</string>
+    <string name="ins_pq">Post-quantum protection</string>
+    <string name="ins_pq_summary">ML-KEM · %1$s · Protected peers %2$d/%3$d</string>
+    <string name="ins_pq_hint">Only connected peers count. An unconfirmed exchange may still be in progress. This history keeps up to 60 changes in memory without peer names or keys.</string>
+</resources>

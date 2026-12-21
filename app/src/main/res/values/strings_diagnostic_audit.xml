@@ -1,0 +1,15 @@
+<resources>
+    <string name="diag_export_failed">Could not save the file. Try another location.</string>
+    <string name="diag_upload_key">Uploaded. Support key: %1$s</string>
+    <string name="diag_bad_port">Enter a port from 1 to 65535.</string>
+    <string name="diag_copy_summary">Copy summary</string>
+    <string name="diag_local_tab">On device</string>
+    <string name="diag_local_hint">Changes requested from this device for the current account.</string>
+    <string name="diag_local_empty">No local changes yet</string>
+    <string name="diag_applied">Applied, unverified</string>
+    <string name="diag_verified">Verified</string>
+    <string name="diag_mismatch">Verification mismatch</string>
+    <string name="diag_failed">Failed</string>
+    <string name="diag_refused">Blocked</string>
+    <string name="diag_audit_failed">Some changes could not be recorded in the local log.</string>
+</resources>

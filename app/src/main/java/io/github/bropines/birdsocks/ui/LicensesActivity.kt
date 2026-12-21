@@ -5,6 +5,17 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.key.*
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -105,6 +116,7 @@ fun LicensesScreen(onBack: () -> Unit) {
 }
 
 /** The screen without its loading, for previews. [initialOpen] opens a component's text at once, as "section/name". */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LicensesContent(doc: LicenseDoc?, onBack: () -> Unit, initialOpen: String? = null) {
     var openName by rememberSaveable { mutableStateOf(initialOpen) }
@@ -130,39 +142,51 @@ internal fun LicensesContent(doc: LicenseDoc?, onBack: () -> Unit, initialOpen: 
         val open = openName?.let { key ->
             doc.sections.firstNotNullOfOrNull { s -> s.components.firstOrNull { keyOf(s, it) == key } }
         }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)
-        ) {
-            item(key = "intro") {
-                HelpText(stringResource(R.string.licenses_help), modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
-            }
-            for (section in doc.sections) {
-                item(key = "h-" + section.id) {
-                    Text(
-                        sectionTitle(section.id),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 6.dp)
-                    )
+        val window = rememberWindowLayout()
+        val wide = window.listDetail
+        val fold = window.fold as? Fold.Vertical
+        val detail = open ?: doc.sections.firstNotNullOfOrNull { it.components.firstOrNull() }
+        Row(Modifier.fillMaxSize().padding(padding)) {
+            LazyColumn(
+                modifier = if (wide) Modifier.width(fold?.start ?: window.listPaneWidth) else Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)
+            ) {
+                item(key = "intro") {
+                    HelpText(stringResource(R.string.licenses_help), modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
                 }
-                item(key = "s-" + section.id) {
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column {
-                            section.components.forEachIndexed { i, c ->
-                                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                                LicenseRow(c) { openName = keyOf(section, c) }
+                for (section in doc.sections) {
+                    item(key = "h-" + section.id) {
+                        Text(
+                            sectionTitle(section.id),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 6.dp)
+                        )
+                    }
+                    item(key = "s-" + section.id) {
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column {
+                                section.components.forEachIndexed { i, c ->
+                                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                    LicenseRow(c, selected = wide && c === detail) { openName = keyOf(section, c) }
+                                }
                             }
                         }
                     }
                 }
             }
+            if (wide && detail != null) {
+                if (fold != null) Spacer(Modifier.width(fold.end - fold.start))
+                key(detail) { LicenseText(detail, doc.texts, Modifier.weight(1f)) }
+            }
         }
-        if (open != null) LicenseSheet(open, doc.texts) { openName = null }
+        if (!wide && open != null) AppModalSheet(onDismissRequest = { openName = null }) {
+            LicenseText(open, doc.texts, Modifier.fillMaxWidth())
+        }
     }
 }
 
@@ -181,11 +205,12 @@ private fun sectionTitle(id: String): String = stringResource(
 private fun String.breakable(): String = replace("/", "/​")
 
 @Composable
-private fun LicenseRow(c: LicenseComponent, onClick: () -> Unit) {
+private fun LicenseRow(c: LicenseComponent, selected: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
+            .then(if (selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -207,50 +232,71 @@ private fun LicenseRow(c: LicenseComponent, onClick: () -> Unit) {
     }
 }
 
-/** A component's licence in a sheet over the list. Strings are read here, in the screen's language, not in the sheet's window. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LicenseSheet(c: LicenseComponent, texts: Map<String, String>, onDismiss: () -> Unit) {
+private fun LicenseText(c: LicenseComponent, texts: Map<String, String>, modifier: Modifier) {
     val context = LocalContext.current
     val includesLabel = context.getString(R.string.licenses_includes)
     val pageLabel = context.getString(R.string.licenses_open_page)
-    AppModalSheet(onDismissRequest = onDismiss) {
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Column {
-                    Text(c.name.breakable(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    val line = listOf(c.version, c.license).filter { it.isNotEmpty() }.joinToString(" · ")
-                    if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+    val state = rememberLazyListState()
+    LazyColumn(
+        state = state,
+        modifier = modifier.tvLicenseReader(state).navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Column {
+                Text(c.name.breakable(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                val line = listOf(c.version, c.license).filter { it.isNotEmpty() }.joinToString(" · ")
+                if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (c.includes.isNotEmpty()) item {
-                Column {
-                    Text(includesLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Text(c.includes.joinToString("\n"), style = MaterialTheme.typography.bodySmall)
-                }
+        }
+        if (c.includes.isNotEmpty()) item {
+            Column {
+                Text(includesLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(c.includes.joinToString("\n"), style = MaterialTheme.typography.bodySmall)
             }
-            if (c.url.startsWith("http")) item {
-                OutlinedButton(onClick = { openUrl(context, c.url) }) {
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(pageLabel)
-                }
+        }
+        if (c.url.startsWith("http")) item {
+            OutlinedButton(onClick = { openUrl(context, c.url) }) {
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, null)
+                Spacer(Modifier.width(8.dp))
+                Text(pageLabel)
             }
-            items(c.texts) { id ->
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
-                    SelectionContainer {
-                        Text(
-                            texts[id].orEmpty().trimEnd(),
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp),
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
+        }
+        items(c.texts) { id ->
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+                SelectionContainer {
+                    Text(
+                        texts[id].orEmpty().trimEnd(),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp),
+                        modifier = Modifier.padding(12.dp)
+                    )
                 }
             }
         }
     }
+}
+
+/** A license may span many screens without a single focusable control. */
+@Composable
+private fun Modifier.tvLicenseReader(state: LazyListState): Modifier {
+    if (!isTv) return this
+    val source = remember { MutableInteractionSource() }
+    val scope = rememberCoroutineScope()
+    return onKeyEvent { event ->
+        val direction = when (event.key) {
+            Key.DirectionDown -> if (state.canScrollForward) 1 else return@onKeyEvent false
+            Key.DirectionUp -> if (state.canScrollBackward) -1 else return@onKeyEvent false
+            else -> return@onKeyEvent false
+        }
+        if (event.type == KeyEventType.KeyDown) {
+            val page = state.layoutInfo.viewportSize.height * direction
+            val held = event.nativeKeyEvent.repeatCount > 0
+            scope.launch {
+                if (held) state.scrollBy(page * .15f) else state.animateScrollBy(page * .8f)
+            }
+        }
+        true
+    }.tvFocusRing(source).focusable(interactionSource = source).padding(8.dp)
 }

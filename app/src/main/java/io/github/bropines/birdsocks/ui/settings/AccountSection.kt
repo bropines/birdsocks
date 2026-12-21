@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.bropines.birdsocks.ui.AppAlertDialog
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.admin.AdminPanel
 import io.github.bropines.birdsocks.core.GlobalSettings
@@ -103,25 +104,24 @@ internal fun AccountSection(env: SettingsEnv) {
         if (cfg == null) {
             HelpText(stringResource(R.string.nb_settings_netbird_off))
         } else {
-            // Rosenpass is not offered: its key exchange runs over the overlay
-            // from a host socket, which userspace mode cannot route, so the
-            // switch would read "on" without post-quantum keys.
             SettingsSwitchItem(stringResource(R.string.nb_settings_client_routes), stringResource(R.string.nb_settings_client_routes_desc), Icons.Default.Hub, !cfg.disableClientRoutes) {
                 env.setConfig { put("disableClientRoutes", !it) }
             }
             SettingsSwitchItem(stringResource(R.string.nb_settings_server_routes), stringResource(R.string.nb_settings_server_routes_desc), Icons.AutoMirrored.Filled.AltRoute, !cfg.disableServerRoutes) {
                 env.setConfig { put("disableServerRoutes", !it) }
             }
-            SettingsEditItem(stringResource(R.string.nb_settings_psk), if (cfg.preSharedKey.isEmpty()) "" else "••••••••", Icons.Default.Key,
-                description = stringResource(R.string.nb_settings_psk_desc)
-            ) { v -> env.setConfig { put("optionalPreSharedKey", v.trim()) } }
+            key(env.profile, cfg.managementUrl, env.status?.fullStatus?.localPeerState?.pubKey) {
+                ProfileKeySetting(cfg.preSharedKey.isNotEmpty()) { key ->
+                    env.setConfig { put("optionalPreSharedKey", key) }
+                }
+            }
         }
     }
 
     if (showAccounts) AccountSheet(onDismiss = { showAccounts = false })
 
     if (confirmLogout) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { confirmLogout = false },
             title = { Text(context.getString(R.string.nb_settings_logout)) },
             text = { Text(context.getString(R.string.nb_settings_logout_confirm)) },

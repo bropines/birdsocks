@@ -1,0 +1,12 @@
+<resources>
+    <string name="rp_guard_title">Блокировать трафик до подтверждения ключа</string>
+    <string name="rp_guard_help">Для каждого пира NetBird потребуется подтверждённая сессия WireGuard.</string>
+    <string name="rp_guard_mode">Rosenpass · Строгий · С блокировкой</string>
+    <string name="rp_guard_limits">До подтверждения сессии WireGuard BirdSocks блокирует пользовательский трафик к пиру и от него. Маршруты через пира тоже недоступны. Защита действует только для трафика NetBird на этом устройстве. Прямые подключения вне NetBird остаются без защиты. Штатный клиент Windows на другой стороне может начать отправлять данные раньше. Если сервер требует ML-KEM, подключение прервётся.</string>
+    <string name="rp_guard_allowed">Трафик разрешён</string>
+    <string name="rp_guard_allowed_detail">WireGuard пропускает пользовательский трафик через этого пира. При смене ключа новый ключ может ещё ждать подтверждения.</string>
+    <string name="rp_guard_blocked">Трафик заблокирован</string>
+    <string name="rp_guard_blocked_detail">Ждём подтверждения сессии WireGuard. Пир и маршруты через него пока недоступны.</string>
+    <string name="rp_guard_summary">Трафик разрешён · %1$d/%2$d пиров</string>
+    <string name="rp_guard_rotation">%1$s · Смена ключа %2$d</string>
+</resources>

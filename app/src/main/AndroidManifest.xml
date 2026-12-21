@@ -2,8 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Optional matching of a user-specified Wi-Fi name. No background location request. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -20,6 +28,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:label="@string/app_name"
+        android:banner="@drawable/tv_banner"
         android:icon="@mipmap/ic_launcher_hop_r5light"
         android:roundIcon="@mipmap/ic_launcher_hop_r5light"
         android:theme="@style/Theme.Tailscaled"
@@ -50,163 +59,163 @@
              shortcuts (On / Off, Peers, DNS, Diagnostics): the system reads them from the
              enabled launcher activity, so all must name them, under the same ids. -->
         <activity-alias android:name=".ui.Launcher_hop_r5light" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="true" android:icon="@mipmap/ic_launcher_hop_r5light" android:roundIcon="@mipmap/ic_launcher_hop_r5light">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_wren_bs" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_wren_bs" android:roundIcon="@mipmap/ic_launcher_wren_bs">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_wire_bs" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_wire_bs" android:roundIcon="@mipmap/ic_launcher_wire_bs">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_courier_bs" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_courier_bs" android:roundIcon="@mipmap/ic_launcher_courier_bs">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_knee_bs" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_knee_bs" android:roundIcon="@mipmap/ic_launcher_knee_bs">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_hop_bs" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_hop_bs" android:roundIcon="@mipmap/ic_launcher_hop_bs">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_sit_bs" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_sit_bs" android:roundIcon="@mipmap/ic_launcher_sit_bs">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_windsock_bs" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_windsock_bs" android:roundIcon="@mipmap/ic_launcher_windsock_bs">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_snug_bs" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_snug_bs" android:roundIcon="@mipmap/ic_launcher_snug_bs">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_wren_r4orange" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_wren_r4orange" android:roundIcon="@mipmap/ic_launcher_wren_r4orange">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_wren_r4dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_wren_r4dark" android:roundIcon="@mipmap/ic_launcher_wren_r4dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_wire_r4orange" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_wire_r4orange" android:roundIcon="@mipmap/ic_launcher_wire_r4orange">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_wire_r4dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_wire_r4dark" android:roundIcon="@mipmap/ic_launcher_wire_r4dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_courier_r4orange" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_courier_r4orange" android:roundIcon="@mipmap/ic_launcher_courier_r4orange">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_courier_r4dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_courier_r4dark" android:roundIcon="@mipmap/ic_launcher_courier_r4dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_knee_r4orange" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_knee_r4orange" android:roundIcon="@mipmap/ic_launcher_knee_r4orange">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_knee_r4dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_knee_r4dark" android:roundIcon="@mipmap/ic_launcher_knee_r4dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_hop_r4orange" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_hop_r4orange" android:roundIcon="@mipmap/ic_launcher_hop_r4orange">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_hop_r4dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_hop_r4dark" android:roundIcon="@mipmap/ic_launcher_hop_r4dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_sit_r4orange" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_sit_r4orange" android:roundIcon="@mipmap/ic_launcher_sit_r4orange">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_sit_r4dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_sit_r4dark" android:roundIcon="@mipmap/ic_launcher_sit_r4dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_windsock_r4orange" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_windsock_r4orange" android:roundIcon="@mipmap/ic_launcher_windsock_r4orange">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_windsock_r4dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_windsock_r4dark" android:roundIcon="@mipmap/ic_launcher_windsock_r4dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_snug_r4orange" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_snug_r4orange" android:roundIcon="@mipmap/ic_launcher_snug_r4orange">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_snug_r4dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_snug_r4dark" android:roundIcon="@mipmap/ic_launcher_snug_r4dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_wren_r5light" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_wren_r5light" android:roundIcon="@mipmap/ic_launcher_wren_r5light">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_wren_r5dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_wren_r5dark" android:roundIcon="@mipmap/ic_launcher_wren_r5dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_wire_r5light" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_wire_r5light" android:roundIcon="@mipmap/ic_launcher_wire_r5light">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_wire_r5dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_wire_r5dark" android:roundIcon="@mipmap/ic_launcher_wire_r5dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_courier_r5light" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_courier_r5light" android:roundIcon="@mipmap/ic_launcher_courier_r5light">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_courier_r5dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_courier_r5dark" android:roundIcon="@mipmap/ic_launcher_courier_r5dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_knee_r5light" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_knee_r5light" android:roundIcon="@mipmap/ic_launcher_knee_r5light">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_knee_r5dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_knee_r5dark" android:roundIcon="@mipmap/ic_launcher_knee_r5dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_hop_r5dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_hop_r5dark" android:roundIcon="@mipmap/ic_launcher_hop_r5dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_sit_r5light" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_sit_r5light" android:roundIcon="@mipmap/ic_launcher_sit_r5light">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_sit_r5dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_sit_r5dark" android:roundIcon="@mipmap/ic_launcher_sit_r5dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_windsock_r5light" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_windsock_r5light" android:roundIcon="@mipmap/ic_launcher_windsock_r5light">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_windsock_r5dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_windsock_r5dark" android:roundIcon="@mipmap/ic_launcher_windsock_r5dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_snug_r5light" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_snug_r5light" android:roundIcon="@mipmap/ic_launcher_snug_r5light">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias android:name=".ui.Launcher_snug_r5dark" android:targetActivity=".ui.MainActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/ic_launcher_snug_r5dark" android:roundIcon="@mipmap/ic_launcher_snug_r5dark">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity-alias>
 

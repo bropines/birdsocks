@@ -1,7 +1,16 @@
 package io.github.bropines.birdsocks.ui.settings
 
 import android.content.Context
-import android.provider.DocumentsContract
+import io.github.bropines.birdsocks.ui.launchDocumentPicker
+import android.net.Uri
+import android.os.Environment
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +34,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import io.github.bropines.birdsocks.ui.AppAlertDialog
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.Backup
 import io.github.bropines.birdsocks.core.BackupFormat
@@ -48,6 +58,35 @@ import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 
+internal class PendingBackupPassword : ViewModel() {
+    private var value: CharArray? = null
+
+    fun hold(password: CharArray) {
+        clearPassword()
+        value = password
+    }
+
+    fun take(): CharArray? = value.also { value = null }
+
+    fun clearPassword() { take()?.fill('\u0000') }
+
+    override fun onCleared() = clearPassword()
+}
+
+internal class BackupActions(
+    val saveSettings: () -> Unit,
+    val saveFull: () -> Unit,
+    val restore: () -> Unit,
+)
+
+private enum class LocalFile { SETTINGS, FULL, RESTORE }
+
+internal fun localBackupFiles(directory: File): List<File> =
+    directory.listFiles().orEmpty().filter {
+        it.isFile && it.canonicalFile.parentFile == directory.canonicalFile &&
+            it.name.startsWith("birdsocks-") && it.extension in setOf("backup", "json")
+    }.sortedByDescending { it.lastModified() }
+
 /**
  * Settings → Backup: BirdSocks' settings to a JSON file, everything to an
  * encrypted one, and either of them back. Saving and restoring run in the
@@ -56,15 +95,21 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun BackupSection(env: SettingsEnv) {
+internal fun rememberBackupActions(env: SettingsEnv): BackupActions {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val busy by Backup.busy.collectAsState()
     val currentEnv by rememberUpdatedState(env)
 
-    var askExportPassword by remember { mutableStateOf(false) }
-    // Held only across the file picker, and cleared once the backup is written.
-    var exportPassword by remember { mutableStateOf<CharArray?>(null) }
+    var askExportPassword by rememberSaveable { mutableStateOf(false) }
+    var pendingUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var local by rememberSaveable { mutableStateOf<LocalFile?>(null) }
+    // Rotation keeps the in-flight secret in memory only. If the process was
+    // reclaimed we ask again, using the URI returned by the existing picker.
+    val pending = remember(context) {
+        val owner = context.findActivity() as? ViewModelStoreOwner
+        if (owner != null) ViewModelProvider(owner)[PendingBackupPassword::class.java] else PendingBackupPassword()
+    }
     var settingsFile by remember { mutableStateOf<BackupFormat.SettingsFile?>(null) }
     var locked by remember { mutableStateOf<ByteArray?>(null) }
     var wrongPassword by remember { mutableStateOf(false) }
@@ -74,22 +119,20 @@ internal fun BackupSection(env: SettingsEnv) {
         if (e !is CancellationException) toast(context, context.getString(res, describe(context, e)))
     }
 
-    val saveSettings = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    fun saveSettings(uri: Uri?) {
         if (uri != null) BirdSocksApp.scope.launch {
             runCatching { Backup.exportSettings(context, uri) }
                 .onSuccess { toast(context, context.getString(R.string.backup_saved)) }
                 .onFailure { failed(R.string.backup_save_failed, it) }
         }
     }
-    val saveFull = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val password = exportPassword
-        exportPassword = null
+    fun saveFull(uri: Uri?) {
+        val password = pending.take()
         when {
             uri == null -> password?.fill('\u0000')
             password == null -> {
-                // The screen was rebuilt while the picker was open; the empty file it made is no backup.
-                runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
-                toast(context, context.getString(R.string.backup_password_lost))
+                pendingUri = uri
+                askExportPassword = true
             }
             else -> BirdSocksApp.scope.launch {
                 runCatching { Backup.exportFull(context, uri, password) }
@@ -98,7 +141,7 @@ internal fun BackupSection(env: SettingsEnv) {
             }
         }
     }
-    val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    fun pickBackup(uri: Uri?) {
         if (uri != null) scope.launch {
             runCatching { Backup.open(context, uri) }
                 .onSuccess { opened ->
@@ -134,30 +177,79 @@ internal fun BackupSection(env: SettingsEnv) {
         }
     }
 
-    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-
-    SettingsCard(stringResource(R.string.backup_card_save)) {
-        SettingsClickableItem(
-            title = stringResource(R.string.backup_settings_title),
-            subtitle = stringResource(R.string.backup_settings_desc),
-            icon = Icons.Default.Description,
-            enabled = !busy
-        ) { saveSettings.launch("birdsocks-settings-${today()}.json") }
-        SettingsClickableItem(
-            title = stringResource(R.string.backup_full_title),
-            subtitle = stringResource(R.string.backup_full_desc),
-            icon = Icons.Default.EnhancedEncryption,
-            enabled = !busy
-        ) { askExportPassword = true }
+    // External pickers must grant a content URI. A file:// path is accepted only
+    // when constructed locally in the app-specific backup directory below.
+    fun picked(uri: Uri?): Uri? {
+        if (uri == null || uri.scheme == "content") return uri
+        toast(context, context.getString(R.string.backup_local_unavailable))
+        return null
     }
+    val createSettings = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
+        saveSettings(picked(it))
+    }
+    val createFull = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
+        saveFull(picked(it))
+    }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { pickBackup(picked(it)) }
+    val getContent = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { pickBackup(picked(it)) }
 
-    SettingsCard(stringResource(R.string.backup_card_restore)) {
-        SettingsClickableItem(
-            title = stringResource(R.string.backup_restore_title),
-            subtitle = stringResource(R.string.backup_restore_desc),
-            icon = Icons.Default.SettingsBackupRestore,
-            enabled = !busy
-        ) { pickBackup.launch(arrayOf("*/*")) }
+    local?.let { mode ->
+        fun cancelLocal() {
+            local = null
+            pending.clearPassword()
+        }
+
+        // Devices without DocumentsUI can still use app-specific external
+        // storage. Never request all-files access or overwrite another backup.
+        val directory = remember(context) {
+            runCatching { context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)?.resolve("backups") }.getOrNull()
+        }
+        AppModalSheet(onDismissRequest = ::cancelLocal) {
+            SheetHeader(title = stringResource(R.string.backup_local_title), onClose = ::cancelLocal)
+            SheetScrollBody(modifier = Modifier.weight(1f, fill = false)) {
+                if (directory == null) {
+                    Text(stringResource(R.string.backup_local_unavailable))
+                } else {
+                    Text(stringResource(R.string.backup_local_notice, directory.absolutePath))
+                    if (mode == LocalFile.RESTORE) {
+                        val files by produceState<List<File>?>(null, directory) {
+                            value = withContext(Dispatchers.IO) {
+                                runCatching { localBackupFiles(directory) }.getOrDefault(emptyList())
+                            }
+                        }
+                        if (files?.isEmpty() == true) Text(stringResource(R.string.backup_local_empty))
+                        files?.forEach { file ->
+                            TextButton(onClick = {
+                                local = null
+                                pickBackup(Uri.fromFile(file))
+                            }) { Text(file.name) }
+                        }
+                    } else {
+                        Button(enabled = !busy, onClick = {
+                            local = null
+                            BirdSocksApp.scope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        directory.mkdirs()
+                                        val fullBackup = mode == LocalFile.FULL
+                                        val prefix = if (fullBackup) "birdsocks-full-" else "birdsocks-settings-"
+                                        Uri.fromFile(File.createTempFile(prefix + today() + "-", if (fullBackup) ".backup" else ".json", directory))
+                                    }
+                                }.onSuccess { uri ->
+                                    if (mode == LocalFile.FULL) saveFull(uri) else saveSettings(uri)
+                                }.onFailure {
+                                    pending.clearPassword()
+                                    failed(R.string.backup_save_failed, it)
+                                }
+                            }
+                        }) { Text(stringResource(R.string.action_save)) }
+                    }
+                }
+            }
+            SheetActionRow {
+                TextButton(onClick = ::cancelLocal) { Text(stringResource(R.string.action_cancel)) }
+            }
+        }
     }
 
     // Dialog strings are resolved here, in the screen's composition — see wrapContextWithLocale().
@@ -171,16 +263,19 @@ internal fun BackupSection(env: SettingsEnv) {
         val strText = stringResource(R.string.backup_password_text)
         val strRepeat = stringResource(R.string.backup_password_repeat)
         val strMismatch = stringResource(R.string.backup_password_mismatch)
-        val strContinue = stringResource(R.string.backup_password_continue)
+        val strContinue = stringResource(if (pendingUri == null) R.string.backup_password_continue else R.string.action_save)
         PasswordDialog(
             title = strTitle, text = strText, label = strPassword, showLabel = strShowPassword,
             repeatLabel = strRepeat, mismatch = strMismatch, error = null, busy = false,
             confirm = strContinue, cancel = strCancel,
-            onDismiss = { askExportPassword = false }
+            onDismiss = { askExportPassword = false; pendingUri = null }
         ) { password ->
             askExportPassword = false
-            exportPassword = password
-            saveFull.launch("birdsocks-full-${today()}.backup")
+            pending.hold(password)
+            val destination = pendingUri
+            pendingUri = null
+            if (destination != null) saveFull(destination)
+            else launchDocumentPicker({ createFull.launch("birdsocks-full-${today()}.backup") }) { local = LocalFile.FULL }
         }
     }
 
@@ -217,7 +312,7 @@ internal fun BackupSection(env: SettingsEnv) {
     settingsFile?.let { file ->
         val strTitle = stringResource(R.string.backup_settings_confirm_title)
         val strText = stringResource(R.string.backup_settings_confirm_text, describe(context, file.manifest))
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { settingsFile = null },
             icon = { Icon(Icons.Default.SettingsBackupRestore, null) },
             title = { Text(strTitle) },
@@ -269,6 +364,47 @@ internal fun BackupSection(env: SettingsEnv) {
                 }) { Text(strRestore) }
             }
         }
+    }
+    return BackupActions(
+        saveSettings = {
+            launchDocumentPicker({ createSettings.launch("birdsocks-settings-${today()}.json") }) { local = LocalFile.SETTINGS }
+        },
+        saveFull = { askExportPassword = true },
+        restore = {
+            launchDocumentPicker({ openBackup.launch(arrayOf("*/*")) }) {
+                launchDocumentPicker({ getContent.launch("*/*") }) { local = LocalFile.RESTORE }
+            }
+        },
+    )
+}
+
+@Composable
+internal fun BackupSection(actions: BackupActions) {
+    val busy by Backup.busy.collectAsState()
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+    SettingsCard(stringResource(R.string.backup_card_save)) {
+        SettingsClickableItem(
+            title = stringResource(R.string.backup_settings_title),
+            subtitle = stringResource(R.string.backup_settings_desc),
+            icon = Icons.Default.Description,
+            enabled = !busy
+        ) { actions.saveSettings() }
+        SettingsClickableItem(
+            title = stringResource(R.string.backup_full_title),
+            subtitle = stringResource(R.string.backup_full_desc),
+            icon = Icons.Default.EnhancedEncryption,
+            enabled = !busy
+        ) { actions.saveFull() }
+    }
+
+    SettingsCard(stringResource(R.string.backup_card_restore)) {
+        SettingsClickableItem(
+            title = stringResource(R.string.backup_restore_title),
+            subtitle = stringResource(R.string.backup_restore_desc),
+            icon = Icons.Default.SettingsBackupRestore,
+            enabled = !busy
+        ) { actions.restore() }
     }
 }
 
@@ -324,7 +460,10 @@ private fun PasswordDialog(
     AppModalSheet(
         onDismissRequest = { if (!busy) onDismiss() },
         sheetState = sheetState,
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !busy),
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = !busy,
+            securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
+        ),
     ) {
         SheetHeader(title = title)
         SheetScrollBody(

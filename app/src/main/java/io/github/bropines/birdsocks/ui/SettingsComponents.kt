@@ -4,10 +4,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.*
 import io.github.bropines.birdsocks.models.*
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -26,6 +23,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -81,6 +79,22 @@ fun SettingsClickableItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    SettingsActionRow(title, subtitle, icon, enabled, modifier, onClick) {
+        Icon(Icons.Default.ChevronRight, null, tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outline)
+    }
+}
+
+/** Navigation and switch rows share typography, search anchors and help behaviour. */
+@Composable
+private fun SettingsActionRow(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    enabled: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    trailing: @Composable () -> Unit,
+) {
     val help = remember(subtitle) { mutableStateOf(false) }
     ExplainedRow(
         onClick = { if (enabled) onClick() },
@@ -89,9 +103,9 @@ fun SettingsClickableItem(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enabled) 0.3f else 0.1f)
     ) {
         ListItem(
-            supportingContent = { HelpText(subtitle, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outline, expanded = help, tapToExpand = false) },
+            supportingContent = { HelpText(subtitle, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outline, expanded = help, inClickableRow = true) },
             leadingContent = { Icon(icon, null, tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline) },
-            trailingContent = { Icon(Icons.Default.ChevronRight, null, tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outline) },
+            trailingContent = trailing,
             colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
         ) { Text(title, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline) }
     }
@@ -99,10 +113,21 @@ fun SettingsClickableItem(
 
 /**
  * Explanatory text that starts folded: [lines] lines at most, an ⓘ at the end
- * when there is more. Tapping the ⓘ unfolds it in place; a parent may drive
+ * when there is more. Tapping unfolds it in place; a parent may drive
  * [expanded] itself, for instance from a long press on its row. Screens used to
  * carry whole paragraphs under every control; this keeps the first sentence in
  * view and the rest one tap away.
+ *
+ * On its own the whole folded text is the tap target. Inside a row that is a
+ * button itself, pass [inClickableRow]: then only the ⓘ unfolds — Compose
+ * widens a small clickable to the minimum touch size, so it is easy to hit —
+ * and a tap on the text is the row's. Taking the whole text there left the
+ * row a few pixels of its own to be pressed.
+ *
+ * With a remote the same two cases read differently (ExplainedRow.kt). On its
+ * own a folded text is a stop, ringed, and OK unfolds it — which also lets the
+ * remote scroll to a text that has nothing else near it. In an [ExplainedRow]
+ * it is no stop at all: the row unfolds it once the remote has rested there.
  */
 @Composable
 fun HelpText(
@@ -115,32 +140,34 @@ fun HelpText(
     textAlign: TextAlign? = null,
     lineHeight: TextUnit = TextUnit.Unspecified,
     expanded: MutableState<Boolean> = remember(text) { mutableStateOf(false) },
-    /**
-     * False inside a row that is itself a button: the text then leaves taps
-     * to the row, and only the ⓘ (or the row's long press) unfolds it —
-     * a folded description takes most of a row, which left the row a sliver
-     * to tap.
-     */
-    tapToExpand: Boolean = true,
+    inClickableRow: Boolean = false,
 ) {
     var cut by remember(text) { mutableStateOf(false) }
-    val open = expanded.value
-    // On its own, the whole folded text is the tap target, not only the ⓘ:
-    // at 16dp the icon was a third of the minimum touch size, and "tap the
-    // explanation to read it" is what the fold promises. No ripple — it is
-    // text, not a button.
+    // Non-null in a row a television unfolds the help of. Only a text that is
+    // cut follows it: one that fits has nothing to unfold, and marking it open
+    // would hang the fold's arrow on it.
+    val rowRevealed = LocalRowHelpRevealed.current
+    val open = expanded.value || (rowRevealed == true && cut)
+    // The whole folded text is the tap target, not only the ⓘ: at 16dp the
+    // icon was a third of the minimum touch size, and "tap the explanation to
+    // read it" is what the fold promises. No ripple — it is text, not a button.
     val expandLabel = stringResource(if (open) R.string.help_collapse else R.string.help_expand)
+    val source = remember { MutableInteractionSource() }
+    val toggle = Modifier.clickable(
+        enabled = cut || open,
+        interactionSource = source,
+        indication = null,
+        onClickLabel = expandLabel,
+        role = Role.Button
+    ) { expanded.value = !open }
+    // What the remote makes of the ⓘ in a row: nothing where the row unfolds
+    // the text itself, a ringed stop in a row that does not.
+    val iconToggle = if (rowRevealed != null) Modifier.tvNoFocus().then(toggle) else Modifier.tvFocusRing(source, CircleShape).then(toggle)
     Row(
         modifier = modifier
+            .then(if (inClickableRow) Modifier else Modifier.tvHelpFocusRing(source))
             .animateContentSize()
-            .then(
-                if (tapToExpand) Modifier.clickable(
-                    enabled = cut || open,
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClickLabel = expandLabel
-                ) { expanded.value = !open } else Modifier
-            ),
+            .then(if (inClickableRow) Modifier else toggle),
         verticalAlignment = Alignment.Bottom
     ) {
         Text(
@@ -156,28 +183,15 @@ fun HelpText(
             modifier = Modifier.weight(1f)
         )
         if (cut || open) {
-            val icon = if (open) Icons.Default.ExpandLess else Icons.Default.Info
-            if (tapToExpand) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = color.copy(alpha = 0.7f),
-                    modifier = Modifier
-                        .padding(start = 4.dp, bottom = 1.dp)
-                        .size(16.dp)
-                )
-            } else {
-                // Its own target, two lines tall, so the row keeps the rest.
-                Box(
-                    Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .clickable(onClickLabel = expandLabel) { expanded.value = !open },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(icon, contentDescription = expandLabel, tint = color.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
-                }
-            }
+            Icon(
+                if (open) Icons.Default.ExpandLess else Icons.Default.Info,
+                contentDescription = if (inClickableRow) expandLabel else null,
+                tint = color.copy(alpha = 0.7f),
+                modifier = Modifier
+                    .padding(start = 4.dp, bottom = 1.dp)
+                    .then(if (inClickableRow) iconToggle else Modifier)
+                    .size(16.dp)
+            )
         }
     }
 }
@@ -186,7 +200,7 @@ fun HelpText(
 @Composable
 private fun SettingsHelpDialog(title: String, text: String, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(text, style = MaterialTheme.typography.bodyMedium) },
@@ -203,19 +217,13 @@ fun SettingsSwitchItem(
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    val help = remember(subtitle) { mutableStateOf(false) }
-    ExplainedRow(
-        onClick = { if (enabled) onCheckedChange(!checked) },
-        help = help,
-        modifier = Modifier.padding(vertical = 4.dp).settingAnchor(title),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enabled) 0.3f else 0.1f)
-    ) {
-        ListItem(
-            supportingContent = { HelpText(subtitle, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outline, expanded = help, tapToExpand = false) },
-            leadingContent = { Icon(icon, null, tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline) },
-            trailingContent = { Switch(checked = checked, onCheckedChange = if (enabled) onCheckedChange else null, enabled = enabled) },
-            colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
-        ) { Text(title, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline) }
+    SettingsActionRow(title, subtitle, icon, enabled, Modifier, { onCheckedChange(!checked) }) {
+        Switch(
+            checked = checked,
+            onCheckedChange = if (enabled) onCheckedChange else null,
+            modifier = Modifier.tvNoFocus(),
+            enabled = enabled,
+        )
     }
 }
 
@@ -238,6 +246,7 @@ fun SettingsEditItem(
     onAction: (() -> String)? = null,
     actionIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     error: ((String) -> String?)? = null,
+    password: Boolean = false,
     onSave: (String) -> Unit
 ) {
     var showDialog by remember { mutableStateOf(false) }
@@ -252,7 +261,7 @@ fun SettingsEditItem(
     // value (or the row is locked), otherwise the value. A shown description
     // folds like every other explanation; a hidden one opens on a long press.
     val showsDescription = description.isNotEmpty() && (!enabled || value.isEmpty())
-    val supporting = if (showsDescription) description else if (value.isEmpty()) placeholder.ifEmpty { notSet } else value
+    val supporting = if (showsDescription) description else if (value.isEmpty()) placeholder.ifEmpty { notSet } else if (password) "••••••••" else value
     val help = remember(supporting) { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
@@ -274,7 +283,7 @@ fun SettingsEditItem(
                     lines = if (showsDescription) 2 else 1,
                     color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     expanded = help,
-                    tapToExpand = false
+                    inClickableRow = true
                 )
             },
             leadingContent = { Icon(icon, null, tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)) },
@@ -293,6 +302,11 @@ fun SettingsEditItem(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     maxLines = 1,
+                    visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation()
+                        else androidx.compose.ui.text.input.VisualTransformation.None,
+                    keyboardOptions = if (password) androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password
+                    ) else androidx.compose.foundation.text.KeyboardOptions.Default,
                     shape = MaterialTheme.shapes.medium,
                     label = { if (placeholder.isNotEmpty()) Text(ctx.getString(R.string.settings_field_example, placeholder)) },
                     placeholder = { if (placeholder.isNotEmpty()) Text(placeholder) },
@@ -333,13 +347,11 @@ fun CopyablePathItem(
     path: String,
     context: Context
 ) {
-    val clipboard = remember(context) { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clickable {
-                clipboard.setPrimaryClip(ClipData.newPlainText(label, path))
-                Toast.makeText(context, context.getString(R.string.copied_to_clipboard, label), Toast.LENGTH_SHORT).show()
+                copyToClipboard(context, label, path, context.getString(R.string.copied_to_clipboard, label))
             }
             .padding(vertical = 2.dp)
     ) {

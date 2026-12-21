@@ -1,12 +1,5 @@
 name: CI
 
-# Every push to main and every pull request: the daemon's Go tests and gofmt,
-# then a debug APK with the NewApi lint. Releases are release.yml's, on a tag.
-#
-# Not here: the Compose preview screenshot tests. Their reference images are
-# not committed (app/src/screenshotTestDebug/ is ignored), so there is nothing
-# to validate against; render them locally (docs/BUILDING.md).
-
 on:
   push:
     branches: [main]
@@ -57,6 +50,9 @@ jobs:
         with:
           cache-name: test
 
+      - name: Test release comparisons
+        run: python3 -m unittest discover -s scripts/ci -v
+
       - name: gofmt (appctr, birdsocksd)
         run: |
           unformatted=$(gofmt -l appctr/*.go appctr/birdsocksd)
@@ -80,6 +76,7 @@ jobs:
         run: |
           go test -ldflags=-checklinkname=0 -count=1 -timeout 10m \
             ./client/iface/netstack/... \
+            ./encryption/ \
             ./client/net/ \
             ./client/firewall/uspfilter/forwarder/ \
             ./client/internal/anet/ \
@@ -89,6 +86,33 @@ jobs:
             ./client/grpc/ \
             ./client/system/ \
             ./client/internal/stdnet/
+
+      - name: Check ML-KEM transport, policy and peer status
+        working-directory: appctr/netbird_src
+        run: |
+          go test -ldflags=-checklinkname=0 -count=1 -timeout 5m \
+            -run 'Test(PQTransport|Engine_PQKEM|PQFloorFromProto|PQModeChanged|RemoteRunsMLKEM|SetConfig_MDMReject_MLKEM|MLKEM|Apply_.*MLKEM|MDMConflicts_MLKEM|Status_PQ|Manager_BootstrapDerivesSamePSK|Manager_ChainRotatesAndAcks|Manager_SignalOfferRebootstrapsAfterResponderRestart)' \
+            ./client/internal ./client/internal/peer ./client/server ./client/internal/profilemanager ./client/internal/pqkem
+
+      - name: Check WireGuard session admission and reset
+        working-directory: appctr/wireguard_src
+        run: go test -race -count=1 -run "^TestRosenpassGuard" ./device
+
+      - name: Test Rosenpass overlay, lifecycle and status
+        working-directory: appctr/netbird_src
+        run: |
+          go test -ldflags=-checklinkname=0 -count=1 -timeout 5m ./client/internal/rosenpass
+          go test -ldflags=-checklinkname=0 -count=1 -timeout 5m -run 'Test(Engine_Rosenpass|BirdSocksRosenpass)' ./client/internal ./client/internal/peer ./client/internal/profilemanager
+
+      - name: Repeat DNS tests with different upstreams in one process
+        working-directory: appctr/netbird_src
+        run: go test -ldflags=-checklinkname=0 -count=3 -shuffle=on -run 'Test(OwnNameNeverLeaks|TunDNSThroughSocks|DNS)' ./client/iface/netstack/
+
+      - name: Check SOCKS5 file descriptors and goroutines under load
+        working-directory: appctr/netbird_src
+        env:
+          BIRDSOCKS_SOAK_SECONDS: '20'
+        run: go test -ldflags=-checklinkname=0 -count=1 -run '^TestSOCKS5Soak$' -timeout=90s -v ./client/iface/netstack/
 
       # The rest of the patched packages only compile with their tests: the
       # engine's and the server's suites are long, uspfilter's takes minutes,
@@ -144,11 +168,9 @@ jobs:
 
       - uses: ./.github/actions/ndk
 
-      # One ABI is enough to prove the core builds and the app compiles
-      # against the bridge; the release builds all four.
-      - name: Build the native core (arm64-v8a)
+      - name: Build the native core for devices and emulators
         env:
-          TS_ABIS: arm64-v8a
+          TS_ABIS: arm64-v8a x86_64
         run: |
           # gomobile and gobind at the x/mobile version appctr/go.mod requires.
           MOBILE_VER=$(awk '$1 == "golang.org/x/mobile" { print $2 }' appctr/go.mod)
@@ -159,6 +181,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+
+      - name: Test JNI worker ownership and parser bounds
+        run: sh app/src/test/jni/check.sh
+      - name: Verify daemon log privacy and TCP disconnect handling
+        run: python3 scripts/ci/check_daemon_logs.py
 
       # basic: the open-source cache provider. The default ("enhanced") is a
       # proprietary service, free only as a preview for private repositories.
@@ -192,6 +219,35 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Compare English and Russian UI snapshots
+        run: bash scripts/ci/compare_ui.sh
+
+      - name: Upload UI comparison on failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ui-report
+          path: |
+            app/build/test-results/validateDebugScreenshotTest/
+            app/build/outputs/screenshotTest-results/
+            app/build/reports/screenshotTest/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Assemble disposable emulator tests
+        run: |
+          ./gradlew app:assembleDebug app:assembleDebugAndroidTest -PtargetAbi=x86_64 --stacktrace
+          mkdir smoke-apks
+          cp app/build/outputs/apk/debug/app-x86_64-debug.apk smoke-apks/
+          cp app/build/outputs/apk/androidTest/debug/*.apk smoke-apks/app-debug-androidTest.apk
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: network-tests
+          path: smoke-apks/*.apk
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Upload the lint report
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -209,3 +265,36 @@ jobs:
             ~/.cache/go-build
             ~/go/pkg/mod
           key: ${{ steps.go.outputs.go-cache-key }}
+
+  emulator:
+    name: Network recovery (API ${{ matrix.api }})
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [24, 29, 37]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: network-tests
+          path: apks
+      - name: Allow this runner to use KVM
+        run: sudo chown "$USER" /dev/kvm
+      - name: Exercise local SOCKS5 during network changes
+        run: bash scripts/ci/network_smoke.sh "${{ matrix.api }}"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: failure()
+        with:
+          name: emulator-api-${{ matrix.api }}
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 7

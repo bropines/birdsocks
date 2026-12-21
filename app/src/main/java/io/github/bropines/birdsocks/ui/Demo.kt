@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
  * before any coroutine it starts could come back.
  */
 data class DemoData(
+    val logs: List<LogEntry> = emptyList(),
     val daemon: NetbirdState.Daemon = NetbirdState.Daemon.Running,
     /** What the status stream would have said last. */
     val status: NbStatus? = null,

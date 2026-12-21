@@ -51,6 +51,7 @@ object TunRoutes {
         networks: List<NbNetwork>,
         routeAll: Boolean,
         ipv6Default: Boolean,
+        killSwitch: Boolean = false,
     ): RouteSet {
         val v4 = linkedSetOf("$DNS_IP/32")
         val v6 = linkedSetOf<String>()
@@ -68,14 +69,16 @@ object TunRoutes {
                 if (':' in p) v6 += p else v4 += p
             }
         }
+        // Keep both defaults captured across an exit outage or deselection.
         val reason = when {
+            killSwitch -> "kill switch"
             exit -> "exit node"
             domainRoute -> "domain route"
             routeAll -> "route all"
             else -> null
         }
         val defaultV4 = reason != null
-        return RouteSet(v4.toList(), v6.toList(), defaultV4, defaultV4 && ipv6Default, reason)
+        return RouteSet(v4.toList(), v6.toList(), defaultV4, defaultV4 && (ipv6Default || killSwitch), reason)
     }
 
     /** The networks the overlay addresses sit in: "100.92.1.2/16" → "100.92.0.0/16". */

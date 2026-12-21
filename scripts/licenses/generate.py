@@ -34,6 +34,8 @@ GO_BINARIES = [
 GO_LOCAL = {
     "appctr": None,  # the bridge: BirdSocks itself
     "github.com/netbirdio/netbird": "appctr/netbird_src",
+    "github.com/netbirdio/wireguard-go": "appctr/wireguard_src",
+    "cunicu.li/go-rosenpass": "appctr/rosenpass_src",
 }
 NATIVE = [
     ("hev-socks5-tunnel", "https://github.com/heiher/hev-socks5-tunnel", "app/src/main/jni/hev-socks5-tunnel", ["LICENSE"]),

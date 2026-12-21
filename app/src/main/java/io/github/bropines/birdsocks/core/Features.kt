@@ -9,62 +9,76 @@ import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/**
- * NetBird's system events — network, DNS, sign-in, connectivity — newest
- * last. The daemon keeps no history to ask for (GetEvents is not served);
- * the status carries the recent ones and the service streams the rest.
- */
-object EventLog {
-    private const val MAX = 200
-
-    private val eventsFlow = MutableStateFlow<List<NbEvent>>(emptyList())
-    val events: StateFlow<List<NbEvent>> = eventsFlow.asStateFlow()
-
-    // Kept in a file so the history outlives the app's process.
-    private var file: java.io.File? = null
-
-    /** Loads the saved history once per process. */
-    @Synchronized
-    fun init(context: Context) {
-        if (file != null) return
-        val f = java.io.File(context.filesDir, "events.json")
-        file = f
-        eventsFlow.value = runCatching { AppJson.decodeFromString<List<NbEvent>>(f.readText()) }.getOrDefault(emptyList())
-    }
-
-    /** Adds what is new among [incoming]; returns only those. */
-    @Synchronized
-    fun add(incoming: List<NbEvent>): List<NbEvent> {
-        val known = eventsFlow.value.mapTo(HashSet()) { it.id }
-        // The daemon greets every new subscriber with its log level, under a new id each time.
-        var level = eventsFlow.value.lastOrNull { it.metadata["kind"] == LEVEL_KIND }?.metadata?.get("level")
+/** Status replays recent daemon events, including ones from a previous profile. */
+@kotlinx.serialization.Serializable
+internal data class EventHistory(
+    val profiles: Map<String, List<NbEvent>> = emptyMap(),
+    // Keep only IDs after clearing, never the messages or metadata.
+    val seen: List<String> = emptyList(),
+) {
+    fun add(profile: String, incoming: List<NbEvent>): Pair<EventHistory, List<NbEvent>> {
+        val existing = profiles[profile].orEmpty()
+        val known = seen.toHashSet()
+        profiles.values.forEach { events -> events.mapTo(known) { it.id } }
+        var level = existing.lastOrNull { it.metadata["kind"] == LEVEL_KIND }?.metadata?.get("level")
         val fresh = incoming.filter { e ->
-            if (e.id.isEmpty() || e.id in known) return@filter false
+            if (e.id.isEmpty() || !known.add(e.id)) return@filter false
             if (e.metadata["kind"] == LEVEL_KIND) {
                 if (e.metadata["level"] == level) return@filter false
                 level = e.metadata["level"]
             }
             true
         }
-        if (fresh.isNotEmpty()) {
-            eventsFlow.value = (eventsFlow.value + fresh).sortedBy { it.timestamp ?: "" }.takeLast(MAX)
-            save()
-        }
+        if (fresh.isEmpty()) return this to emptyList()
+        val updated = (existing + fresh).sortedBy { it.timestamp.orEmpty() }.takeLast(200)
+        return copy(profiles = profiles + (profile to updated), seen = (seen + fresh.map { it.id }).takeLast(2048)) to fresh
+    }
+
+    fun clear(profile: String) = copy(profiles = profiles - profile)
+    companion object { private const val LEVEL_KIND = "log-level-changed" }
+}
+
+object EventLog {
+    private val history = MutableStateFlow(EventHistory())
+    internal val events = history.asStateFlow()
+    private var file: java.io.File? = null
+
+    @Synchronized
+    fun init(context: Context) {
+        if (file != null) return
+        // Legacy events.json has no owner. Never attribute those messages to the current profile.
+        val f = java.io.File(context.filesDir, "profile-events.json")
+        file = f
+        history.value = runCatching { AppJson.decodeFromString<EventHistory>(f.readText()) }.getOrDefault(EventHistory())
+    }
+
+    @Synchronized
+    fun add(incoming: List<NbEvent>, profile: String? = NetbirdState.profile.value): List<NbEvent> {
+        if (profile == null || profile != NetbirdState.profile.value || incoming.isEmpty()) return emptyList()
+        val (updated, fresh) = history.value.add(profile, incoming)
+        if (fresh.isNotEmpty()) save(updated)
         return fresh
     }
 
     @Synchronized
-    fun clear() {
-        eventsFlow.value = emptyList()
-        save()
+    fun clear(profile: String) = save(history.value.clear(profile))
+
+    @Synchronized
+    fun rename(profile: String, newName: String) {
+        val current = history.value
+        val entries = current.profiles[profile] ?: return
+        save(current.copy(profiles = (current.profiles - profile) + (newName to entries)))
     }
 
-    private fun save() {
+    private fun save(updated: EventHistory) {
+        history.value = updated
         val f = file ?: return
-        runCatching { f.writeText(AppJson.encodeToString<List<NbEvent>>(eventsFlow.value)) }
+        runCatching {
+            val tmp = java.io.File(f.parentFile, f.name + ".tmp")
+            tmp.writeText(AppJson.encodeToString(updated))
+            check(tmp.renameTo(f))
+        }
     }
-
-    private const val LEVEL_KIND = "log-level-changed"
 }
 
 /**
@@ -76,7 +90,7 @@ object ExposeFlow {
     sealed interface State {
         data object Idle : State
         data class Starting(val port: Int) : State
-        data class Live(val port: Int, val ready: NbExposeReady) : State
+        data class Live(val port: Int, val ready: NbExposeReady, val protocol: String) : State
         data class Failed(val reason: String) : State
     }
 
@@ -93,7 +107,7 @@ object ExposeFlow {
         val gen = ++generation
         stateFlow.value = State.Starting(port)
         sub = Netbird.expose(port, protocol, namePrefix, pin, password, groups,
-            onReady = { ready -> synchronized(this) { if (gen == generation) stateFlow.value = State.Live(port, ready) } },
+            onReady = { ready -> synchronized(this) { if (gen == generation) stateFlow.value = State.Live(port, ready, protocol) } },
             onEnd = { err ->
                 synchronized(this) {
                     if (gen != generation) return@synchronized

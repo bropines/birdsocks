@@ -1,6 +1,17 @@
 package io.github.bropines.birdsocks.ui.settings
 
 import io.github.bropines.birdsocks.ui.settingAnchor
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import io.github.bropines.birdsocks.ui.isTv
+import io.github.bropines.birdsocks.ui.tvFocusRing
+import io.github.bropines.birdsocks.ui.HelpText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -88,7 +99,7 @@ internal fun AppearanceSection(a: Appearance) {
         Column(Modifier.settingAnchor(stringResource(R.string.settings_ui_scale_title), outset = 6.dp)) {
             Text(stringResource(R.string.settings_ui_scale_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(2.dp))
-            Text(stringResource(R.string.settings_ui_scale_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            HelpText(stringResource(R.string.settings_ui_scale_desc))
             Spacer(Modifier.height(8.dp))
             SlidingSegmentedChips(
                 items = GlobalSettings.UI_SCALES.map { SegmentedChipItem("$it%") },
@@ -107,6 +118,8 @@ internal fun AppearanceSection(a: Appearance) {
         }
 
         if (!a.dynamicColor || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
+            val tv = isTv
+            Spacer(Modifier.height(12.dp))
             val presets = listOf(
                 PresetItem("default", Color(0xFF6750A4), stringResource(R.string.settings_preset_default)),
                 PresetItem("lavender", Color(0xFF704E9B), stringResource(R.string.settings_preset_lavender)),
@@ -116,22 +129,51 @@ internal fun AppearanceSection(a: Appearance) {
                 PresetItem("monochrome", Color(0xFF1D2023), stringResource(R.string.settings_preset_monochrome)),
                 PresetItem("tokionight", Color(0xFF7AA2F7), stringResource(R.string.settings_preset_tokionight))
             )
-            Spacer(Modifier.height(12.dp))
             Column(Modifier.settingAnchor(stringResource(R.string.settings_palette_title), outset = 6.dp)) {
-            Text(stringResource(R.string.settings_palette_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                presets.forEach { item ->
-                    val selected = a.preset == item.id
-                    Box(
-                        Modifier.size(36.dp).background(item.color, CircleShape).clickable { a.onPreset(item.id) }
-                            .border(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (selected) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.settings_palette_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    presets.forEach { item ->
+                        val isSelected = a.preset == item.id
+                        val source = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                // A television rings the circle the remote is on, and clips Material's
+                                // own square ring to it; a handheld's chain is the one it always was.
+                                .tvFocusRing(source, CircleShape)
+                                .then(if (tv) Modifier.clip(CircleShape) else Modifier)
+                                .background(item.color, shape = CircleShape)
+                                // A radio button to TalkBack, named: a swatch alone said nothing,
+                                // and which one is chosen showed in colour only.
+                                .selectable(
+                                    selected = isSelected,
+                                    interactionSource = source,
+                                    indication = LocalIndication.current,
+                                    role = Role.RadioButton
+                                ) { a.onPreset(item.id) }
+                                .semantics { contentDescription = item.name }
+                                .border(
+                                    width = if (isSelected) 3.dp else 1.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
                 }
-            }
             }
         }
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {

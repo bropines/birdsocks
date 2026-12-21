@@ -384,7 +384,8 @@ object RootTun {
         val cached = GlobalSettings.getTunOverlay(context, profile).split(',').map { it.trim() }.filter { it.isNotEmpty() }
         val routes = TunRoutes.compute(
             local?.ip.orEmpty(), local?.ipv6.orEmpty(), cached, networks,
-            GlobalSettings.isTunRouteAll(context), GlobalSettings.isTunIpv6Enabled(context)
+            GlobalSettings.isTunRouteAll(context), GlobalSettings.isTunIpv6Enabled(context),
+            killSwitch = GlobalSettings.isExitKillSwitchEnabled(context),
         )
         lastRoutes = routes
         // NetBird's own ranges are the overlay (T1); everything else selected is a network (T2).

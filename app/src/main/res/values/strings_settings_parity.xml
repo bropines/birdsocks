@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cp_invalid_hostname">Enter a hostname or IP address without a scheme, port or path.</string>
+    <string name="cp_user_required">Enter the username for this password.</string>
+    <string name="proxy_lan_changed">The LAN address changed. Check your connection before sharing.</string>
+    <string name="tun_show_system">System</string>
+    <string name="backup_local_title">Local backups</string>
+    <string name="backup_local_notice">The system file picker is unavailable. BirdSocks can use %1$s. These files are deleted if you uninstall the app.</string>
+    <string name="backup_local_empty">No local backups found.</string>
+    <string name="backup_local_unavailable">File storage is unavailable on this device.</string>
+</resources>

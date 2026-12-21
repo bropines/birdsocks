@@ -1,0 +1,14 @@
+<resources>
+    <string name="route_tun_root">Выбран режим Root. Сначала переключитесь на VPN на устройстве.</string>
+    <string name="route_bad_proxy">Проверьте адрес, порт и учётные данные прокси в настройках.</string>
+    <string name="route_account_changed">Подключение изменилось. Повторите попытку.</string>
+    <string name="route_profile_active">Включены профили сети. Подтвердите ручной выбор узла в BirdSocks.</string>
+    <string name="route_unavailable">Этот выходной узел больше недоступен.</string>
+    <string name="route_load_failed">Не удалось обновить маршруты. Данные могут устареть.</string>
+    <string name="route_disconnected">Подключитесь к NetBird, чтобы увидеть маршруты.</string>
+    <string name="dns_read_failed">Не удалось обновить настройки или состояние DNS.</string>
+    <string name="expose_share_failed">Не удалось открыть меню отправки.</string>
+    <string name="expose_check_local">Проверить 127.0.0.1:%1$d</string>
+    <string name="expose_local_open">Локальный TCP-сервис принимает подключения</string>
+    <string name="expose_local_closed">Локальный TCP-сервис недоступен</string>
+</resources>

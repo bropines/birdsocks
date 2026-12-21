@@ -52,7 +52,8 @@
     <string name="tile_vpn">VPN mode</string>
     <string name="tile_vpn_desc">Turns VPN mode on and off, as Settings → Tunnel mode does</string>
     <string name="tile_tunnel_desc">Proxy, VPN or Root, and the tunnel\'s settings</string>
-    <string name="tile_app_split_desc">Apps that bypass VPN mode</string>
+    <string name="tun_app_routing">App routing</string>
+    <string name="tile_app_split_desc">Choose which apps use the VPN</string>
     <string name="tile_proxies_desc">The SOCKS5 and DNS proxies\' addresses and passwords</string>
     <string name="tile_dns_settings">DNS settings</string>
     <string name="tile_dns_settings_desc">The DNS proxy and its upstream</string>

@@ -12,12 +12,19 @@
     <string name="about_docs">Документация NetBird</string>
     <string name="about_donate">Поддержать проект</string>
     <string name="about_credits">Благодарности</string>
-    <string name="about_credit_claude">Claude от Anthropic — разработка</string>
-    <string name="about_credit_bropines">Bropines — идея, направление и тестирование</string>
-    <string name="about_credit_netbird">NetBird — клиент в основе приложения</string>
-    <string name="about_credit_hev">hev-socks5-tunnel — режим VPN</string>
-    <string name="about_credit_byedpi">ByeDPI — обход блокировок до сервера</string>
-    <string name="about_credit_anet">anet — сетевые интерфейсы на Android 11+</string>
+    <string name="about_components">Компоненты</string>
+    <string name="about_credit_claude">Claude от Anthropic</string>
+    <string name="about_credit_claude_role">Разработка</string>
+    <string name="about_credit_bropines">Bropines</string>
+    <string name="about_credit_bropines_role">Идея, направление и тестирование</string>
+    <string name="about_credit_netbird">NetBird</string>
+    <string name="about_credit_netbird_role">Клиент в основе приложения</string>
+    <string name="about_credit_hev">hev-socks5-tunnel</string>
+    <string name="about_credit_hev_role">Режим VPN</string>
+    <string name="about_credit_byedpi">ByeDPI</string>
+    <string name="about_credit_byedpi_role">Обход блокировок до сервера</string>
+    <string name="about_credit_anet">anet</string>
+    <string name="about_credit_anet_role">Сетевые интерфейсы на Android 11+</string>
     <string name="about_license_line">BirdSocks — свободное ПО под лицензией BSD 3-Clause.</string>
 
     <!-- What's new -->

@@ -18,6 +18,15 @@ VPN slot unless you turn VPN mode on.
 - Add a short bullet to the top section of [`CHANGELOG.md`](CHANGELOG.md) for every change in behaviour, and its Russian counterpart to [`CHANGELOG_RU.md`](CHANGELOG_RU.md) (or leave that to the maintainer). The reasons go in the commit message.
 - Keep commits small, with conventional messages (`feat:`, `fix:`, `docs:`…).
 
+## Shared TailSocks UI
+
+Run `python3 scripts/tailsocks_ui_diff.py > /tmp/tailsocks-ui.patch` to review
+changes to shared Compose files in `../tailsocks`. Use `--repo` for another
+checkout. The script translates paths and Kotlin packages without editing either
+project. Review the patch, run `git apply --check /tmp/tailsocks-ui.patch`
+and apply the relevant hunks. Keep NetBird-specific behaviour local. After
+reviewing all changes, advance `BASE` to the TailSocks commit you reviewed.
+
 ## Before a pull request
 - `./gradlew assembleDebug lintDebug -PlintNewApiOnly`. The app supports API 24+.
 - If you touched Go: `go test -ldflags=-checklinkname=0` for the packages you changed, run in `appctr/netbird_src`.

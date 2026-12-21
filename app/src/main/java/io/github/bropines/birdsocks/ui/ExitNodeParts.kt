@@ -27,7 +27,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.EgressProbe
-import io.github.bropines.birdsocks.core.Netbird
+import io.github.bropines.birdsocks.core.GlobalSettings
+import io.github.bropines.birdsocks.core.RouteState
+import io.github.bropines.birdsocks.core.NetworkProfiles
+import io.github.bropines.birdsocks.core.allowsManualExit
 import io.github.bropines.birdsocks.models.NbNetwork
 import io.github.bropines.birdsocks.models.NbStatus
 import kotlinx.coroutines.delay
@@ -35,7 +38,7 @@ import kotlinx.coroutines.launch
 
 /** The peer that routes [network], by its name, as far as the status shows it. */
 fun routingPeerOf(network: NbNetwork, status: NbStatus?): String? =
-    status?.fullStatus?.peers?.firstOrNull { network.routedBy(it) }?.fqdn
+    network.routingPeer(status?.fullStatus?.peers.orEmpty())?.fqdn
 
 /**
  * Whether the internet answers through the proxy while [exit] is selected;
@@ -46,8 +49,10 @@ fun routingPeerOf(network: NbNetwork, status: NbStatus?): String? =
 fun rememberExitWorks(exit: NbNetwork?, connected: Boolean): State<Boolean?> {
     val context = LocalContext.current
     val demo = LocalDemo.current
-    val works = remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(exit?.id, connected) {
+    val enabled = GlobalSettings.isExitCardProbeEnabled(context)
+    val works = remember(enabled, exit?.id, connected) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(exit?.id, connected, enabled) {
+        if (!enabled) return@LaunchedEffect
         if (demo != null) return@LaunchedEffect
         works.value = null
         if (exit == null || !connected) return@LaunchedEffect
@@ -62,15 +67,16 @@ fun rememberExitWorks(exit: NbNetwork?, connected: Boolean): State<Boolean?> {
 /**
  * The exit node row with its picker and the dead-exit check, for a screen
  * that holds [networks] (ListNetworks, exit nodes included). Shows nothing
- * when no exit node is offered; [onChanged] gets the list re-read after a pick.
+ * when no exit node is offered.
  */
 @Composable
 fun ExitNodeCard(
     networks: List<NbNetwork>,
     status: NbStatus?,
     connected: Boolean,
-    onChanged: (List<NbNetwork>) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    openPicker: Boolean = false,
+    onPickerOpened: () -> Unit = {},
 ) {
     val exitNodes = networks.filter { it.isExitNode }
     if (exitNodes.isEmpty()) return
@@ -78,20 +84,51 @@ fun ExitNodeCard(
     val scope = rememberCoroutineScope()
     val selected = exitNodes.firstOrNull { it.selected }
     val works by rememberExitWorks(selected, connected)
-    var picking by remember { mutableStateOf(false) }
+    val account = status?.fullStatus?.localPeerState?.pubKey.orEmpty()
+    var picking by remember(account) { mutableStateOf(false) }
+    var manual by remember(account) { mutableStateOf<String?>(null) }
 
-    fun change(block: suspend () -> Unit) {
-        scope.launch {
-            runCatching { block(); onChanged(Netbird.networks()) }.onFailure { toast(context, it) }
-            WidgetUpdates.request(context, networks = true)
+    LaunchedEffect(openPicker, account) {
+        if (openPicker && account.isNotEmpty()) {
+            picking = true
+            onPickerOpened()
         }
+    }
+
+    fun change(id: String, confirmed: Boolean = false) {
+        scope.launch {
+            runCatching { RouteState.select(context, account, id, confirmed) }.onFailure { toast(context, it) }
+        }
+    }
+
+    fun requestChange(id: String) {
+        if (id == selected?.id.orEmpty()) return
+        if (NetworkProfiles.load(context, account).allowsManualExit(confirmed = false)) change(id)
+        else manual = id
+    }
+
+    manual?.let { id ->
+        AppAlertDialog(
+            onDismissRequest = { manual = null },
+            title = { Text(stringResource(R.string.np_manual_title)) },
+            text = { Text(stringResource(R.string.np_manual_desc)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    manual = null
+                    change(id, confirmed = true)
+                }) { Text(stringResource(R.string.np_manual_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { manual = null }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
     }
 
     ExitNodeRow(
         current = selected,
         via = selected?.let { routingPeerOf(it, status) }?.substringBefore('.'),
         works = works,
-        onTurnOff = { selected?.let { change { Netbird.deselectNetworks(listOf(it.id)) } } },
+        onTurnOff = { requestChange("") },
         onClick = { picking = true },
         modifier = modifier
     )
@@ -99,12 +136,7 @@ fun ExitNodeCard(
         ExitNodePicker(
             exitNodes = exitNodes,
             status = status,
-            onPick = { id ->
-                change {
-                    if (id.isEmpty()) selected?.let { Netbird.deselectNetworks(listOf(it.id)) }
-                    else Netbird.selectNetworks(listOf(id))
-                }
-            },
+            onPick = ::requestChange,
             onDismiss = { picking = false }
         )
     }

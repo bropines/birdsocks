@@ -42,14 +42,14 @@ fun AddAccountDialog(
     val context = LocalContext.current
     // A link to NetBird Cloud (its API or its dashboard) is the Cloud choice.
     val cloudInvite = initialServer.isNotEmpty() &&
-        runCatching { java.net.URI(initialServer).host }.getOrNull().orEmpty().lowercase().endsWith("netbird.io")
+        runCatching { java.net.URI(initialServer).host }.getOrNull().orEmpty().lowercase().let { it == "netbird.io" || it.endsWith(".netbird.io") }
     val invite = initialServer.isNotEmpty() || initialName.isNotEmpty() || initialSetupKey.isNotEmpty()
     // Own server is the usual choice; an invite without a server of its own is for the Cloud.
     var own by rememberSaveable { mutableStateOf(if (invite) initialServer.isNotEmpty() && !cloudInvite else true) }
     var server by rememberSaveable { mutableStateOf(if (cloudInvite) "" else initialServer) }
     var name by rememberSaveable { mutableStateOf(initialName) }
     var useKey by rememberSaveable { mutableStateOf(initialSetupKey.isNotEmpty()) }
-    var setupKey by rememberSaveable { mutableStateOf(initialSetupKey) }
+    var setupKey by remember { mutableStateOf(initialSetupKey) }
     var probing by remember { mutableStateOf(false) }
     // A server that did not answer: the next tap adds it anyway.
     var unreachable by remember { mutableStateOf<String?>(null) }
@@ -82,7 +82,7 @@ fun AddAccountDialog(
             SlidingSegmentedChips(
                 items = listOf(SegmentedChipItem(strCloud, Icons.Default.Cloud), SegmentedChipItem(strOwn, Icons.Default.Dns)),
                 selectedIndex = if (own) 1 else 0,
-                onOptionSelected = { own = it == 1; unreachable = null },
+                onOptionSelected = { if (!probing) { own = it == 1; unreachable = null } },
                 modifier = Modifier.fillMaxWidth()
             )
             if (own) {
@@ -142,7 +142,7 @@ fun AddAccountDialog(
                 }
             ) {
                 if (probing) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    ButtonBusyIndicator(16.dp)
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(strConfirm)

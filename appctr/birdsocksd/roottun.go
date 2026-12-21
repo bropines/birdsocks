@@ -383,7 +383,7 @@ func (r *rootTun) reprobe() {
 	env := probeEnv(*r.cur)
 	sig := env.signature()
 	if sig == r.sig {
-		if r.rulesPresentLocked() {
+		if !env.overlayMissing {
 			return
 		}
 		say("info: routing rules missing, rewriting")
@@ -398,19 +398,6 @@ func (r *rootTun) reprobe() {
 		say("warn: %v", err)
 	}
 	r.report(false)
-}
-
-// rulesPresentLocked checks that our own overlay rule priority is still in the
-// kernel (netd or another root tool may flush rules while interfaces stay the same).
-func (r *rootTun) rulesPresentLocked() bool {
-	if r.cur == nil || len(r.cur.Overlay) == 0 {
-		return true
-	}
-	out := output("/system/bin/ip", "-4", "rule", "show")
-	if out == "" {
-		return true // avoid flapping if ip failed to run
-	}
-	return strings.Contains(out, fmt.Sprintf("%d:", prefOverlay))
 }
 
 // report tells the app the mode, on every change.
@@ -597,6 +584,7 @@ func probeEnv(cfg rootConfig) rootEnv {
 	env.foreign = parseForeign(rules4+"\n"+rules6, names, cfg.Name, env.phys4, env.phys6)
 	addrs := parseAddrs(output("/system/bin/ip", "-o", "addr", "show"))
 	overlay := cfg.overlayPrefixes()
+	env.overlayMissing = missingOverlayRule(overlay, cfg.Table, rules4, rules6)
 	env.lan4, env.lan6 = lanPrefixes(addrs, overlay)
 	var refused []guardPrefix
 	env.cgnat, refused = guardPrefixes(addrs, overlay, cfg.Name)

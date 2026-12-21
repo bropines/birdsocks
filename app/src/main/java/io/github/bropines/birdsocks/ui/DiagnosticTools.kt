@@ -1,10 +1,7 @@
 package io.github.bropines.birdsocks.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.saveable.rememberSaveable
+import java.io.File
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -23,6 +20,8 @@ import io.github.bropines.birdsocks.core.Netbird
 import io.github.bropines.birdsocks.core.SlidingSegmentedChips
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /**
@@ -33,8 +32,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun DiagnosticToolsCard(running: Boolean) {
     val context = LocalContext.current
-    var showCapture by remember { mutableStateOf(false) }
-    var showBundle by remember { mutableStateOf(false) }
+    var showCapture by rememberSaveable { mutableStateOf(false) }
+    var showBundle by rememberSaveable { mutableStateOf(false) }
     if (showCapture) CaptureDialog(onDismiss = { showCapture = false })
     if (showBundle) DebugBundleDialog(onDismiss = { showBundle = false })
 
@@ -56,8 +55,7 @@ fun DiagnosticToolsCard(running: Boolean) {
 
 /**
  * NetBird's debug bundle: the daemon's logs, status, routes and system
- * details in one archive — uploaded to NetBird for support (the key goes to
- * the clipboard) or saved as a zip. Anonymized by default.
+ * details in one archive — uploaded to NetBird for support or saved as a zip. Anonymized by default.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,36 +65,28 @@ fun DebugBundleDialog(onDismiss: () -> Unit) {
     var anonymize by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
-    var bundlePath by remember { mutableStateOf<String?>(null) }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        val path = bundlePath ?: return@rememberLauncherForActivityResult
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch(Dispatchers.IO) {
-            val failure = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out -> java.io.File(path).inputStream().use { it.copyTo(out) } }
-            }.exceptionOrNull()
-            withContext(Dispatchers.Main) {
-                result = if (failure == null) context.getString(R.string.logs_saved)
-                else context.getString(R.string.nb_bundle_failed, failure.message.orEmpty())
-            }
-        }
-    }
+    var uploadKey by remember { mutableStateOf<String?>(null) }
+    val save = rememberDiagnosticExport("application/zip", "netbird-debug-${System.currentTimeMillis()}.zip",
+        onFailure = { result = context.getString(R.string.diag_export_failed) },
+        onSaved = { result = context.getString(R.string.logs_saved) },
+    )
 
     fun build(upload: Boolean) {
         busy = true
         result = null
+        uploadKey = null
         scope.launch {
             runCatching { Netbird.debugBundle(anonymize, upload) }
                 .onSuccess { b ->
-                    bundlePath = b.path
+                    val file = File(b.path).takeIf {
+                        it.isDiagnosticBundle(File(context.filesDir, "tmp"))
+                    }
+                    if (upload) file?.delete()
                     when {
-                        upload && b.uploadedKey.isNotEmpty() -> {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("NetBird debug key", b.uploadedKey))
-                            result = context.getString(R.string.nb_bundle_uploaded, b.uploadedKey)
-                        }
+                        upload && b.uploadedKey.isNotEmpty() -> uploadKey = b.uploadedKey
                         upload -> result = context.getString(R.string.nb_bundle_failed, b.uploadFailureReason)
-                        else -> save.launch("netbird-debug-${System.currentTimeMillis()}.zip")
+                        file == null -> result = context.getString(R.string.diag_export_failed)
+                        else -> save(file)
                     }
                 }
                 .onFailure { result = context.getString(R.string.nb_bundle_failed, it.message ?: "") }
@@ -128,6 +118,12 @@ fun DebugBundleDialog(onDismiss: () -> Unit) {
                 Text(context.getString(R.string.nb_bundle_anonymize))
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            uploadKey?.let { key ->
+                Text(stringResource(R.string.diag_upload_key, key))
+                TextButton(onClick = {
+                    copyToClipboard(context, "NetBird debug key", key, context.getString(R.string.peer_copied), sensitive = true)
+                }) { Text(stringResource(R.string.action_copy)) }
+            }
             result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
         SheetActionRow {
@@ -153,17 +149,10 @@ fun CaptureDialog(onDismiss: () -> Unit) {
     var running by remember { mutableStateOf(false) }
     var bytes by remember { mutableStateOf(0L) }
     var message by remember { mutableStateOf<String?>(null) }
-    val file = remember { java.io.File(context.cacheDir, "capture.pcap") }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.tcpdump.pcap")) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
-            }.onFailure { message = it.message }
-            file.delete()
-            launch(Dispatchers.Main) { if (message == null) onDismiss() }
-        }
-    }
+    val save = rememberDiagnosticExport("application/vnd.tcpdump.pcap", "birdsocks-${System.currentTimeMillis()}.pcap",
+        onFailure = { message = context.getString(R.string.diag_export_failed) },
+        onSaved = onDismiss,
+    )
     var sub by remember { mutableStateOf<appctr.Subscription?>(null) }
     DisposableEffect(Unit) { onDispose { sub?.cancel() } }
 
@@ -172,31 +161,40 @@ fun CaptureDialog(onDismiss: () -> Unit) {
         scope.launch {
             // Opening the stream talks to the daemon: off the main thread, and a refusal
             // (no daemon, no engine yet) is a message here rather than a crash.
-            val opened = withContext(Dispatchers.IO) {
-                runCatching {
-                    val out = java.io.FileOutputStream(file)
+            withContext(NonCancellable) {
+                val opened = withContext(Dispatchers.IO) {
                     runCatching {
-                        Netbird.capture(seconds, filter,
-                            onData = { chunk -> synchronized(out) { out.write(chunk); bytes += chunk.size } },
-                            onEnd = { err ->
-                                synchronized(out) { runCatching { out.close() } }
-                                scope.launch(Dispatchers.Main) {
-                                    running = false
-                                    sub = null
-                                    // Whatever was recorded is worth saving, however the capture ended.
-                                    when {
-                                        file.length() > 24 -> save.launch("birdsocks-${System.currentTimeMillis()}.pcap")
-                                        err.isEmpty() || err == Netbird.STREAM_DONE -> message = context.getString(R.string.nb_capture_empty)
-                                        else -> message = err.substringAfter("desc = ")
-                                    }
-                                }
-                            })
-                    }.onFailure { runCatching { out.close() } }.getOrThrow()
+                        val file = File.createTempFile("birdsocks-", ".pcap", context.cacheDir)
+                        val out = java.io.FileOutputStream(file)
+                        var writeFailed = false
+                        runCatching {
+                            Netbird.capture(seconds, filter,
+                                onData = { chunk -> synchronized(out) {
+                                    if (!writeFailed) runCatching { out.write(chunk); bytes += chunk.size }.onFailure { writeFailed = true }
+                                } },
+                                onEnd = { err ->
+                                    synchronized(out) { runCatching { out.close() }.onFailure { writeFailed = true } }
+                                    scope.launch(Dispatchers.Main) {
+                                        running = false
+                                        sub = null
+                                        if (writeFailed || file.length() <= 24) file.delete()
+                                        when {
+                                            writeFailed -> message = context.getString(R.string.diag_export_failed)
+                                            file.length() > 24 -> save(file)
+                                            err.isEmpty() || err == Netbird.STREAM_DONE -> message = context.getString(R.string.nb_capture_empty)
+                                            else -> message = err.substringAfter("desc = ")
+                                        }
+                                    }.invokeOnCompletion { if (it != null) file.delete() }
+                                })
+                        }.onFailure { runCatching { out.close() }; file.delete() }.getOrThrow()
+                    }
                 }
-            }
-            opened.onSuccess { sub = it }.onFailure {
-                running = false
-                message = it.message?.substringAfter("desc = ") ?: it.toString()
+                opened.onSuccess {
+                    if (scope.isActive && running) sub = it else it.cancel()
+                }.onFailure {
+                    running = false
+                    message = it.message?.substringAfter("desc = ") ?: it.toString()
+                }
             }
         }
     }

@@ -137,7 +137,7 @@ internal fun EventStreamingContent(host: AdminHost, creating: Boolean = false, o
 private fun StreamSheet(host: AdminHost, i: ApiIntegration, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var editing by remember { mutableStateOf(false) }
-    AdminDetailSheet(title = EventStreamChanges.name(i), subtitle = formatApiDate(i.createdAt), onDismiss = onDismiss) {
+    AdminDetailSheet(paneKey = i.id, title = EventStreamChanges.name(i), subtitle = formatApiDate(i.createdAt), onDismiss = onDismiss) {
         DetailField(stringResource(R.string.admin_stream_platform), i.platform)
         DetailField(stringResource(R.string.admin_stream_enabled), stringResource(if (i.enabled) R.string.admin_acct_on else R.string.admin_acct_off))
         Text(stringResource(R.string.admin_stream_config), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))

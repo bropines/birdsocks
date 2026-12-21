@@ -31,8 +31,8 @@ println("-> Build VersionName: $appVersionName ($gitHash)")
 val releaseKeystorePath: String? = System.getenv("KEYSTORE_FILE")
 
 // The ABIs to build. A builder that packages one APK per ABI — F-Droid's
-// per-ABI entries — passes -PtargetAbi=<abi> and gets only that one, without
-// the universal APK; unset, all four and the universal one.
+// per-ABI entries — passes -PtargetAbi=<abi> and consumes only the named
+// split. Keep the companion universal output for consistent manifest merging.
 val allAbis = listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
 val targetAbi: String? = project.findProperty("targetAbi")?.toString()?.also {
     require(it in allAbis) { "-PtargetAbi must be one of $allAbis, not $it" }
@@ -76,6 +76,12 @@ android {
         }
     }
 
+    // External builders can skip duplicate lint work on successive ABI
+    // builds. CI and signed release builds always run their lint checks.
+    if (releaseKeystorePath == null && project.hasProperty("skipReleaseLint")) {
+        lint { checkReleaseBuilds = false }
+    }
+
     signingConfigs {
         create("release") {
             if (releaseKeystorePath != null) {
@@ -89,30 +95,22 @@ android {
 
     defaultConfig {
         applicationId = "io.github.bropines.birdsocks"
+        testInstrumentationRunner = "io.github.bropines.birdsocks.NetworkSmoke"
         minSdk = 24
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
         buildConfigField("String", "GIT_HASH", "\"$gitHash\"")
 
-        // With one ABI the splits alone choose it: AGP refuses abiFilters
-        // beside ABI splits that have no universal APK.
-        if (targetAbi == null) {
-            ndk {
-                abiFilters.addAll(allAbis)
-            }
+        ndk {
+            abiFilters.addAll(builtAbis)
         }
         externalNativeBuild {
             ndkBuild {
                 arguments("APP_CFLAGS+=-DPKGNAME=io/github/bropines/birdsocks/core -DCLSNAME=TunVpnService -ffile-prefix-map=${rootDir}=.")
                 arguments("APP_LDFLAGS+=-Wl,--build-id=none")
-                // Build only what the app loads. hev-socks5-tunnel/Android.mk also
-                // declares hev-socks5-tunnel-bin, a standalone program from
-                // upstream's own packaging: it compiles the same sources a second
-                // time for every ABI and nothing here runs it — TunVpnService
-                // loads the shared library. Named here rather than edited out of
-                // the makefile, because that file belongs to a submodule where the
-                // change would live on one disk and nowhere else.
+                // Always build the local HEV adapter. Its JNI startup result
+                // is required by TunVpnService and absent in the upstream wrapper.
                 targets("byedpi", "hev-socks5-tunnel")
             }
         }
@@ -127,15 +125,15 @@ android {
             isEnable = true
             reset()
             include(*builtAbis.toTypedArray())
-            isUniversalApk = targetAbi == null
+            // AGP merges launcher aliases in a different order with a sole
+            // output. Keep the split reproducible in per-ABI builds too.
+            isUniversalApk = true
         }
     }
 
-    if (!file("src/main/jniLibs/arm64-v8a/libhev-socks5-tunnel.so").exists()) {
-        externalNativeBuild {
-            ndkBuild {
-                path = file("src/main/jni/Android.mk")
-            }
+    externalNativeBuild {
+        ndkBuild {
+            path = file("src/main/jni/Android.mk")
         }
     }
 
@@ -396,7 +394,9 @@ val verifyGoBridgeFresh by tasks.registering {
         }
         // Tests are not in the APK; a new one must not fail a release.
         val sources = (appctrDir.asFile.listFiles { f -> f.isFile && f.name.endsWith(".go") && !f.name.endsWith("_test.go") } ?: emptyArray()) +
-            (appctrDir.dir("patches").asFile.listFiles { f -> f.isFile } ?: emptyArray())
+            (appctrDir.dir("patches").asFile.listFiles { f -> f.isFile } ?: emptyArray()) +
+            (appctrDir.dir("rosenpass").asFile.listFiles { f -> f.isFile } ?: emptyArray()) +
+            (appctrDir.dir("wireguard").asFile.listFiles { f -> f.isFile } ?: emptyArray())
         val newest = sources.maxByOrNull { it.lastModified() }
         if (newest != null && newest.lastModified() > aar.lastModified()) {
             val msg = "Go bridge is STALE: ${newest.relativeTo(appctrDir.asFile)} is newer than appctr/tmp/appctr.aar. " +

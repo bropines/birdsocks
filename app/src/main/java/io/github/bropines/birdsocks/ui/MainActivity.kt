@@ -18,6 +18,8 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
@@ -73,7 +75,7 @@ import io.github.bropines.birdsocks.core.StatusSwipe
 import io.github.bropines.birdsocks.core.Updater
 import io.github.bropines.birdsocks.core.wrapContextWithLocale
 import io.github.bropines.birdsocks.models.NbConnState
-import io.github.bropines.birdsocks.models.NbNetwork
+import io.github.bropines.birdsocks.core.RouteState
 import io.github.bropines.birdsocks.models.NbStatus
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 import io.github.bropines.birdsocks.ui.theme.findActivity
@@ -229,16 +231,12 @@ fun MainScreen() {
     val network by NetbirdState.network.collectAsStateOr { true }
     val card = cardStateOf(daemon, status, network)
 
-    // Exit nodes come from ListNetworks; re-read when the daemon says the set moved.
-    var networks by remember { mutableStateOf(demo?.networks ?: emptyList()) }
-    val revision = status?.fullStatus?.networksRevision
-    LaunchedEffect(card == CardState.Connected, revision) {
-        if (demo != null) return@LaunchedEffect
-        networks = if (card == CardState.Connected) runCatching { Netbird.networks() }.getOrDefault(emptyList()) else emptyList()
-    }
+    val snapshot by RouteState.snapshot.collectAsState()
     val sessionShown = sessionNeedsAttention(status?.sessionExpiresAt)
     var showAccounts by remember { mutableStateOf(false) }
     val profile by NetbirdState.profile.collectAsStateOr { it.profile }
+    val routes = snapshot.forOwner(status?.fullStatus?.localPeerState?.pubKey.orEmpty(), profile)
+    val networks = demo?.networks ?: routes.routes.orEmpty()
     val accounts by rememberAccounts(profile)
     val accountLabel = accounts.firstOrNull { it.profile.name == profile }?.label
         ?: profile?.takeIf { it != "default" }
@@ -251,7 +249,9 @@ fun MainScreen() {
     // The arrangement (core/MainLayout.kt), read again on every return: Settings may have put
     // something back on the screen, a restore may have brought another arrangement.
     var layout by remember { mutableStateOf(MainLayoutStore.load(context)) }
-    var editing by rememberSaveable { mutableStateOf(false) }
+    val tv = isTv
+    var confirmStop by remember { mutableStateOf(false) }
+    var editing by rememberSaveable(tv) { mutableStateOf(false) }
     var showPalette by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     var vpnEnabled by remember { mutableStateOf(GlobalSettings.isTunModeEnabled(context)) }
@@ -261,6 +261,8 @@ fun MainScreen() {
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                // Android may reveal a Wi-Fi name again only after returning to the app.
+                io.github.bropines.birdsocks.core.ExitNodeGuard.refresh()
                 layout = MainLayoutStore.load(context)
                 vpnEnabled = GlobalSettings.isTunModeEnabled(context)
                 statusToEnd = Gestures.statusToEnd(context)
@@ -273,7 +275,7 @@ fun MainScreen() {
     val editRequested by MainActivity.editRequest.collectAsState()
     LaunchedEffect(editRequested) {
         if (editRequested) {
-            editing = true
+            editing = !tv
             MainActivity.editRequest.value = false
         }
     }
@@ -387,96 +389,143 @@ fun MainScreen() {
             )
         }
     ) { padding ->
-        Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .verticalScroll(scroll)
-                    .readableWidth()
-                    .padding(16.dp)
-            ) {
-                MainCanvas(
-                    cells = cells,
-                    columns = layout.effectiveColumns,
-                    cardHeight = 96.dp,
-                    editing = editing,
-                    scroll = scroll,
-                    inserts = listOf(
-                        // The banners stand under the status card, wherever it is: only when something needs the user.
-                        MainCanvasInsert(MainItem.STATUS) {
-                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                error?.let { message -> ErrorCard(message) { NetbirdState.dismissError() } }
-                                // The server refuses extra DNS names to a device not added with a key that allows them.
-                                val mgmtError = status?.fullStatus?.managementState?.error.orEmpty()
-                                if ("extra DNS labels" in mgmtError) DnsLabelsRefusedCard()
-                                if (card == CardState.NeedsLogin || login !is LoginFlow.State.Idle) {
-                                    LoginCard(login, status?.fullStatus?.managementState?.error.orEmpty())
-                                }
-                                // The session lives in Settings → Account; here only when it needs a hand.
-                                if (card == CardState.Connected && sessionShown) status?.sessionExpiresAt?.let { expiry -> SessionRow(expiry) }
-                            }
-                        }
-                    ),
-                    title = { stringResource(it.spec().title) },
-                    // A long press anywhere on the screen turns it into its own editor.
-                    onLongPress = { editing = true; true },
-                    onMove = { item, target -> edit { it.move(item, target) } },
-                    onStep = { item, by -> edit { it.step(item, by, mainItemsOffered) } },
-                    onRemove = { item -> edit { it.remove(item) } },
-                    onSetWide = { item, wide -> edit { it.setWide(item, wide) } },
-                ) { placed ->
-                    when (val item = placed.item) {
-                        MainItem.STATUS -> SwipeActionBox(
-                            toEnd = if (editing) null else statusSwipeAction(statusToEnd),
-                            toStart = if (editing) null else statusSwipeAction(statusToStart),
-                            shape = MaterialTheme.shapes.extraLarge,
-                        ) {
-                            StatusCard(
-                                state = card,
-                                status = status,
-                                onToggle = {
-                                    if (card == CardState.Stopped) NetbirdService.start(context) else NetbirdService.stop(context)
-                                },
-                                onConnect = { scope.launch { runCatching { Netbird.up() }.onFailure { toast(context, it) } } }
-                            )
-                        }
-                        MainItem.EXIT_NODE ->
-                            if (exitShown) ExitNodeCard(networks, status, connected = true, onChanged = { networks = it })
-                            else MainBlockPlaceholder(item, note = R.string.main_layout_exit_when)
-                        MainItem.PROXY -> ProxyAddressCard()
-                        MainItem.VPN -> {
-                            val spec = item.spec()
-                            val stateWord = stringResource(if (vpnEnabled) R.string.main_status_state_on else R.string.main_status_state_off)
-                            MenuCard(
-                                stringResource(spec.title),
-                                if (vpnEnabled) Icons.Default.VpnKey else Icons.Default.VpnKeyOff,
-                                Modifier.semantics { role = Role.Switch; stateDescription = stateWord },
-                                highlighted = vpnEnabled,
-                            ) { open(item) }
-                        }
-                        else -> {
-                            val spec = item.spec()
-                            MenuCard(stringResource(spec.title), spec.icon) { open(item) }
-                        }
+        val window = rememberWindowLayout()
+        val split = !editing && card == CardState.Connected && cells.any { it.item == MainItem.PEERS } &&
+            (window.listDetail || window.fold is Fold.Horizontal)
+        AdaptivePanes(window, padding, split, secondary = {
+            val peers = remember(status?.fullStatus?.peers) {
+                status?.fullStatus?.peers.orEmpty().sortedWith(compareBy({ it.conn.ordinal }, { it.shortName.lowercase() }))
+            }
+            val now = remember(status) { System.currentTimeMillis() }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 12.dp)) {
+                item {
+                    TextButton(onClick = { open(MainItem.PEERS) }, modifier = Modifier.padding(horizontal = 16.dp)) {
+                        Text(stringResource(R.string.nb_menu_peers) + " · " + peers.size, style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                if (editing && addable.isNotEmpty()) {
-                    Spacer(Modifier.height(MainTileGap))
-                    MainAddCell(onClick = { showPalette = true })
+                if (peers.isEmpty()) item {
+                    EmptyState(Icons.Default.Devices, stringResource(R.string.state_peers_alone), Modifier.fillMaxWidth().padding(24.dp))
+                }
+                items(peers, key = { it.pubKey }) { peer ->
+                    PeerItem(peer, now, local = status?.fullStatus?.localPeerState) {
+                        context.startActivity(Intent(context, PeersActivity::class.java).putExtra("peer_key", peer.pubKey))
+                    }
                 }
             }
-            if (editing && sideways) MainEditRail(
-                columns = layout.columns,
-                onColumns = { c -> edit { it.withColumns(c) } },
-                canAdd = addable.isNotEmpty(),
-                onAdd = { showPalette = true },
-                onReset = { confirmReset = true },
-                onDone = { editing = false },
-            )
+        }) {
+            Row(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .tvScrollPastStops(scroll)
+                        .verticalScroll(scroll)
+                        .readableWidth()
+                        .padding(16.dp)
+                ) {
+                    MainCanvas(
+                        cells = cells,
+                        columns = layout.effectiveColumns,
+                        cardHeight = 96.dp,
+                        editing = editing,
+                        scroll = scroll,
+                        inserts = listOf(
+                            // The banners stand under the status card, wherever it is: only when something needs the user.
+                            MainCanvasInsert(MainItem.STATUS) {
+                                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    error?.let { message -> ErrorCard(message) { NetbirdState.dismissError() } }
+                                    if (routes.failed && card == CardState.Connected) RouteLoadError()
+                                    // The server refuses extra DNS names to a device not added with a key that allows them.
+                                    val mgmtError = status?.fullStatus?.managementState?.error.orEmpty()
+                                    if ("extra DNS labels" in mgmtError) DnsLabelsRefusedCard()
+                                    if (card == CardState.NeedsLogin || login !is LoginFlow.State.Idle) {
+                                        key(profile) { LoginCard(login, status?.fullStatus?.managementState?.error.orEmpty(), profile) }
+                                    }
+                                    // The session lives in Settings → Account; here only when it needs a hand.
+                                    if (card == CardState.Connected && sessionShown) status?.sessionExpiresAt?.let { expiry -> SessionRow(expiry) }
+                                }
+                            }
+                        ),
+                        title = { stringResource(it.spec().title) },
+                        // A long press anywhere on the screen turns it into its own editor.
+                        onLongPress = { if (!tv) editing = true; !tv },
+                        onMove = { item, target -> edit { it.move(item, target) } },
+                        onStep = { item, by -> edit { it.step(item, by, mainItemsOffered) } },
+                        onRemove = { item -> edit { it.remove(item) } },
+                        onSetWide = { item, wide -> edit { it.setWide(item, wide) } },
+                    ) { placed ->
+                        when (val item = placed.item) {
+                            MainItem.STATUS -> SwipeActionBox(
+                                toEnd = if (editing || tv) null else statusSwipeAction(statusToEnd),
+                                toStart = if (editing || tv) null else statusSwipeAction(statusToStart),
+                                shape = MaterialTheme.shapes.extraLarge,
+                            ) {
+                                StatusCard(
+                                    state = card,
+                                    status = status,
+                                    onToggle = {
+                                        when {
+                                            card == CardState.Stopped -> NetbirdService.start(context)
+                                            tv -> confirmStop = true
+                                            else -> NetbirdService.stop(context)
+                                        }
+                                    },
+                                    onConnect = { scope.launch { runCatching { Netbird.up() }.onFailure { toast(context, it) } } }
+                                )
+                            }
+                            MainItem.EXIT_NODE ->
+                                if (exitShown) ExitNodeCard(networks, status, connected = true)
+                                else MainBlockPlaceholder(item, note = R.string.main_layout_exit_when)
+                            MainItem.PROXY -> ProxyAddressCard()
+                            MainItem.VPN -> {
+                                val spec = item.spec()
+                                val stateWord = stringResource(if (vpnEnabled) R.string.main_status_state_on else R.string.main_status_state_off)
+                                MenuCard(
+                                    stringResource(spec.title),
+                                    if (vpnEnabled) Icons.Default.VpnKey else Icons.Default.VpnKeyOff,
+                                    Modifier.semantics { role = Role.Switch; stateDescription = stateWord },
+                                    highlighted = vpnEnabled,
+                                ) { open(item) }
+                            }
+                            else -> {
+                                val spec = item.spec()
+                                MenuCard(stringResource(spec.title), spec.icon) { open(item) }
+                            }
+                        }
+                    }
+                    if (editing && addable.isNotEmpty()) {
+                        Spacer(Modifier.height(MainTileGap))
+                        MainAddCell(onClick = { showPalette = true })
+                    }
+                }
+                if (editing && sideways) MainEditRail(
+                    columns = layout.columns,
+                    onColumns = { c -> edit { it.withColumns(c) } },
+                    canAdd = addable.isNotEmpty(),
+                    onAdd = { showPalette = true },
+                    onReset = { confirmReset = true },
+                    onDone = { editing = false },
+                )
+            }
         }
     }
 
+    if (tv && confirmStop) {
+        AppAlertDialog(
+            onDismissRequest = { confirmStop = false },
+            title = { Text(stringResource(R.string.tv_stop_title)) },
+            text = { Text(stringResource(R.string.tv_stop_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmStop = false
+                    if (card != CardState.Stopped) NetbirdService.stop(context)
+                }) { Text(stringResource(R.string.main_status_action_stop)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmStop = false }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
     if (showPalette) MainPaletteSheet(addable, onAdd = { item -> edit { it.add(item) } }, onDismiss = { showPalette = false })
     if (confirmReset) {
         // Resolved here: a dialog is a window of its own, outside the app's language.
@@ -484,7 +533,7 @@ fun MainScreen() {
         val resetText = stringResource(R.string.main_layout_reset_text)
         val resetLabel = stringResource(R.string.main_layout_reset)
         val cancelLabel = stringResource(R.string.action_cancel)
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text(resetTitle) },
             text = { Text(resetText) },
@@ -586,6 +635,7 @@ fun StatusCard(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 130.dp)
+            .tvEntryPoint(rememberWindowEntry())
             .animateContentSize()
             .clip(shape)
             .semantics { role = Role.Switch; stateDescription = stateWord }
@@ -641,7 +691,7 @@ fun StatusCard(
                 CardState.Idle -> stringResource(R.string.nb_status_idle_desc)
                 CardState.Stopping -> stringResource(R.string.main_status_please_wait)
                 CardState.Offline -> stringResource(R.string.nb_status_offline_desc)
-                CardState.Stopped -> stringResource(R.string.tap_to_start)
+                CardState.Stopped -> stringResource(if (isTv) R.string.tv_start else R.string.tap_to_start)
             }
             // The VPN mode says itself, as the notification and the tile do.
             val vpn by io.github.bropines.birdsocks.core.TunVpnService.running.collectAsStateOr { it.vpn }
@@ -682,7 +732,7 @@ private fun ErrorCard(message: String, onDismiss: () -> Unit) {
  * in [LoginFlow], so the browser taking over the screen does not end it.
  */
 @Composable
-private fun LoginCard(login: LoginFlow.State, serverMessage: String) {
+private fun LoginCard(login: LoginFlow.State, serverMessage: String, profile: String?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // A server that did not answer the probe: the next tap signs in anyway.
@@ -699,15 +749,17 @@ private fun LoginCard(login: LoginFlow.State, serverMessage: String) {
             server = url.removeSuffix(":443")
         }
     }
-    var setupKey by rememberSaveable { mutableStateOf("") }
+    var setupKey by remember { mutableStateOf("") }
     var useKey by rememberSaveable { mutableStateOf(false) }
-    val busy = login is LoginFlow.State.Working || login is LoginFlow.State.Browser
+    var probing by remember { mutableStateOf(false) }
+    val busy = probing || login is LoginFlow.State.Working || login is LoginFlow.State.Browser
 
-    // The page opens by itself once per login; the button below opens it again.
-    var openedFor by remember { mutableStateOf<String?>(null) }
-    if (login is LoginFlow.State.Browser && openedFor != login.userCode) {
-        LaunchedEffect(login.userCode) {
-            openedFor = login.userCode
+    // A device-code page can open on a phone. PKCE needs the browser on this device.
+    val phoneLogin = isTv && login is LoginFlow.State.Browser && tvDeviceLogin(login.url, login.userCode)
+    var openedFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    if (!phoneLogin && login is LoginFlow.State.Browser && openedFor != login.attempt) {
+        LaunchedEffect(login.attempt) {
+            openedFor = login.attempt
             openUrl(context, login.url)
         }
     }
@@ -722,7 +774,13 @@ private fun LoginCard(login: LoginFlow.State, serverMessage: String) {
             when (login) {
                 is LoginFlow.State.Browser -> {
                     if (login.userCode.isNotEmpty()) {
-                        HelpText(stringResource(R.string.nb_login_browser_desc))
+                        if (phoneLogin) {
+                            HelpText(stringResource(R.string.tv_login_scan))
+                            io.github.bropines.birdsocks.admin.QrCodeImage(
+                                login.url, stringResource(R.string.tv_login_scan),
+                                Modifier.size(156.dp).align(Alignment.CenterHorizontally).tvReadingStop(),
+                            )
+                        } else HelpText(stringResource(R.string.nb_login_browser_desc))
                         Text(
                             login.userCode,
                             style = MaterialTheme.typography.headlineMedium,
@@ -733,9 +791,9 @@ private fun LoginCard(login: LoginFlow.State, serverMessage: String) {
                         HelpText(stringResource(R.string.nb_login_browser_pkce_desc))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        ButtonBusyIndicator(18.dp)
                         Text(stringResource(R.string.nb_login_waiting), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = { openUrl(context, login.url) }) { Text(stringResource(R.string.nb_login_open_again)) }
+                        TextButton(onClick = { openUrl(context, login.url) }) { Text(stringResource(if (phoneLogin) R.string.tv_login_browser else R.string.nb_login_open_again)) }
                     }
                     TextButton(onClick = { LoginFlow.reset() }) { Text(stringResource(R.string.action_cancel)) }
                 }
@@ -746,13 +804,13 @@ private fun LoginCard(login: LoginFlow.State, serverMessage: String) {
                             SegmentedChipItem(stringResource(R.string.nb_login_self_hosted), Icons.Default.Dns)
                         ),
                         selectedIndex = if (selfHosted) 1 else 0,
-                        onOptionSelected = { if (!busy) selfHosted = it == 1 },
+                        onOptionSelected = { if (!busy) { selfHosted = it == 1; unreachable = null } },
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (selfHosted) {
                         OutlinedTextField(
                             value = server,
-                            onValueChange = { server = it.trim() },
+                            onValueChange = { server = it.trim(); unreachable = null },
                             label = { Text(stringResource(R.string.nb_login_server)) },
                             placeholder = { Text("https://netbird.example.com") },
                             singleLine = true,
@@ -785,21 +843,22 @@ private fun LoginCard(login: LoginFlow.State, serverMessage: String) {
                     Button(
                         enabled = !busy && (!selfHosted || server.isNotBlank()) && (!useKey || setupKey.isNotBlank()),
                         onClick = {
-                            val url = if (selfHosted) normalizeServer(server) else GlobalSettings.CLOUD_MANAGEMENT_URL
+                            val url = if (selfHosted) serverOrigin(server) else GlobalSettings.CLOUD_MANAGEMENT_URL
                             if (!selfHosted || unreachable != null) {
                                 unreachable = null
-                                LoginFlow.start(context, url, setupKey.takeIf { useKey })
+                                LoginFlow.start(context, url, setupKey.takeIf { useKey }, profile)
                             } else scope.launch {
                                 // A typo in an own server's address should not end in a 30 s timeout.
-                                val problem = probeServer(context, url)
-                                if (problem == null) LoginFlow.start(context, url, setupKey.takeIf { useKey })
+                                probing = true
+                                val problem = try { probeServer(context, url) } finally { probing = false }
+                                if (problem == null) LoginFlow.start(context, url, setupKey.takeIf { useKey }, profile)
                                 else unreachable = problem
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         if (busy) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                            ButtonBusyIndicator(18.dp, color = LocalContentColor.current)
                             Spacer(Modifier.width(8.dp))
                         }
                         Text(stringResource(when {
@@ -827,13 +886,17 @@ fun normalizeServer(raw: String): String {
  */
 fun openUrl(context: Context, url: String) {
     val uri = Uri.parse(url)
+    if (uri.scheme?.lowercase() !in setOf("https", "http") || uri.host.isNullOrBlank()) {
+        Toast.makeText(context, R.string.perm_open_failed, Toast.LENGTH_LONG).show()
+        return
+    }
     runCatching {
         val tab = androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build()
         if (context !is android.app.Activity) tab.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         tab.launchUrl(context, uri)
     }.recoverCatching {
         context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }.onFailure { Toast.makeText(context, url, Toast.LENGTH_LONG).show() }
+    }.onFailure { Toast.makeText(context, R.string.perm_open_failed, Toast.LENGTH_LONG).show() }
 }
 
 /** Sign-in refused because of the extra DNS names asked for: the way out is to drop them. */
@@ -844,16 +907,15 @@ private fun DnsLabelsRefusedCard() {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         ListItem(
             leadingContent = { Icon(Icons.AutoMirrored.Filled.Label, null) },
-            supportingContent = { HelpText(stringResource(R.string.nb_dns_labels_refused_desc), tapToExpand = false) },
+            supportingContent = { HelpText(stringResource(R.string.nb_dns_labels_refused_desc), inClickableRow = true) },
             trailingContent = {
                 TextButton(onClick = {
-                    GlobalSettings.setDnsLabels(context, NetbirdState.profile.value ?: "default", "")
+                    val owner = NetbirdState.profile.value ?: return@TextButton
+                    val key = NetbirdState.status.value?.fullStatus?.localPeerState?.pubKey
                     scope.launch {
                         runCatching {
-                            Netbird.setConfig {
-                                put("cleanDNSLabels", true)
-                            }
-                            Netbird.reconnect()
+                            Netbird.updateConfig(owner, key, context.getString(R.string.route_account_changed),
+                                { put("cleanDNSLabels", true) }) { GlobalSettings.setDnsLabels(context, owner, "") }
                         }.onFailure { toast(context, it) }
                     }
                 }) { Text(stringResource(R.string.nb_dns_labels_remove)) }

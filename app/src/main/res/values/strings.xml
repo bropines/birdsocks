@@ -7,6 +7,8 @@
     <string name="tap_to_start">Tap to start</string>
 
     <!-- Logs -->
+    <string name="logs_more">More actions</string>
+    <string name="logs_jump_new">%1$d new</string>
     <string name="logs_title">Logs</string>
     <string name="logs_copied">Logs copied to clipboard</string>
 
@@ -109,4 +111,9 @@
     <string name="main_status_action_start">Start</string>
     <string name="help_expand">Show more</string>
     <string name="help_collapse">Show less</string>
+    <string name="logs_retry">Unable to save. Choose a file again.</string>
+    <string name="logs_clear_failed">Some log files could not be cleared.</string>
+    <string name="logs_warning">Logs can contain addresses, names and other private data. Review before sharing.</string>
+    <string name="logs_filtered">Filtered (%1$d)</string>
+    <string name="logs_everything">All (%1$d)</string>
 </resources>

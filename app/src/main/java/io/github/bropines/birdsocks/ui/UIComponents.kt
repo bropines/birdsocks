@@ -7,16 +7,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.github.bropines.birdsocks.R
 import kotlinx.coroutines.CoroutineScope
@@ -25,7 +19,7 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 
-// Shared pieces of the screens: empty lists, time words, log colouring,
+// Shared pieces of the screens: empty lists, time words,
 // sheets and the clipboard.
 
 /**
@@ -98,133 +92,6 @@ internal fun agoText(context: Context, thenMillis: Long, nowMillis: Long): Strin
         days < 60 -> res.getQuantityString(R.plurals.ago_days, days.toInt(), days.toInt())
         days < 365 -> res.getString(R.string.ago_months, (days / 30).toInt())
         else -> res.getQuantityString(R.plurals.ago_years, (days / 365).toInt(), (days / 365).toInt())
-    }
-}
-
-fun highlightLogMessage(
-    timestamp: String,
-    category: String,
-    message: String,
-    defaultColor: Color
-): AnnotatedString {
-    return buildAnnotatedString {
-        withStyle(style = SpanStyle(color = Color(0xFF757575))) {
-            append(timestamp)
-            append(" ")
-        }
-
-        val catColor = when (category) {
-            "ERROR" -> Color(0xFFEF5350)
-            "CORE" -> Color(0xFF42A5F5)
-            "NETBIRD" -> Color(0xFF66BB6A)
-            "LOGCAT" -> Color(0xFF26A69A)
-            else -> Color(0xFFFFA726)
-        }
-        withStyle(style = SpanStyle(color = catColor, fontWeight = FontWeight.Bold)) {
-            append("[")
-            append(category)
-            append("] ")
-        }
-
-        val ipRegex = """\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(:\d+)?\b""".toRegex()
-        val ipv6Regex = """\b([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}\b""".toRegex()
-        val keyValueRegex = """\b([a-zA-Z0-9_\-]+)=([^\s]+)\b""".toRegex()
-        
-        val successKeywords = setOf("success", "successful", "ok", "online", "active", "connected", "working", "available", "healthy")
-        val errorKeywords = setOf("error", "failed", "fail", "blocked", "offline", "unavailable", "unreachable", "exception", "panic", "warning", "warn")
-
-        val text = message
-        var lastIdx = 0
-        
-        val matches = (ipRegex.findAll(text) + ipv6Regex.findAll(text) + keyValueRegex.findAll(text))
-            .sortedBy { it.range.first }
-            .toList()
-
-        val nonOverlappingMatches = mutableListOf<MatchResult>()
-        for (match in matches) {
-            if (nonOverlappingMatches.isEmpty() || match.range.first >= nonOverlappingMatches.last().range.last + 1) {
-                nonOverlappingMatches.add(match)
-            }
-        }
-
-        for (match in nonOverlappingMatches) {
-            val start = match.range.first
-            val end = match.range.last + 1
-            
-            appendWithKeywords(text.substring(lastIdx, start), defaultColor, successKeywords, errorKeywords)
-            
-            val matchText = match.value
-            if (ipRegex.matches(matchText) || ipv6Regex.matches(matchText)) {
-                withStyle(style = SpanStyle(color = Color(0xFF80DEEA), fontWeight = FontWeight.Medium)) {
-                    append(matchText)
-                }
-            } else {
-                val parts = matchText.split("=", limit = 2)
-                if (parts.size == 2) {
-                    withStyle(style = SpanStyle(color = Color(0xFFFFCC80))) {
-                        append(parts[0])
-                        append("=")
-                    }
-                    val valText = parts[1]
-                    val valColor = when {
-                        valText.lowercase() in successKeywords -> Color(0xFFA5D6A7)
-                        valText.lowercase() in errorKeywords -> Color(0xFFEF9A9A)
-                        valText.all { it.isDigit() || it == '.' || it == ':' || it == 'm' || it == 's' } -> Color(0xFFB39DDB)
-                        else -> Color(0xFFEEEEEE)
-                    }
-                    withStyle(style = SpanStyle(color = valColor)) {
-                        append(valText)
-                    }
-                } else {
-                    append(matchText)
-                }
-            }
-            lastIdx = end
-        }
-        
-        if (lastIdx < text.length) {
-            appendWithKeywords(text.substring(lastIdx), defaultColor, successKeywords, errorKeywords)
-        }
-    }
-}
-
-private fun AnnotatedString.Builder.appendWithKeywords(
-    text: String,
-    defaultColor: Color,
-    successKeywords: Set<String>,
-    errorKeywords: Set<String>
-) {
-    val wordRegex = """\b[a-zA-Z_]+\b""".toRegex()
-    var lastIdx = 0
-    val matches = wordRegex.findAll(text).toList()
-    
-    for (match in matches) {
-        val start = match.range.first
-        val end = match.range.last + 1
-        
-        if (start > lastIdx) {
-            withStyle(style = SpanStyle(color = defaultColor)) {
-                append(text.substring(lastIdx, start))
-            }
-        }
-        
-        val word = match.value
-        val lowerWord = word.lowercase()
-        val wordColor = when {
-            lowerWord in successKeywords -> Color(0xFF81C784)
-            lowerWord in errorKeywords -> Color(0xFFE57373)
-            else -> defaultColor
-        }
-        withStyle(style = SpanStyle(color = wordColor, fontWeight = if (wordColor != defaultColor) FontWeight.Bold else FontWeight.Normal)) {
-            append(word)
-        }
-        lastIdx = end
-    }
-    
-    if (lastIdx < text.length) {
-        withStyle(style = SpanStyle(color = defaultColor)) {
-            append(text.substring(lastIdx))
-        }
     }
 }
 

@@ -1,0 +1,15 @@
+<resources>
+    <string name="diag_export_failed">Не удалось сохранить файл. Выберите другое место.</string>
+    <string name="diag_upload_key">Архив загружен. Ключ для поддержки: %1$s</string>
+    <string name="diag_bad_port">Введите порт от 1 до 65535.</string>
+    <string name="diag_copy_summary">Копировать сводку</string>
+    <string name="diag_local_tab">На устройстве</string>
+    <string name="diag_local_hint">Запросы на изменения из текущего аккаунта с этого устройства.</string>
+    <string name="diag_local_empty">Локальных изменений пока нет</string>
+    <string name="diag_applied">Применено без проверки</string>
+    <string name="diag_verified">Подтверждено</string>
+    <string name="diag_mismatch">Результат не совпал</string>
+    <string name="diag_failed">Ошибка</string>
+    <string name="diag_refused">Отклонено</string>
+    <string name="diag_audit_failed">Часть изменений не удалось записать в локальный журнал.</string>
+</resources>

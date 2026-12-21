@@ -29,6 +29,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	nbproto "github.com/netbirdio/netbird/client/proto"
 )
@@ -166,15 +167,35 @@ type Subscription struct {
 // Cancel ends the stream. Safe to call more than once.
 func (s *Subscription) Cancel() { s.cancel() }
 
-// Subscribe opens a server-streaming daemon method (SubscribeStatus,
-// SubscribeEvents) and feeds h from a goroutine until the stream ends or is
-// cancelled.
+// A browser login is a unary RPC that can last twenty minutes. Give each
+// waiter its own cancellation handle: closing the shared connection would
+// also interrupt the status and event streams and any newer login attempt.
+func subscribeSSO(h StreamHandler, wait func(context.Context) (string, error)) *Subscription {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	go func() {
+		defer cancel()
+		reply, err := wait(ctx)
+		switch {
+		case errors.Is(ctx.Err(), context.Canceled):
+			h.OnEnd("")
+		case err != nil:
+			h.OnEnd(rpcError("WaitSSOLogin", err).Error())
+		default:
+			h.OnMessage(reply)
+			h.OnEnd("the daemon closed the stream")
+		}
+	}()
+	return &Subscription{cancel: cancel}
+}
+
+// Subscribe opens a server stream or a cancellable, one-response WaitSSOLogin.
+// Its handler receives messages until the operation ends or is cancelled.
 func Subscribe(name, requestJSON string, h StreamHandler) (*Subscription, error) {
 	m, err := method(name)
 	if err != nil {
 		return nil, err
 	}
-	if !m.IsStreamingServer() || m.IsStreamingClient() {
+	if (!m.IsStreamingServer() && name != "WaitSSOLogin") || m.IsStreamingClient() {
 		return nil, fmt.Errorf("%s is not a server stream", name)
 	}
 	req, err := newRequest(m, requestJSON)
@@ -184,6 +205,16 @@ func Subscribe(name, requestJSON string, h StreamHandler) (*Subscription, error)
 	c, err := conn()
 	if err != nil {
 		return nil, err
+	}
+	if name == "WaitSSOLogin" {
+		return subscribeSSO(h, func(ctx context.Context) (string, error) {
+			resp := dynamicpb.NewMessage(m.Output())
+			if err := c.Invoke(ctx, fullName(m), req, resp); err != nil {
+				return "", err
+			}
+			out, err := toJSON.Marshal(resp)
+			return string(out), err
+		}), nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	desc := &grpc.StreamDesc{StreamName: string(m.Name()), ServerStreams: true}
@@ -238,4 +269,23 @@ func WaitReady(timeoutMs int64) error {
 		time.Sleep(150 * time.Millisecond)
 	}
 	return fmt.Errorf("the daemon did not answer: %w", err)
+}
+
+// Inspect returns BirdSocks diagnostics as JSON on the existing local channel.
+func Inspect(action, name string) (string, error) {
+	c, err := conn()
+	if err != nil {
+		return "", err
+	}
+	timeout := 6 * time.Second
+	if action == "route" || action == "aaaa" || action == "netbird4" || action == "netbird6" {
+		timeout = 18 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	var reply wrapperspb.StringValue
+	if err := c.Invoke(ctx, "/birdsocks.Inspector/Inspect", wrapperspb.String(action+"\n"+name), &reply); err != nil {
+		return "", rpcError("Inspect", err)
+	}
+	return reply.Value, nil
 }

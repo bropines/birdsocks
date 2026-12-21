@@ -61,7 +61,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import io.github.bropines.birdsocks.R
-import io.github.bropines.birdsocks.core.Netbird
+import io.github.bropines.birdsocks.core.RouteState
 import io.github.bropines.birdsocks.core.NetbirdState
 import io.github.bropines.birdsocks.core.wrapContextWithLocale
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +78,7 @@ object WidgetStateKeys {
 
 val WidgetStateDef: GlanceStateDefinition<Preferences> = PreferencesGlanceStateDefinition
 
+private val paramAccount = ActionParameters.Key<String>("route_account")
 private val paramExitNodeId = ActionParameters.Key<String>("exit_node_id")
 private val paramAddress = ActionParameters.Key<String>("address")
 
@@ -472,7 +473,7 @@ class ExitNodeWidget : GlanceAppWidget() {
                             detail = null,
                             selected = !model.active,
                             dimmed = false,
-                            onClick = selectAction("")
+                            onClick = selectAction("", model.account)
                         )
                     }
                     items(model.rows, itemId = { ID_NODES + it.id.hashCode() }) { row ->
@@ -483,7 +484,7 @@ class ExitNodeWidget : GlanceAppWidget() {
                                 .joinToString(" · ").ifEmpty { null },
                             selected = row.selected,
                             dimmed = offline,
-                            onClick = selectAction(row.id)
+                            onClick = selectAction(row.id, model.account)
                         )
                     }
                 } else {
@@ -500,8 +501,8 @@ class ExitNodeWidget : GlanceAppWidget() {
         }
     }
 
-    private fun selectAction(id: String): Action =
-        actionRunCallback<SelectExitNodeAction>(actionParametersOf(paramExitNodeId to id))
+    private fun selectAction(id: String, account: String): Action =
+        actionRunCallback<SelectExitNodeAction>(actionParametersOf(paramExitNodeId to id, paramAccount to account))
 
     /** One row: a rounded tile, its name and, for a node, its routing peer under it. */
     @Composable
@@ -563,25 +564,20 @@ class SelectExitNodeAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val app = context.applicationContext
         val res = wrapContextWithLocale(app)
-        val id = parameters[paramExitNodeId].orEmpty()
+        val id = parameters[paramExitNodeId] ?: return
         if (!NetbirdState.isRunning) {
             toast(res.getString(R.string.widget_exit_stopped), app)
             WidgetUpdates.refresh(app, force = true)
             return
         }
         val message = runCatching {
-            if (id.isEmpty()) {
-                val selected = Netbird.networks().filter { it.isExitNode && it.selected }.map { it.id }
-                if (selected.isNotEmpty()) Netbird.deselectNetworks(selected)
-                res.getString(R.string.widget_toast_exit_off)
-            } else {
-                // For an exit node the daemon drops every other exit node itself.
-                Netbird.selectNetworks(listOf(id))
-                res.getString(R.string.widget_toast_exit_on, id)
-            }
+            // Only the in-app picker can confirm switching off network profiles.
+            RouteState.select(res, parameters[paramAccount].orEmpty(), id, confirmed = false)
+            if (id.isEmpty()) res.getString(R.string.widget_toast_exit_off)
+            else res.getString(R.string.widget_toast_exit_on, id)
         }.getOrElse { it.message ?: it.toString() }
         toast(message, app)
-        WidgetUpdates.refresh(app, rereadNetworks = true)
+        WidgetUpdates.refresh(app)
     }
 }
 

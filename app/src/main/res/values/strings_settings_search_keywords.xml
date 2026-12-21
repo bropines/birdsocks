@@ -47,11 +47,11 @@
     <string name="search_kw_psk">psk, preshared key, shared secret, wireguard key</string>
 
     <!-- Tunnel mode -->
-    <string name="search_kw_tunnel_mode">vpn, tun, proxy, root, magisk, kernelsu, kill switch, always-on, always on vpn</string>
+    <string name="search_kw_tunnel_mode">vpn, tun, proxy, root, magisk, kernelsu, always-on, always on vpn</string>
     <string name="search_kw_tun_engine">native, hev, hev-socks5-tunnel, through the proxy, tun2socks</string>
     <string name="search_kw_tun_route_all">full tunnel, all traffic, default route, 0.0.0.0/0, everything through vpn</string>
     <string name="search_kw_tun_ipv6">ipv6, v6, ::/0, ipv6 leak</string>
-    <string name="search_kw_tun_excluded_apps">split tunneling, bypass apps, app list, exclude apps, per-app vpn</string>
+    <string name="search_kw_tun_excluded_apps">included apps, only selected, split tunneling, bypass apps, app list, exclude apps, per-app vpn</string>
     <string name="search_kw_tun_excluded_cidrs">split tunneling, bypass ranges, exclude subnets, cidr, lan ranges</string>
     <string name="search_kw_tun_address">interface address, tun ip, 198.18.0.1, vpn ip</string>
     <string name="search_kw_tun_proxy_listeners">local proxy, socks5, listen address, proxy settings</string>
@@ -61,7 +61,7 @@
     <string name="search_kw_socks_address">socks port, listen address, 127.0.0.1, 1080, proxy port, port</string>
     <string name="search_kw_socks_username">login, user, proxy auth, authentication, credentials</string>
     <string name="search_kw_socks_password">pass, secret, proxy auth, authentication, credentials</string>
-    <string name="search_kw_socks_link">share link, nekobox, v2rayng, sagernet, import proxy, clipboard, url</string>
+    <string name="search_kw_socks_link">share link, nekobox, v2rayng, sagernet, import proxy, clipboard, url, qr code</string>
     <string name="search_kw_socks_lan">wifi, wi-fi, hotspot, tethering, lan, other devices, 0.0.0.0, share proxy</string>
 
     <!-- DNS -->
@@ -74,6 +74,8 @@
 
     <!-- Access to this phone -->
     <string name="search_kw_inbound_access">inbound, incoming connections, ssh to phone, reach phone, host services</string>
+    <string name="search_kw_mlkem">mlkem, ml-kem, post quantum, pqc, strict mode, flexible mode, compatible, permissive, rosenpass, x25519</string>
+    <string name="search_kw_rp_guard">strict Rosenpass, traffic blocking, block traffic until the key is confirmed, key confirmation, rosenpass guard</string>
     <string name="search_kw_block_inbound">firewall, deny incoming, block connections, shields up, stealth</string>
     <string name="search_kw_publish">expose, port forwarding, public address, reverse proxy, ngrok, funnel, serve</string>
 
@@ -140,4 +142,8 @@
     <string name="search_kw_gestures_back">predictive back, back gesture, animation, swipe back, preview</string>
     <string name="search_kw_gesture_peer">swipe, gesture, peer row, copy ip, copy name, details</string>
     <string name="search_kw_gesture_status">swipe, gesture, status card, switch account, reconnect</string>
+    <string name="search_kw_network_profiles">SSID, Wi-Fi, mobile, automatic exit node, network profiles, latency, Ethernet</string>
+    <string name="search_kw_exit_failover">failover, standby exit, backup exit, failback, recovery</string>
+    <string name="search_kw_exit_decisions">decision log, exit history, exit changes, switch history</string>
+    <string name="search_kw_exit_kill_switch">kill switch, lockdown, exit node, block direct traffic, leakage</string>
 </resources>

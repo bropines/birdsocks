@@ -22,6 +22,7 @@ object ByeDpiProxy {
 
     @Volatile
     private var isRunning = false
+    private var runId = 0L
     private var proxyThread: Thread? = null
 
     init {
@@ -33,11 +34,9 @@ object ByeDpiProxy {
     }
 
     @JvmStatic
-    private external fun jniStartProxy(args: Array<String>): Int
+    private external fun jniStartProxy(args: Array<String>, id: Long): Int
     @JvmStatic
-    private external fun jniStopProxy(): Int
-    @JvmStatic
-    private external fun jniForceClose(): Int
+    private external fun jniStopProxy(id: Long): Int
     @JvmStatic
     private external fun jniSetLogPath(path: String?)
 
@@ -60,6 +59,8 @@ object ByeDpiProxy {
         // A previous run may still be winding down natively: a flags change
         // (stop, then start) must not overlap it.
         proxyThread?.let { if (it.isAlive) it.join(1500) }
+        if (proxyThread?.isAlive == true) return null
+        val id = ++runId
         isRunning = true
 
         // Not 127.0.0.1: an app scanning the usual loopback ports does not find it.
@@ -77,8 +78,7 @@ object ByeDpiProxy {
         // that binds, forks or touches files is dropped (see ByeDpiFlags).
         val checked = ByeDpiFlags.sanitize(customFlags.ifBlank { DEFAULT_FLAGS })
         if (checked.rejected.isNotEmpty()) {
-            Log.w(TAG, "Ignoring ByeDPI flags outside the allow-list: ${checked.rejected}")
-            Appctr.logAndroid("WARN", "CORE", "ByeDPI: ignored flags ${checked.rejected.joinToString(" ")}; only desync and tuning options are accepted")
+            Appctr.logAndroid("WARN", "CORE", "ByeDPI: ignored unsupported options; only desync and tuning options are accepted")
         }
         args.addAll(checked.accepted.ifEmpty { ByeDpiFlags.sanitize(DEFAULT_FLAGS).accepted })
 
@@ -88,9 +88,9 @@ object ByeDpiProxy {
         val address = ip to port
         activeAddress = address
         val t = Thread {
-            Appctr.logAndroid("INFO", "CORE", "ByeDPI: starting on $ip:$port with ${args.drop(5).joinToString(" ")}")
+            Appctr.logAndroid("INFO", "CORE", "ByeDPI: starting local listener")
             startLogReader(logFile)
-            val code = runCatching { jniStartProxy(args.toTypedArray()) }.getOrElse {
+            val code = runCatching { jniStartProxy(args.toTypedArray(), id) }.getOrElse {
                 Appctr.logAndroid("ERROR", "CORE", "ByeDPI: ${it.message}")
                 -1
             }
@@ -112,9 +112,7 @@ object ByeDpiProxy {
         isRunning = false
         activeAddress = null
         stopLogReader()
-        Thread {
-            runCatching { jniStopProxy(); jniForceClose() }
-        }.start()
+        runCatching { jniStopProxy(runId) }
     }
 
     /** byedpi's per-socket bookkeeping: a line for every poll event, accept and close. */

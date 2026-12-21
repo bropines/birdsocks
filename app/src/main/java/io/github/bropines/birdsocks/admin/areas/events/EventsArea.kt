@@ -46,6 +46,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.admin.AdminHost
+import io.github.bropines.birdsocks.admin.safety.AuditRecord
+import io.github.bropines.birdsocks.admin.safety.AuditResult
 import io.github.bropines.birdsocks.admin.AreaState
 import io.github.bropines.birdsocks.admin.api.AdminApiException
 import io.github.bropines.birdsocks.admin.api.ApiEvent
@@ -96,6 +98,22 @@ class EventsState(host: AdminHost) : AreaState(host) {
     var codes by mutableStateOf(setOf<String>())
     var initiator by mutableStateOf<String?>(null)
 
+    var local by mutableStateOf(Loadable<List<AuditRecord>>())
+
+    fun loadLocal() {
+        if (local.loading) return
+        local = Loadable(loading = true)
+        host.scope.launch {
+            try {
+                local = Loadable(host.localAudit(), loadedAt = System.currentTimeMillis())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                local = Loadable(error = e)
+            }
+        }
+    }
+
     var traffic by mutableStateOf(Loadable<ApiTrafficPage>())
     /** The server answered 404 or 403: no traffic events here (self-hosted, or a plan without them). */
     var trafficUnavailable by mutableStateOf(false)
@@ -119,6 +137,7 @@ class EventsState(host: AdminHost) : AreaState(host) {
     }
 
     override fun onCleared() {
+        local = Loadable()
         traffic = Loadable()
     }
 }
@@ -129,24 +148,57 @@ private fun EventsScreen(scope: AreaScope) {
     val state = host.areaState("events") { EventsState(it) }
     LaunchedEffect(state.tab) {
         if (state.tab == 0) host.load(AdminKeys.AUDIT_EVENTS)
+        else if (state.tab == 2) state.loadLocal()
         else if (state.traffic.value == null && !state.trafficUnavailable) state.loadTraffic(1)
     }
     AreaScaffold(
         scope,
-        refreshing = if (state.tab == 0) host.data[AdminKeys.AUDIT_EVENTS].loading else state.traffic.loading,
+        refreshing = if (state.tab == 0) host.data[AdminKeys.AUDIT_EVENTS].loading else if (state.tab == 2) state.local.loading else state.traffic.loading,
         onRefresh = {
             if (state.tab == 0) host.load(AdminKeys.AUDIT_EVENTS, force = true)
+            else if (state.tab == 2) state.loadLocal()
             else { state.trafficUnavailable = false; state.loadTraffic(state.traffic.value?.page ?: 1) }
         },
     ) {
         Column(Modifier.fillMaxSize()) {
             SlidingSegmentedChips(
-                options = listOf(stringResource(R.string.admin_ev_tab_audit), stringResource(R.string.admin_ev_tab_traffic)),
+                options = listOf(stringResource(R.string.admin_ev_tab_audit), stringResource(R.string.admin_ev_tab_traffic), stringResource(R.string.diag_local_tab)),
                 selectedIndex = state.tab,
                 onOptionSelected = { state.tab = it },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            if (state.tab == 0) AuditContent(host, state) else TrafficContent(state)
+            when (state.tab) {
+                0 -> AuditContent(host, state)
+                1 -> TrafficContent(state)
+                else -> LocalAuditContent(state)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalAuditContent(state: EventsState) {
+    LoadableContent(state.local, onRetry = state::loadLocal) { records, _ ->
+        val formatter = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM) }
+        LazyColumn(Modifier.fillMaxSize()) {
+            item {
+                Text(stringResource(R.string.diag_local_hint), Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+            if (records.isEmpty()) item { EmptyState(Icons.Default.History, stringResource(R.string.diag_local_empty)) }
+            items(records) { record ->
+                val label = when (record.result) {
+                    AuditResult.APPLIED -> R.string.diag_applied
+                    AuditResult.VERIFIED -> R.string.diag_verified
+                    AuditResult.MISMATCH -> R.string.diag_mismatch
+                    AuditResult.REFUSED -> R.string.diag_refused
+                    AuditResult.FAILED -> R.string.diag_failed
+                }
+                ListItem(
+                    overlineContent = { Text(formatter.format(Date(record.time)) + " · " + stringResource(label)) },
+                    supportingContent = { Text(record.effect) },
+                ) { Text(record.targetName.ifBlank { record.kind }) }
+            }
         }
     }
 }
@@ -268,7 +320,7 @@ private fun EventRow(e: ApiEvent, onClick: () -> Unit) {
 /** One entry: who, when, what, and its meta as before → after rows and key/value facts. */
 @Composable
 private fun EventSheet(e: ApiEvent, onDismiss: () -> Unit) {
-    AdminDetailSheet(title = e.activity.ifEmpty { e.activityCode }, subtitle = formatApiDate(e.timestamp), onDismiss = onDismiss) {
+    AdminDetailSheet(paneKey = e.id, title = e.activity.ifEmpty { e.activityCode }, subtitle = formatApiDate(e.timestamp), onDismiss = onDismiss) {
         SelectionContainer {
             Column {
                 DetailField(stringResource(R.string.admin_ev_code), e.activityCode, mono = true)

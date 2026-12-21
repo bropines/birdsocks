@@ -2,6 +2,13 @@ package io.github.bropines.birdsocks.ui.settings
 
 import io.github.bropines.birdsocks.ui.settingAnchor
 import android.widget.Toast
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import io.github.bropines.birdsocks.core.ControlProxyDraft
+import io.github.bropines.birdsocks.ui.LocalSettingTarget
+import io.github.bropines.birdsocks.ui.Need
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -92,6 +99,23 @@ private fun ServerConnectionCard(env: SettingsEnv) {
     val context = LocalContext.current
     var mode by remember { mutableStateOf(GlobalSettings.getControlMode(context)) }
     var viewedMode by remember { mutableStateOf(mode) }
+    val target = LocalSettingTarget.current
+    LaunchedEffect(target) {
+        when (target?.entry?.needs) {
+            Need.CONTROL_PROXY -> viewedMode = GlobalSettings.CONTROL_PROXY
+            Need.CONTROL_BYEDPI -> viewedMode = GlobalSettings.CONTROL_BYEDPI
+            else -> Unit
+        }
+    }
+    var saved by remember {
+        mutableStateOf(ControlProxyDraft(
+            GlobalSettings.getControlProxyType(context), GlobalSettings.getControlProxyHost(context),
+            GlobalSettings.getControlProxyPort(context), GlobalSettings.getControlProxyUser(context),
+            GlobalSettings.getControlProxyPass(context)
+        ))
+    }
+    // Never persist a password in the activity state bundle.
+    var draft by remember { mutableStateOf(saved) }
     val directLabel = stringResource(R.string.cp_mode_direct)
     val proxyLabel = stringResource(R.string.cp_mode_proxy)
     SettingsCard(stringResource(R.string.settings_card_server_connection), note = stringResource(R.string.settings_note_restart)) {
@@ -128,6 +152,7 @@ private fun ServerConnectionCard(env: SettingsEnv) {
                     else -> directLabel
                 }
                 Button(
+                    enabled = viewedMode != GlobalSettings.CONTROL_PROXY || draft.canActivate(saved),
                     onClick = { env.startSetting { GlobalSettings.setControlMode(context, viewedMode); mode = viewedMode } },
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -138,34 +163,59 @@ private fun ServerConnectionCard(env: SettingsEnv) {
         }
         when (viewedMode) {
             GlobalSettings.CONTROL_PROXY -> {
-                var type by remember { mutableStateOf(GlobalSettings.getControlProxyType(context)) }
-                var host by remember { mutableStateOf(GlobalSettings.getControlProxyHost(context)) }
-                var port by remember { mutableStateOf(GlobalSettings.getControlProxyPort(context)) }
-                var user by remember { mutableStateOf(GlobalSettings.getControlProxyUser(context)) }
-                var pass by remember { mutableStateOf(GlobalSettings.getControlProxyPass(context)) }
                 val types = listOf("socks5", "http")
                 SlidingSegmentedChips(
-                    listOf("SOCKS5", "HTTP"), types.indexOf(type).coerceAtLeast(0), { i ->
-                        env.startSetting { GlobalSettings.setControlProxyType(context, types[i]); type = types[i] }
-                    }, Modifier.fillMaxWidth().padding(bottom = 4.dp)
+                    listOf("SOCKS5", "HTTP"), types.indexOf(draft.type).coerceAtLeast(0),
+                    { draft = draft.copy(type = types[it]) }, Modifier.fillMaxWidth()
                 )
-                SettingsEditItem(stringResource(R.string.cp_host), host, Icons.Default.Dns, placeholder = "proxy.example.com") {
-                    env.startSetting { GlobalSettings.setControlProxyHost(context, it); host = it.trim() }
-                }
-                SettingsEditItem(stringResource(R.string.cp_port), port, Icons.Default.Numbers, placeholder = if (type == "http") "8080" else "1080") { v ->
-                    val p = v.trim().toIntOrNull()
-                    if (v.isNotBlank() && (p == null || p !in 1..65535)) Toast.makeText(context, context.getString(R.string.cp_bad_port), Toast.LENGTH_SHORT).show()
-                    else env.startSetting { GlobalSettings.setControlProxyPort(context, v); port = v.trim() }
-                }
-                SettingsEditItem(stringResource(R.string.cp_user), user, Icons.Default.Person, description = stringResource(R.string.cp_auth_desc)) {
-                    env.startSetting { GlobalSettings.setControlProxyUser(context, it.trim()); user = it.trim() }
-                }
-                SettingsEditItem(stringResource(R.string.cp_pass), if (pass.isEmpty()) "" else "••••••••", Icons.Default.Password, description = stringResource(R.string.cp_auth_desc)) {
-                    env.startSetting { GlobalSettings.setControlProxyPass(context, it); pass = it }
-                }
-                if (host.isBlank()) {
-                    Text(stringResource(R.string.cp_no_host), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
-                }
+                val host = stringResource(R.string.cp_host)
+                val port = stringResource(R.string.cp_port)
+                val user = stringResource(R.string.cp_user)
+                val password = stringResource(R.string.cp_pass)
+                OutlinedTextField(
+                    value = draft.host, onValueChange = { draft = draft.copy(host = it) },
+                    label = { Text(host) }, placeholder = { Text("proxy.example.com") },
+                    singleLine = true, isError = !draft.validHost,
+                    supportingText = if (draft.validHost) null else ({
+                        Text(stringResource(if (draft.host.isBlank()) R.string.cp_no_host else R.string.cp_invalid_hostname))
+                    }),
+                    modifier = Modifier.fillMaxWidth().settingAnchor(host)
+                )
+                OutlinedTextField(
+                    value = draft.port, onValueChange = { draft = draft.copy(port = it) },
+                    label = { Text(port) }, placeholder = { Text(if (draft.type == "http") "8080" else "1080") },
+                    singleLine = true, isError = !draft.validPort,
+                    supportingText = if (draft.validPort) null else ({ Text(stringResource(R.string.cp_bad_port)) }),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth().settingAnchor(port)
+                )
+                HelpText(stringResource(R.string.cp_auth_desc), Modifier.padding(top = 12.dp))
+                val missingUser = draft.password.isNotEmpty() && draft.user.isBlank()
+                OutlinedTextField(
+                    value = draft.user, onValueChange = { draft = draft.copy(user = it) },
+                    label = { Text(user) }, singleLine = true, isError = missingUser,
+                    supportingText = if (!missingUser) null else ({ Text(stringResource(R.string.cp_user_required)) }),
+                    modifier = Modifier.fillMaxWidth().settingAnchor(user)
+                )
+                OutlinedTextField(
+                    value = draft.password, onValueChange = { draft = draft.copy(password = it) },
+                    label = { Text(password) }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth().settingAnchor(password)
+                )
+                Button(
+                    enabled = draft != saved && draft.valid,
+                    onClick = {
+                        val value = draft.copy(host = draft.host.trim(), port = draft.port.trim(), user = draft.user.trim())
+                        env.startSetting {
+                            GlobalSettings.saveControlProxy(context, value)
+                            saved = value
+                            draft = value
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
+                ) { Text(stringResource(R.string.action_save)) }
             }
             GlobalSettings.CONTROL_BYEDPI -> {
                 var flags by remember { mutableStateOf(GlobalSettings.getByeDpiFlags(context)) }

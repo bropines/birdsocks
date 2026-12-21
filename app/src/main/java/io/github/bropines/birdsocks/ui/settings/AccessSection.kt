@@ -1,23 +1,18 @@
 package io.github.bropines.birdsocks.ui.settings
 
 import android.content.Intent
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.GlobalSettings
-import io.github.bropines.birdsocks.core.SlidingSegmentedChips
 import io.github.bropines.birdsocks.ui.ExposeActivity
 import io.github.bropines.birdsocks.ui.HelpText
 import io.github.bropines.birdsocks.ui.SettingsCard
@@ -48,43 +43,6 @@ internal fun AccessSection(env: SettingsEnv) {
             SettingsSwitchItem(stringResource(R.string.nb_settings_block_inbound), stringResource(R.string.nb_settings_block_inbound_desc), Icons.Default.Block, cfg.blockInbound) {
                 env.setConfig { put("blockInbound", it) }
             }
-            val mlkemIdx = when {
-                cfg.pqMlkemEnabled && cfg.pqMlkemStrict -> 2
-                cfg.pqMlkemEnabled -> 1
-                else -> 0
-            }
-            val mlkemLabels = listOf(
-                stringResource(R.string.nb_settings_mlkem_off),
-                stringResource(R.string.nb_settings_mlkem_permissive),
-                stringResource(R.string.nb_settings_mlkem_strict),
-            )
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Text(stringResource(R.string.nb_settings_mlkem), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                HelpText(stringResource(R.string.nb_settings_mlkem_desc), Modifier.padding(vertical = 4.dp))
-                io.github.bropines.birdsocks.ui.ModeTileRow(Modifier.padding(bottom = 4.dp)) {
-                    io.github.bropines.birdsocks.ui.ModeTile(
-                        title = stringResource(R.string.nb_settings_mlkem_off),
-                        icon = Icons.Default.LockOpen,
-                        active = mlkemIdx == 0,
-                        nested = true,
-                        modifier = Modifier.weight(1f),
-                    ) { env.setConfig { put("pqMlkemEnabled", false); put("pqMlkemStrict", false) } }
-                    io.github.bropines.birdsocks.ui.ModeTile(
-                        title = stringResource(R.string.nb_settings_mlkem_permissive),
-                        icon = Icons.Default.EnhancedEncryption,
-                        active = mlkemIdx == 1,
-                        nested = true,
-                        modifier = Modifier.weight(1f),
-                    ) { env.setConfig { put("pqMlkemEnabled", true); put("pqMlkemStrict", false) } }
-                    io.github.bropines.birdsocks.ui.ModeTile(
-                        title = stringResource(R.string.nb_settings_mlkem_strict),
-                        icon = Icons.Default.VerifiedUser,
-                        active = mlkemIdx == 2,
-                        nested = true,
-                        modifier = Modifier.weight(1f),
-                    ) { env.setConfig { put("pqMlkemEnabled", true); put("pqMlkemStrict", true) } }
-                }
-            }
         }
         // Said in red when it is happening: both on, and the first does nothing.
         val overridden = inbound && cfg?.blockInbound == true
@@ -97,4 +55,5 @@ internal fun AccessSection(env: SettingsEnv) {
             context.startActivity(Intent(context, ExposeActivity::class.java))
         }
     }
+    MlKemSettings(env)
 }

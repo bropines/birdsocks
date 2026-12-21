@@ -96,16 +96,14 @@ internal object SettingsSearchHistory {
 /** [Need]s answered from what is stored, the way the sections themselves read it. */
 internal class StoredSettingsFacts(private val context: Context) : SettingsFacts {
     override fun met(need: Need): Boolean {
-        val tun = GlobalSettings.isTunModeEnabled(context)
         val engine = GlobalSettings.getTunEngine(context)
         return when (need) {
             Need.DAEMON -> NetbirdState.daemon.value == NetbirdState.Daemon.Running
-            Need.TUN_MODE -> tun
-            Need.TUN_VPN -> tun && engine != GlobalSettings.TUN_ENGINE_ROOT
-            Need.TUN_SOCKS -> tun && engine == GlobalSettings.TUN_ENGINE_SOCKS
-            Need.TUN_ROOT -> tun && engine == GlobalSettings.TUN_ENGINE_ROOT
-            Need.CONTROL_PROXY -> GlobalSettings.getControlMode(context) == GlobalSettings.CONTROL_PROXY
-            Need.CONTROL_BYEDPI -> GlobalSettings.getControlMode(context) == GlobalSettings.CONTROL_BYEDPI
+            // The tabs can be viewed without activating them. Only engine-specific
+            // rows still depend on the VPN tab's stored engine.
+            Need.TUN_MODE, Need.TUN_VPN, Need.TUN_ROOT, Need.CONTROL_PROXY, Need.CONTROL_BYEDPI -> true
+            Need.TUN_SOCKS -> vpnTabEngine(engine, GlobalSettings.getString(context, VPN_TAB_ENGINE, "")) ==
+                GlobalSettings.TUN_ENGINE_SOCKS
             Need.AUTOMATION -> Automation.isEnabled(context)
             Need.STATIC_COLORS -> Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !GlobalSettings.isDynamicColorEnabled(context)
             Need.ANDROID_12 -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -158,7 +156,7 @@ internal class SettingsSearchResults(
 
 /** The row a result is opened on: the title it shows, in the section [section]. */
 @Stable
-internal class SettingTarget(val section: String, title: String, val fallback: String?) {
+internal class SettingTarget(val entry: SettingEntry, val section: String, title: String, val fallback: String?) {
     /** The title looked for: [fallback] once the first turned out not to be in the section. */
     var title by mutableStateOf(title)
     /** A row of the section answered to [title]. */
@@ -283,7 +281,7 @@ class SettingsSearchState internal constructor(
             val stored = GlobalSettings.getString(context, SettingsSearchHistory.KEY, "")
             GlobalSettings.setString(context, SettingsSearchHistory.KEY, SettingsSearchHistory.opened(stored, id))
         }
-        target = if (place.anchor == 0) null else SettingTarget(place.section, text(place.anchor), place.fallback.takeIf { it != 0 }?.let(::text))
+        target = if (place.anchor == 0) null else SettingTarget(entry, place.section, text(place.anchor), place.fallback.takeIf { it != 0 }?.let(::text))
         onOpen(place.section)
     }
 

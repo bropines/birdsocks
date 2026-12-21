@@ -81,4 +81,9 @@
     <string name="nb_tun_root_take_confirm_body">While BirdSocks runs, the other VPN\'s apps lose their tunnel and its DNS — their traffic goes to NetBird instead. Stays on this phone only, not in backups.</string>
     <string name="nb_tun_root_take_confirm">Take</string>
     <string name="nb_tun_engine_title">Engine</string>
+    <string name="tun_included_apps_title">Included apps</string>
+    <string name="tun_apps_filter_included">Included</string>
+    <string name="tun_included_apps_count">Using the tunnel: %1$d</string>
+    <string name="tun_included_apps_desc">Selected: %1$d. Only installed apps in this list use the VPN. If none are available, the exclusion list applies.</string>
+    <string name="tun_root_apps_desc">Bypassing the default route: %1$d. BirdSocks always bypasses the tunnel.</string>
 </resources>

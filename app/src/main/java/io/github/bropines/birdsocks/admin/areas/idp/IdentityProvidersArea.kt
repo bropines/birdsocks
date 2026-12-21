@@ -124,7 +124,7 @@ internal fun IdentityProvidersContent(host: AdminHost, creating: Boolean = false
         }
         listing.items.firstOrNull { it.id == openId }?.let { p ->
             var editing by remember(p.id) { mutableStateOf(false) }
-            AdminDetailSheet(title = p.name.ifEmpty { p.id }, subtitle = p.type, onDismiss = { openId = null }) {
+            AdminDetailSheet(paneKey = p.id, title = p.name.ifEmpty { p.id }, subtitle = p.type, onDismiss = { openId = null }) {
                 DetailField(stringResource(R.string.admin_idp_issuer), p.issuer, mono = true)
                 DetailField(stringResource(R.string.admin_idp_client_id), p.clientId, mono = true)
                 DetailField(stringResource(R.string.admin_idp_client_secret), stringResource(R.string.admin_idp_secret_hidden))

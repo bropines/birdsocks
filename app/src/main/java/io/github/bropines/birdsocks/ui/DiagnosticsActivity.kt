@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -53,6 +54,7 @@ class DiagnosticsActivity : ComponentActivity() {
         const val EXTRA_PAGE = "page"
         const val PAGE_CONNECTION = 0
         const val PAGE_EVENTS = 1
+        const val PAGE_PROXY = 2
         fun intent(context: Context, page: Int = PAGE_CONNECTION) =
             Intent(context, DiagnosticsActivity::class.java).putExtra(EXTRA_PAGE, page)
     }
@@ -64,7 +66,10 @@ class DiagnosticsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The history is a file; a notification may open this before anything else has read it.
-        EventLog.init(this)
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            EventLog.init(applicationContext)
+            cleanDiagnosticFiles(java.io.File(filesDir, "tmp"), cacheDir, System.currentTimeMillis())
+        }
         val page = intent.getIntExtra(EXTRA_PAGE, PAGE_CONNECTION)
         setContent { BirdSocksTheme { DiagnosticsScreen(page, onBack = { finish() }) } }
     }
@@ -77,15 +82,15 @@ class DiagnosticsActivity : ComponentActivity() {
 class DiagnosticsPage(val actions: MutableState<@Composable RowScope.() -> Unit>)
 
 /**
- * Two pages under one title, a switch that follows the swipe: how the
+ * Three pages under one title, a switch that follows the swipe: how the
  * connection is — the servers, the relays, what is forwarded here — with the
  * tools to dig further, and what NetBird reported lately.
  */
 @Composable
 fun DiagnosticsScreen(initialPage: Int, onBack: () -> Unit) {
-    val pager = rememberPagerState(initialPage = initialPage.coerceIn(0, 1)) { 2 }
+    val pager = rememberPagerState(initialPage = initialPage.coerceIn(0, 2)) { 3 }
     val scope = rememberCoroutineScope()
-    val pages = remember { List(2) { DiagnosticsPage(mutableStateOf({})) } }
+    val pages = remember { List(3) { DiagnosticsPage(mutableStateOf({})) } }
     PredictiveBackContainer(onBack = onBack, popsInAppState = false) {
         Scaffold(
             topBar = {
@@ -99,7 +104,8 @@ fun DiagnosticsScreen(initialPage: Int, onBack: () -> Unit) {
                     SlidingSegmentedChips(
                         items = listOf(
                             SegmentedChipItem(stringResource(R.string.nb_details_title), Icons.Default.NetworkCheck),
-                            SegmentedChipItem(stringResource(R.string.nb_events_title), Icons.AutoMirrored.Filled.EventNote)
+                            SegmentedChipItem(stringResource(R.string.nb_events_title), Icons.AutoMirrored.Filled.EventNote),
+                            SegmentedChipItem(stringResource(R.string.ins_title), Icons.Default.Speed)
                         ),
                         selectedIndex = pager.currentPage,
                         onOptionSelected = { scope.launch { pager.animateScrollToPage(it) } },
@@ -114,7 +120,11 @@ fun DiagnosticsScreen(initialPage: Int, onBack: () -> Unit) {
                 beyondViewportPageCount = 1,
                 modifier = Modifier.padding(padding).fillMaxSize()
             ) { i ->
-                if (i == DiagnosticsActivity.PAGE_CONNECTION) ConnectionPage() else EventsPage(pages[i])
+                when (i) {
+                    DiagnosticsActivity.PAGE_CONNECTION -> ConnectionPage(pager.currentPage == i)
+                    DiagnosticsActivity.PAGE_EVENTS -> EventsPage(pages[i])
+                    DiagnosticsActivity.PAGE_PROXY -> NetworkInspectorPage(pager.currentPage == i)
+                }
             }
         }
     }
@@ -131,17 +141,19 @@ fun DiagnosticsScreen(initialPage: Int, onBack: () -> Unit) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConnectionPage() {
+private fun ConnectionPage(active: Boolean) {
     val scope = rememberCoroutineScope()
     // A preview hands in the status to draw; see LocalDemo.
     val demo = LocalDemo.current
     val daemon by NetbirdState.daemon.collectAsStateOr { it.daemon }
     val streamed by NetbirdState.status.collectAsStateOr { it.status }
-    var polled by remember { mutableStateOf<NbStatus?>(null) }
+    val profile by NetbirdState.profile.collectAsState()
+    var polled by remember(profile) { mutableStateOf<NbStatus?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     val running = daemon == NetbirdState.Daemon.Running
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(running, lifecycle) {
+    LaunchedEffect(running, lifecycle, active, profile) {
+        if (!active) return@LaunchedEffect
         if (!running || demo != null) {
             polled = null
             return@LaunchedEffect
@@ -155,15 +167,18 @@ private fun ConnectionPage() {
     }
     val fs = if (running) (polled ?: streamed)?.fullStatus else null
 
+    fun refresh() {
+        if (refreshing || demo != null || !running) return
+        scope.launch {
+            refreshing = true
+            runCatching { Netbird.status() }.onSuccess { polled = it }
+            refreshing = false
+        }
+    }
+
     PullToRefreshBox(
         isRefreshing = refreshing,
-        onRefresh = {
-            scope.launch {
-                refreshing = true
-                if (running) runCatching { Netbird.status() }.onSuccess { polled = it }
-                refreshing = false
-            }
-        },
+        onRefresh = ::refresh,
         modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
@@ -178,6 +193,17 @@ private fun ConnectionPage() {
                 else -> {
                     item {
                         SettingsCard(stringResource(R.string.nb_details_servers)) {
+                            val online by NetbirdState.network.collectAsState()
+                            val current = io.github.bropines.birdsocks.core.NetworkSample.from(polled ?: streamed, online, System.currentTimeMillis())
+                            fun mark(up: Boolean) = if (up) "✓" else "×"
+                            Text(stringResource(R.string.ins_status, mark(current.online), mark(current.management), mark(current.signal),
+                                current.peers, current.dnsErrors), style = MaterialTheme.typography.bodyMedium)
+                            Row {
+                                TextButton(enabled = !refreshing && demo == null, onClick = ::refresh) {
+                                    Text(stringResource(R.string.ins_check))
+                                }
+                                CopyHealthSummary(null, listOf(current))
+                            }
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 ServerRow("Management", fs.managementState)
                                 ServerRow("Signal", fs.signalState)
@@ -224,7 +250,7 @@ private fun ForwardingRow(count: Int) {
     ) {
         ListItem(
             leadingContent = { Icon(Icons.AutoMirrored.Filled.AltRoute, null, tint = MaterialTheme.colorScheme.primary) },
-            supportingContent = { HelpText(stringResource(R.string.diag_forwarding_desc), tapToExpand = false) },
+            supportingContent = { HelpText(stringResource(R.string.diag_forwarding_desc), inClickableRow = true) },
             trailingContent = {
                 Text(
                     if (count > 0) count.toString() else stringResource(R.string.nb_details_none),
@@ -291,7 +317,9 @@ private fun categoryOf(e: NbEvent): String =
 @Composable
 private fun EventsPage(page: DiagnosticsPage) {
     val scope = rememberCoroutineScope()
-    val events by EventLog.events.collectAsStateOr { it.events }
+    val profile by NetbirdState.profile.collectAsState()
+    val history by EventLog.events.collectAsState()
+    val events = LocalDemo.current?.events ?: history.profiles[profile].orEmpty()
     var selected by remember { mutableIntStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
     val filter = EVENT_CATEGORIES[selected].id
@@ -301,7 +329,7 @@ private fun EventsPage(page: DiagnosticsPage) {
     val hasEvents = events.isNotEmpty()
     SideEffect {
         page.actions.value = {
-            IconButton(enabled = hasEvents, onClick = { EventLog.clear() }) { Icon(Icons.Default.ClearAll, clearLabel) }
+            IconButton(enabled = hasEvents, onClick = { profile?.let { scope.launch(kotlinx.coroutines.Dispatchers.IO) { EventLog.clear(it) } } }) { Icon(Icons.Default.ClearAll, clearLabel) }
         }
     }
 
@@ -319,7 +347,7 @@ private fun EventsPage(page: DiagnosticsPage) {
             onRefresh = {
                 scope.launch {
                     refreshing = true
-                    if (NetbirdState.isRunning) runCatching { Netbird.status() }.onSuccess { EventLog.add(it.fullStatus.events) }
+                    if (NetbirdState.isRunning) runCatching { Netbird.status() }.onSuccess { EventLog.add(it.fullStatus.events, profile) }
                     refreshing = false
                 }
             },

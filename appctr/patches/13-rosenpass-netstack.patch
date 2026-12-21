@@ -1,0 +1,791 @@
+--- netbird_orig/client/internal/engine.go
++++ netbird_src/client/internal/engine.go
+@@ -231,6 +231,7 @@
+ 
+ 	// rpManager is a Rosenpass manager
+ 	rpManager *rosenpass.Manager
++	rpRule    firewallManager.Rule
+ 
+ 	// pqMode is the ML-KEM mode the engine is configured to run: the stricter of the local
+ 	// mode and the Management floor. Set once in Start, before any conn exists.
+@@ -602,6 +603,11 @@
+ // startRosenpassManager brings up Rosenpass when it is enabled and ML-KEM (which takes
+ // precedence) is not, since the two post-quantum mechanisms are mutually exclusive.
+ func (e *Engine) startRosenpassManager(publicKey wgtypes.Key) error {
++	// The profile can request Rosenpass while Management forces ML-KEM.
++	// Report the running service, not both configuration flags.
++	if e.statusRecorder != nil {
++		e.statusRecorder.UpdateRosenpass(false, false)
++	}
+ 	if e.config.RosenpassEnabled && e.pqMode.Enabled() {
+ 		log.Warnf("rosenpass and ML-KEM post-quantum are mutually exclusive; ML-KEM is enabled, so rosenpass is disabled")
+ 	}
+@@ -616,17 +622,75 @@
+ 		log.Infof("running rosenpass in strict mode")
+ 	}
+ 
+-	var err error
+-	e.rpManager, err = rosenpass.NewManager(e.config.PreSharedKey, e.config.WgIfaceName, publicKey)
++	// BirdSocks never opens a host listener, including on startup failure.
++	ns := e.wgInterface.GetNet()
++	ip := e.config.WgAddr.IP.Unmap()
++	if ns == nil || !ip.Is4() || ip.IsUnspecified() {
++		return errors.New("rosenpass requires an IPv4 overlay in netstack")
++	}
++	manager, err := rosenpass.NewManager(e.config.PreSharedKey, e.config.WgIfaceName, publicKey)
+ 	if err != nil {
+ 		return fmt.Errorf("create rosenpass manager: %w", err)
+ 	}
+-	if err := e.rpManager.Run(); err != nil {
++	manager.SetInterface(e.wgInterface)
++	conn, err := ns.ListenUDPAddrPort(netip.AddrPortFrom(ip, 0))
++	if err != nil {
++		return fmt.Errorf("bind rosenpass on overlay: %w", err)
++	}
++	if err := manager.RunOn(conn); err != nil {
+ 		return fmt.Errorf("run rosenpass manager: %w", err)
+ 	}
++	port := uint16(manager.GetAddress().Port)
++	if e.firewall != nil {
++		e.rpRule, err = e.allowOverlayUDPPort("rosenpass", port)
++		if err != nil {
++			_ = manager.Close()
++			return fmt.Errorf("allow rosenpass on overlay: %w", err)
++		}
++	}
++	e.registerPQPort(ns, port)
++	e.rpManager = manager
++	if e.statusRecorder != nil {
++		e.rpManager.AttachStatus(e.statusRecorder.UpdateRosenpassPeer)
++		e.statusRecorder.UpdateRosenpass(true, e.config.RosenpassPermissive)
++	}
+ 	return nil
+ }
+ 
++// The split TUN retains its reservation until the interface closes, so late
++// exchange packets can never be redirected to Android.
++func (e *Engine) stopRosenpassManager() {
++	if e.rpManager == nil {
++		return
++	}
++	port := uint16(e.rpManager.GetAddress().Port)
++	if e.statusRecorder != nil {
++		e.statusRecorder.UpdateRosenpass(false, false)
++	}
++	_ = e.rpManager.Close()
++	e.rpManager = nil
++	if e.rpRule != nil {
++		if err := e.firewall.DeleteFilterRule(e.rpRule); err != nil {
++			log.Warnf("remove rosenpass firewall rule: %v", err)
++		}
++		e.rpRule = nil
++	}
++	if registrar, ok := e.firewall.(interface {
++		UnregisterNetstackService(nftypes.Protocol, uint16)
++	}); ok {
++		registrar.UnregisterNetstackService(nftypes.UDP, port)
++	}
++}
++
++func (e *Engine) registerPQPort(ns *wgbackend.NetstackNet, port uint16) {
++	nbnetstack.ReservePQPort(ns, port)
++	if registrar, ok := e.firewall.(interface {
++		RegisterNetstackService(nftypes.Protocol, uint16)
++	}); ok {
++		registrar.RegisterNetstackService(nftypes.UDP, port)
++	}
++}
++
+ // startPQKEMManager brings up the ML-KEM post-quantum PSK exchange when pqMode enables
+ // it. It binds the dedicated UDP transport on the WG overlay IP, so the interface must
+ // already be up. In strict mode a bind failure is fatal (fail closed); in opportunistic
+@@ -674,19 +738,15 @@
+ 	// BirdSocks: keep the actual bound port (including a fallback port)
+ 	// inside this engine, both with Android TUN and with local forwarding.
+ 	if ns := e.wgInterface.GetNet(); ns != nil {
+-		port := uint16(tr.LocalPort())
+-		nbnetstack.ReservePQPort(ns, port)
+-		if registrar, ok := e.firewall.(interface {
+-			RegisterNetstackService(nftypes.Protocol, uint16)
+-		}); ok {
+-			registrar.RegisterNetstackService(nftypes.UDP, port)
+-		}
++		e.registerPQPort(ns, uint16(tr.LocalPort()))
+ 	}
+ 	e.pqkemManager.Start(tr)
+ 	// Here rather than in initFirewall: the firewall comes up before the interface, and the
+ 	// transport can only bind once the interface is up.
+ 	if e.firewall != nil {
+-		e.allowOverlayUDPPort("ML-KEM", uint16(e.pqkemManager.LocalPort()))
++		if _, err := e.allowOverlayUDPPort("ML-KEM", uint16(e.pqkemManager.LocalPort())); err != nil {
++			log.Errorf("failed to allow ML-KEM interface traffic: %v", err)
++		}
+ 	}
+ 	e.pqRunning.Store(int32(e.pqMode))
+ 	log.Infof("pqkem: enabled in %s mode (udp port %d on overlay %s)", e.pqMode, e.pqkemManager.LocalPort(), e.config.WgAddr.IP)
+@@ -770,9 +830,6 @@
+ 	e.pqMode = pqkem.EffectiveMode(e.localPQMode(), e.config.PQMLKEMFloor)
+ 	e.statusRecorder.UpdateMLKEM(e.pqMode.Enabled(), e.pqMode.Strict())
+ 
+-	if err := e.startRosenpassManager(publicKey); err != nil {
+-		return err
+-	}
+ 	e.stateManager.Start()
+ 
+ 	dnsServer, err := e.newDnsServer()
+@@ -854,9 +911,8 @@
+ 		e.watchCertificatePosture(ctx)
+ 	}(e.ctx)
+ 
+-	// Set the WireGuard interface for rosenpass after interface is up
+-	if e.rpManager != nil {
+-		e.rpManager.SetInterface(e.wgInterface)
++	if err := e.startRosenpassManager(publicKey); err != nil {
++		return err
+ 	}
+ 
+ 	if err := e.startPQKEMManager(publicKey); err != nil {
+@@ -962,20 +1018,16 @@
+ 		e.blockLanAccess()
+ 	}
+ 
+-	if e.rpManager != nil && e.config.RosenpassEnabled {
+-		e.allowOverlayUDPPort("rosenpass", uint16(e.rpManager.GetAddress().Port))
+-	}
+-
+ 	return nil
+ }
+ 
+ // allowOverlayUDPPort accepts inbound UDP from any overlay peer on a port a local
+-// service listens on, so the peer ACLs do not drop it. Failure is logged, not fatal.
+-func (e *Engine) allowOverlayUDPPort(service string, portValue uint16) {
++// service listens on, so the peer ACLs do not drop it.
++func (e *Engine) allowOverlayUDPPort(service string, portValue uint16) (firewallManager.Rule, error) {
+ 	port := firewallManager.Port{Values: []uint16{portValue}}
+ 
+ 	// IPv4-only: the peers reach the service via AllowedIps[0], which is always v4.
+-	if _, err := e.firewall.AddFilterRule(
++	rule, err := e.firewall.AddFilterRule(
+ 		nil,
+ 		[]netip.Prefix{netip.PrefixFrom(netip.IPv4Unspecified(), 0)},
+ 		firewallManager.Network{},
+@@ -983,12 +1035,12 @@
+ 		nil,
+ 		&port,
+ 		firewallManager.ActionAccept,
+-	); err != nil {
+-		log.Errorf("failed to allow %s interface traffic: %v", service, err)
+-		return
++	)
++	if err != nil {
++		return nil, err
+ 	}
+-
+ 	log.Infof("%s interface traffic allowed on port %d", service, portValue)
++	return rule, nil
+ }
+ 
+ func (e *Engine) blockLanAccess() {
+@@ -2425,6 +2477,8 @@
+ 		e.afpacketCapture = nil
+ 	}
+ 
++	e.stopRosenpassManager()
++
+ 	log.Debugf("removing Netbird interface %s", e.config.WgIfaceName)
+ 
+ 	if e.wgInterface != nil {
+@@ -2446,10 +2500,6 @@
+ 		}
+ 	}
+ 
+-	if e.rpManager != nil {
+-		_ = e.rpManager.Close()
+-	}
+-
+ 	if e.pqkemManager != nil {
+ 		e.pqkemManager.Stop()
+ 	}
+--- netbird_orig/client/internal/engine_rosenpass_netstack_test.go
++++ netbird_src/client/internal/engine_rosenpass_netstack_test.go
+@@ -0,0 +1,142 @@
++package internal
++
++import (
++	"errors"
++	"net/netip"
++	"strconv"
++	"testing"
++
++	"github.com/stretchr/testify/require"
++	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
++
++	fwmanager "github.com/netbirdio/netbird/client/firewall/manager"
++	"github.com/netbirdio/netbird/client/firewall/uspfilter"
++	"github.com/netbirdio/netbird/client/iface"
++	"github.com/netbirdio/netbird/client/iface/wgaddr"
++	"github.com/netbirdio/netbird/client/iface/wgbackend"
++	"github.com/netbirdio/netbird/client/internal/netflow"
++	nftypes "github.com/netbirdio/netbird/client/internal/netflow/types"
++	"github.com/netbirdio/netbird/client/internal/peer"
++	"github.com/netbirdio/netbird/client/internal/pqkem"
++)
++
++type rpNetstackIface struct {
++	WGIface
++	ns *wgbackend.NetstackNet
++}
++
++func (i rpNetstackIface) GetNet() *wgbackend.NetstackNet { return i.ns }
++
++type rpNetstackFirewall struct {
++	*uspfilter.Manager
++	registered   uint16
++	unregistered uint16
++	reject       bool
++	rejectedPort uint16
++}
++
++func (f *rpNetstackFirewall) RegisterNetstackService(proto nftypes.Protocol, port uint16) {
++	if proto == nftypes.UDP {
++		f.registered = port
++	}
++	f.Manager.RegisterNetstackService(proto, port)
++}
++
++func (f *rpNetstackFirewall) UnregisterNetstackService(proto nftypes.Protocol, port uint16) {
++	if proto == nftypes.UDP {
++		f.unregistered = port
++	}
++	f.Manager.UnregisterNetstackService(proto, port)
++}
++
++func (f *rpNetstackFirewall) AddFilterRule(id []byte, src []netip.Prefix, dst fwmanager.Network, proto fwmanager.Protocol, sp, dp *fwmanager.Port, action fwmanager.Action) (fwmanager.Rule, error) {
++	if f.reject {
++		f.rejectedPort = dp.Values[0]
++		return nil, errors.New("test firewall error")
++	}
++	return f.Manager.AddFilterRule(id, src, dst, proto, sp, dp, action)
++}
++
++func TestEngine_RosenpassNetstackPortAndCleanup(t *testing.T) {
++	local := netip.MustParseAddr("100.64.0.1")
++	remote := netip.MustParseAddr("100.64.0.2")
++	addr := wgaddr.Address{IP: local, Network: netip.MustParsePrefix("100.64.0.0/10")}
++	dev, ns, err := wgbackend.CreateNetTUN([]netip.Addr{local}, nil, 1280)
++	require.NoError(t, err)
++	t.Cleanup(func() { _ = dev.Close() })
++	fw, err := uspfilter.Create(uspfilter.Config{
++		IFace:      pqFirewallIface{addr: addr},
++		FlowLogger: netflow.NewManager(nil, []byte{}, nil).GetLogger(),
++		MTU:        iface.DefaultMTU,
++	})
++	require.NoError(t, err)
++	t.Cleanup(func() { require.NoError(t, fw.Close(nil)) })
++	require.NoError(t, fw.UpdateLocalIPs())
++	filter := &rpNetstackFirewall{Manager: fw}
++	e := &Engine{
++		config:         &EngineConfig{WgAddr: addr, RosenpassEnabled: true},
++		wgInterface:    rpNetstackIface{ns: ns},
++		firewall:       filter,
++		statusRecorder: peer.NewRecorder("https://mgm"),
++	}
++	t.Cleanup(e.stopRosenpassManager)
++	key := wgtypes.Key{1}
++	require.NoError(t, e.startRosenpassManager(key))
++	require.NotNil(t, e.rpManager)
++	port := uint16(e.rpManager.GetAddress().Port)
++	require.NotZero(t, port)
++	require.Equal(t, port, filter.registered)
++	require.Equal(t, ":"+strconv.Itoa(int(port)), e.getRosenpassAddr())
++	ap := netip.AddrPortFrom(local, port)
++	_, err = ns.ListenUDPAddrPort(ap)
++	require.Error(t, err, "announced port must actually be bound inside this netstack")
++	packet := pqInboundUDP(t, remote, local, port)
++	require.False(t, fw.FilterInbound(packet, len(packet)))
++	other := pqInboundUDP(t, remote, local, port-1)
++	require.True(t, fw.FilterInbound(other, len(other)))
++	e.stopRosenpassManager()
++	e.stopRosenpassManager()
++	require.Equal(t, port, filter.unregistered)
++	require.Empty(t, e.getRosenpassAddr())
++	require.Nil(t, e.getRosenpassPubKey())
++	require.Nil(t, e.rpRule)
++	remote = netip.MustParseAddr("100.64.0.3")
++	after := pqInboundUDP(t, remote, local, port)
++	require.True(t, fw.FilterInbound(after, len(after)))
++	rebound, err := ns.ListenUDPAddrPort(ap)
++	require.NoError(t, err)
++	require.NoError(t, rebound.Close())
++
++	// A firewall failure must release the socket and propagate to Engine.Start.
++	filter.reject = true
++	filter.registered = 0
++	require.ErrorContains(t, e.startRosenpassManager(key), "test firewall error")
++	require.Nil(t, e.rpManager)
++	require.Zero(t, filter.registered)
++	require.NotZero(t, filter.rejectedPort)
++	rebound, err = ns.ListenUDPAddrPort(netip.AddrPortFrom(local, filter.rejectedPort))
++	require.NoError(t, err)
++	require.NoError(t, rebound.Close())
++}
++
++func TestEngine_RosenpassNoHostFallbackAndMLKEMPriority(t *testing.T) {
++	e := &Engine{
++		config:      &EngineConfig{WgAddr: wgaddr.Address{IP: netip.MustParseAddr("127.0.0.1")}},
++		wgInterface: rpNetstackIface{},
++	}
++	key := wgtypes.Key{1}
++	require.NoError(t, e.startRosenpassManager(key))
++	require.Nil(t, e.rpManager)
++	e.config.RosenpassEnabled = true
++	for _, permissive := range []bool{false, true} {
++		e.config.RosenpassPermissive = permissive
++		require.ErrorContains(t, e.startRosenpassManager(key), "netstack")
++		require.Nil(t, e.rpManager)
++	}
++	for _, mode := range []pqkem.Mode{pqkem.ModePermissive, pqkem.ModeStrict} {
++		e.config.PQMLKEMFloor = mode
++		e.pqMode = pqkem.EffectiveMode(e.localPQMode(), e.config.PQMLKEMFloor)
++		require.NoError(t, e.startRosenpassManager(key))
++		require.Nil(t, e.rpManager)
++	}
++}
+--- netbird_orig/client/internal/rosenpass/manager.go
++++ netbird_src/client/internal/rosenpass/manager.go
+@@ -60,12 +60,9 @@
+ 		return nil, err
+ 	}
+ 
+-	rpKeyHash := hashRosenpassKey(public)
+-	log.Tracef("generated new rosenpass key pair with public key %s", rpKeyHash)
+ 	return &Manager{
+ 		ifaceName:    wgIfaceName,
+ 		localWgKey:   localWgKey,
+-		rpKeyHash:    rpKeyHash,
+ 		spk:          public,
+ 		ssk:          secret,
+ 		preSharedKey: (*[32]byte)(preSharedKey),
+@@ -87,6 +84,8 @@
+ 
+ // GetAddress returns the address of the Rosenpass server
+ func (m *Manager) GetAddress() *net.UDPAddr {
++	m.lock.Lock()
++	defer m.lock.Unlock()
+ 	return &net.UDPAddr{Port: m.port}
+ }
+ 
+@@ -102,7 +101,13 @@
+ 		return fmt.Errorf("rosenpass wg handler not initialized")
+ 	}
+ 
+-	var err error
++	if len(rosenpassPubKey) != len(m.spk) {
++		return fmt.Errorf("invalid rosenpass public key length")
++	}
++	key, err := wgtypes.ParseKey(wireGuardPubKey)
++	if err != nil {
++		return fmt.Errorf("invalid wireguard public key")
++	}
+ 	pcfg := rp.PeerConfig{PublicKey: rosenpassPubKey}
+ 	if m.preSharedKey != nil {
+ 		pcfg.PresharedKey = *m.preSharedKey
+@@ -110,79 +115,72 @@
+ 	if bytes.Compare(m.spk, rosenpassPubKey) == 1 {
+ 		_, strPort, err := net.SplitHostPort(rosenpassAddr)
+ 		if err != nil {
+-			return fmt.Errorf("failed to parse rosenpass address: %w", err)
++			return fmt.Errorf("invalid rosenpass address")
++		}
++		ip := net.ParseIP(wireGuardIP)
++		port, err := strconv.ParseUint(strPort, 10, 16)
++		if ip == nil || ip.IsUnspecified() || err != nil || port == 0 {
++			return fmt.Errorf("invalid rosenpass endpoint")
++		}
++		// Keep mapped IPv4 for the native listener. The packet adapter
++		// unmaps it for netstack and never resolves a hostname on the host.
++		pcfg.Endpoint = &net.UDPAddr{IP: ip, Port: int(port)}
++	}
++
++	// AddPeer may start an exchange immediately. Install the mapping first
++	// so a fast callback cannot be dropped or attributed to a different peer.
++	id := pcfg.PID()
++	for wg, old := range m.rpPeerIDs {
++		if *old == id && wg != wireGuardPubKey {
++			return fmt.Errorf("rosenpass key already registered for another peer")
+ 		}
+-		peerAddr := net.JoinHostPort(wireGuardIP, strPort)
+-		if pcfg.Endpoint, err = net.ResolveUDPAddr("udp", peerAddr); err != nil {
+-			return fmt.Errorf("failed to resolve peer endpoint address: %w", err)
++	}
++	if previous := m.rpPeerIDs[wireGuardPubKey]; previous != nil {
++		if *previous == id {
++			// A relay-to-ICE upgrade announces the same running server.
++			// Re-adding it would overwrite the peer and orphan its timers.
++			return nil
+ 		}
+-		// Our local Rosenpass UDP server binds on the IPv6 wildcard ([::]) — see
+-		// GetAddress(). The remote peer's endpoint (pcfg.Endpoint) is the destination
+-		// our server will sendto when initiating handshakes. ResolveUDPAddr returns a
+-		// 4-byte IPv4 for IPv4 hosts, which the kernel rejects (EDESTADDRREQ) when
+-		// sent from an AF_INET6 socket. Normalize the remote endpoint to IPv4-mapped
+-		// IPv6 so its address family matches our listening socket.
+-		// TODO: maybe bind the Rosenpass UDP server to the peer wg IP addr
+-		if v4 := pcfg.Endpoint.IP.To4(); v4 != nil {
+-			pcfg.Endpoint.IP = v4.To16()
++		if err := m.removePeer(wireGuardPubKey); err != nil {
++			return err
+ 		}
+ 	}
++	m.rpWgHandler.AddPeer(id, m.ifaceName, rp.Key(key))
+ 	peerID, err := m.server.AddPeer(pcfg)
+ 	if err != nil {
++		m.rpWgHandler.RemovePeer(id)
+ 		return err
+ 	}
+-
+-	key, err := wgtypes.ParseKey(wireGuardPubKey)
+-	if err != nil {
+-		return err
++	if peerID != id {
++		m.rpWgHandler.RemovePeer(id)
++		m.rpWgHandler.AddPeer(peerID, m.ifaceName, rp.Key(key))
+ 	}
+-	m.rpWgHandler.AddPeer(peerID, m.ifaceName, rp.Key(key))
+ 	m.rpPeerIDs[wireGuardPubKey] = &peerID
+ 	return nil
+ }
+ 
+-// removePeer removes a peer from the Rosenpass server
++// removePeer forgets the mapping even if the server already lost the peer.
+ func (m *Manager) removePeer(wireGuardPubKey string) error {
+-	err := m.server.RemovePeer(*m.rpPeerIDs[wireGuardPubKey])
+-	if err != nil {
+-		return err
+-	}
+-	m.rpWgHandler.RemovePeer(*m.rpPeerIDs[wireGuardPubKey])
+-	return nil
++	id := *m.rpPeerIDs[wireGuardPubKey]
++	delete(m.rpPeerIDs, wireGuardPubKey)
++	m.rpWgHandler.RemovePeer(id)
++	return m.server.RemovePeer(id)
+ }
+ 
+-func (m *Manager) generateConfig() (rp.Config, error) {
+-	opts := &slog.HandlerOptions{
+-		Level: getLogLevel(),
+-	}
+-	logger := slog.New(slog.NewTextHandler(os.Stdout, opts))
+-	cfg := rp.Config{Logger: logger}
+-
+-	cfg.PublicKey = m.spk
+-	cfg.SecretKey = m.ssk
+-
+-	cfg.Peers = []rp.PeerConfig{}
+-
+-	m.lock.Lock()
++func (m *Manager) generateConfig() rp.Config {
+ 	m.rpWgHandler = NewNetbirdHandler(m.preSharedKey, m.localWgKey)
+ 	if m.wgIface != nil {
+ 		m.rpWgHandler.SetInterface(m.wgIface)
+ 	}
+-	m.lock.Unlock()
+-
+-	cfg.Handlers = []rp.Handler{m.rpWgHandler}
+-
+-	port, err := findRandomAvailableUDPPort()
+-	if err != nil {
+-		log.Errorf("could not determine a random port for rosenpass server. Error: %s", err)
+-		return rp.Config{}, err
++	return rp.Config{
++		// Serialize callbacks with RemovePeer, so a delayed result cannot
++		// install a key on a new session that reuses the same peer ID.
++		SynchronousHandlers: true,
++		PublicKey:           m.spk,
++		SecretKey:           m.ssk,
++		Logger:              slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: getLogLevel()})),
++		Handlers:            []rp.Handler{m.rpWgHandler},
+ 	}
+-
+-	m.port = port
+-
+-	cfg.ListenAddrs = []*net.UDPAddr{m.GetAddress()}
+-
+-	return cfg, nil
+ }
+ 
+ func getLogLevel() slog.Level {
+@@ -209,6 +207,10 @@
+ 	m.lock.Lock()
+ 	defer m.lock.Unlock()
+ 
++	m.disconnectLocked(peerKey)
++}
++
++func (m *Manager) disconnectLocked(peerKey string) {
+ 	if _, ok := m.rpPeerIDs[peerKey]; !ok {
+ 		// if we didn't have this peer yet, just skip
+ 		return
+@@ -216,44 +218,84 @@
+ 
+ 	err := m.removePeer(peerKey)
+ 	if err != nil {
+-		log.Error("failed to remove rosenpass peer", err)
++		log.Errorf("failed to remove rosenpass peer: %v", err)
+ 	}
+-
+-	delete(m.rpPeerIDs, peerKey)
+ }
+ 
+-// Run starts the Rosenpass server
++// Run starts a native listener for callers outside the BirdSocks engine.
+ func (m *Manager) Run() error {
+-	conf, err := m.generateConfig()
++	m.lock.Lock()
++	defer m.lock.Unlock()
++	if m.server != nil {
++		return fmt.Errorf("rosenpass already running")
++	}
++	port, err := findRandomAvailableUDPPort()
+ 	if err != nil {
+ 		return err
+ 	}
+-
++	conf := m.generateConfig()
++	conf.ListenAddrs = []*net.UDPAddr{{Port: port}}
+ 	server, err := rp.NewUDPServer(conf)
+ 	if err != nil {
+ 		return err
+ 	}
++	return m.startLocked(server, port)
++}
+ 
++// RunOn takes ownership of an already-bound overlay socket, including on
++// failure. It never probes a host port or falls back to a native listener.
++func (m *Manager) RunOn(conn net.PacketConn) error {
++	if conn == nil {
++		return fmt.Errorf("missing rosenpass overlay socket")
++	}
+ 	m.lock.Lock()
+-	m.server = server
+-	m.lock.Unlock()
+-
+-	log.Infof("starting rosenpass server on port %d", m.port)
++	defer m.lock.Unlock()
++	if m.server != nil {
++		_ = conn.Close()
++		return fmt.Errorf("rosenpass already running")
++	}
++	addr, ok := conn.LocalAddr().(*net.UDPAddr)
++	if !ok || addr == nil || addr.Port <= 0 || addr.Port > 65535 || addr.IP.To4() == nil || addr.IP.IsUnspecified() {
++		_ = conn.Close()
++		return fmt.Errorf("invalid rosenpass overlay address")
++	}
++	server, err := rp.NewPacketConnServer(m.generateConfig(), conn)
++	if err != nil {
++		return err
++	}
++	return m.startLocked(server, addr.Port)
++}
+ 
+-	return server.Run()
++func (m *Manager) startLocked(server rpServer, port int) error {
++	if err := server.Run(); err != nil {
++		_ = server.Close()
++		return err
++	}
++	m.port = port
++	m.server = server
++	m.rpWgHandler.publishStatus()
++	log.Infof("starting rosenpass server on port %d", port)
++	return nil
+ }
+ 
+-// Close closes the Rosenpass server
++// Close detaches the handler before closing the socket so late callbacks
++// cannot program a key on a shutting-down interface.
+ func (m *Manager) Close() error {
+ 	m.lock.Lock()
+-	server := m.server
+-	m.server = nil
+-	m.lock.Unlock()
+-	if server == nil {
++	defer m.lock.Unlock()
++	if m.server == nil {
+ 		return nil
+ 	}
++	server := m.server
++	m.server = nil
++	m.port = 0
++	clear(m.rpPeerIDs)
++	m.rpWgHandler.SetInterface(nil)
++	m.rpWgHandler.clearStatus()
++	m.rpWgHandler = nil
+ 	if err := server.Close(); err != nil {
+ 		log.Errorf("failed closing local rosenpass server: %v", err)
++		return err
+ 	}
+ 	return nil
+ }
+@@ -277,16 +319,15 @@
+ 	m.lock.Lock()
+ 	defer m.lock.Unlock()
+ 
+-	if remoteRosenpassPubKey == nil {
+-		log.Warnf("remote peer with public key %s does not support rosenpass", remoteWireGuardKey)
++	if len(remoteRosenpassPubKey) == 0 {
++		m.disconnectLocked(remoteWireGuardKey)
++		log.Debug("remote peer does not advertise rosenpass")
+ 		return
+ 	}
+ 
+-	rpKeyHash := hashRosenpassKey(remoteRosenpassPubKey)
+-	log.Debugf("received remote rosenpass key %s, my key %s", rpKeyHash, m.rpKeyHash)
+-
+ 	err := m.addPeer(remoteRosenpassPubKey, remoteRosenpassAddr, wireGuardIP, remoteWireGuardKey)
+ 	if err != nil {
++		m.disconnectLocked(remoteWireGuardKey)
+ 		log.Errorf("failed to add rosenpass peer: %s", err)
+ 		return
+ 	}
+--- netbird_orig/client/internal/rosenpass/manager_netstack_test.go
++++ netbird_src/client/internal/rosenpass/manager_netstack_test.go
+@@ -0,0 +1,138 @@
++package rosenpass
++
++import (
++	"bytes"
++	"errors"
++	"net"
++	"net/netip"
++	"testing"
++	"time"
++
++	rp "cunicu.li/go-rosenpass"
++	"github.com/stretchr/testify/require"
++	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
++
++	"github.com/netbirdio/netbird/client/iface/wgbackend"
++)
++
++func TestRosenpassNetstackExchange(t *testing.T) {
++	// Keep both overlay addresses on the same isolated netstack. The real
++	// servers exchange packets without any host sockets or external peers.
++	aIP := netip.MustParseAddr("192.0.2.3")
++	bIP := netip.MustParseAddr("192.0.2.4")
++	dev, ns, err := wgbackend.CreateNetTUN([]netip.Addr{aIP, bIP}, nil, 1280)
++	require.NoError(t, err)
++	t.Cleanup(func() { _ = dev.Close() })
++	type endpoint struct {
++		*Manager
++		ip  netip.Addr
++		key string
++		wg  *mockIface
++	}
++	start := func(ip netip.Addr, id byte) endpoint {
++		t.Helper()
++		key := wgtypes.Key{id}
++		m, err := NewManager(nil, "wt0", key)
++		require.NoError(t, err)
++		t.Cleanup(func() { require.NoError(t, m.Close()) })
++		wg := &mockIface{}
++		m.SetInterface(wg)
++		conn, err := ns.ListenUDPAddrPort(netip.AddrPortFrom(ip, 0))
++		require.NoError(t, err)
++		port := conn.LocalAddr().(*net.UDPAddr).Port
++		require.NoError(t, m.RunOn(conn))
++		require.Equal(t, port, m.GetAddress().Port)
++		require.Positive(t, port)
++		return endpoint{m, ip, key.String(), wg}
++	}
++	a, b := start(aIP, 1), start(bIP, 2)
++	// Install the responder first so the first datagram is never lost.
++	if bytes.Compare(a.GetPubKey(), b.GetPubKey()) > 0 {
++		a, b = b, a
++	}
++	a.OnConnected(b.key, b.GetPubKey(), b.ip.String(), b.GetAddress().String())
++	b.OnConnected(a.key, a.GetPubKey(), a.ip.String(), a.GetAddress().String())
++	require.Eventually(t, func() bool {
++		return a.IsPresharedKeyInitialized(b.key) && b.IsPresharedKeyInitialized(a.key)
++	}, 10*time.Second, 10*time.Millisecond)
++	applied := func(wg *mockIface, remote string) wgtypes.Key {
++		t.Helper()
++		wg.mu.Lock()
++		defer wg.mu.Unlock()
++		require.NotEmpty(t, wg.calls)
++		require.True(t, wg.calls[0].peerKey == remote)
++		return wg.calls[0].psk
++	}
++	key := applied(a.wg, b.key)
++	require.True(t, key != (wgtypes.Key{}) && key == applied(b.wg, a.key))
++	a.OnDisconnected(b.key)
++	require.False(t, a.IsPresharedKeyInitialized(b.key))
++	addr := netip.AddrPortFrom(b.ip, uint16(b.GetAddress().Port))
++	require.NoError(t, b.Close())
++	require.NoError(t, b.Close())
++	b.OnDisconnected(a.key)
++	require.False(t, b.IsPresharedKeyInitialized(a.key))
++	require.Zero(t, b.GetAddress().Port)
++	conn, err := ns.ListenUDPAddrPort(addr)
++	require.NoError(t, err)
++	require.NoError(t, b.RunOn(conn))
++	require.False(t, b.IsPresharedKeyInitialized(a.key))
++	// A second start cannot replace the running server or leak the new socket.
++	other, err := ns.ListenUDPAddrPort(netip.AddrPortFrom(b.ip, 0))
++	require.NoError(t, err)
++	otherAddr := other.LocalAddr().(*net.UDPAddr).AddrPort()
++	require.Error(t, b.RunOn(other))
++	require.Equal(t, int(addr.Port()), b.GetAddress().Port)
++	rebound, err := ns.ListenUDPAddrPort(netip.AddrPortFrom(b.ip, otherAddr.Port()))
++	require.NoError(t, err)
++	require.NoError(t, rebound.Close())
++}
++
++type completingRPServer struct {
++	*mockServer
++	handler *NetbirdHandler
++}
++
++func (s *completingRPServer) AddPeer(cfg rp.PeerConfig) (rp.PeerID, error) {
++	s.addCalls = append(s.addCalls, addPeerCall{cfg})
++	s.handler.HandshakeCompleted(cfg.PID(), rp.Key{1})
++	return cfg.PID(), nil
++}
++
++func TestRosenpassImmediateCompletionAndFailedRemoval(t *testing.T) {
++	s := &mockServer{removeErr: errors.New("already removed")}
++	m := newTestManager(0xff, s)
++	m.SetInterface(&mockIface{})
++	m.server = &completingRPServer{s, m.rpWgHandler}
++	key := validWGKey(t, 1)
++	pub := make([]byte, len(m.spk))
++	require.NoError(t, m.addPeer(pub, ":1234", "192.0.2.1", key))
++	m.OnConnected(key, pub, "192.0.2.1", ":1234")
++	require.Len(t, s.addCalls, 1, "relay-to-ICE upgrade must keep the existing exchange")
++	require.True(t, m.IsPresharedKeyInitialized(key))
++	require.Error(t, m.addPeer(pub, ":1234", "192.0.2.1", validWGKey(t, 2)))
++	m.OnDisconnected(key)
++	require.False(t, m.IsPresharedKeyInitialized(key))
++	require.Empty(t, m.rpWgHandler.peers)
++	m.OnConnected(key, pub, "192.0.2.1", ":1234")
++	require.True(t, m.IsPresharedKeyInitialized(key))
++	m.OnConnected(key, nil, "192.0.2.1", "")
++	require.False(t, m.IsPresharedKeyInitialized(key))
++}
++
++func TestRosenpassRejectsInvalidOrFailedRegistration(t *testing.T) {
++	s := &mockServer{addErr: errors.New("test error")}
++	m := newTestManager(0xff, s)
++	key := validWGKey(t, 1)
++	pub := make([]byte, len(m.spk))
++	require.Error(t, m.addPeer(pub, ":0", "192.0.2.1", key))
++	require.Error(t, m.addPeer(pub, ":1234", "host.invalid", key))
++	require.Error(t, m.addPeer(pub, ":1234", "192.0.2.1", "invalid"))
++	require.Error(t, m.addPeer(pub[:1], ":1234", "192.0.2.1", key))
++	require.Empty(t, s.addCalls)
++	require.Error(t, m.addPeer(pub, ":1234", "192.0.2.1", key))
++	require.Len(t, s.addCalls, 1)
++	require.Empty(t, m.rpPeerIDs)
++	require.Empty(t, m.rpWgHandler.peers)
++	require.Error(t, m.RunOn(nil))
++}

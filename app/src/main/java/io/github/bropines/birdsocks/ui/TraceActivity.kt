@@ -29,11 +29,15 @@ import io.github.bropines.birdsocks.models.NbTrace
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 import kotlinx.coroutines.launch
 
+internal data class TraceQuery(val peer: String, val self: String, val inbound: Boolean, val protocol: String, val port: String) {
+    val destinationPort: Int? get() = if (protocol == "icmp") 0 else port.toIntOrNull()?.takeIf { it in 1..65535 }
+}
+
 class TraceActivity : ComponentActivity() {
     companion object {
         const val EXTRA_PEER_IP = "peer_ip"
-        fun intent(context: Context, peerIp: String? = null) =
-            Intent(context, TraceActivity::class.java).apply { peerIp?.let { putExtra(EXTRA_PEER_IP, it) } }
+        fun intent(context: Context, peerIp: String? = null, inbound: Boolean = true) =
+            Intent(context, TraceActivity::class.java).apply { putExtra("inbound", inbound); peerIp?.let { putExtra(EXTRA_PEER_IP, it) } }
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -46,7 +50,7 @@ class TraceActivity : ComponentActivity() {
         setContent {
             BirdSocksTheme {
                 io.github.bropines.birdsocks.core.PredictiveBackContainer(onBack = { finish() }, popsInAppState = false) {
-                    TraceScreen(peer, onBack = { finish() })
+                    TraceScreen(peer, initialInbound = intent.getBooleanExtra("inbound", true), onBack = { finish() })
                 }
             }
         }
@@ -61,29 +65,31 @@ private val TRACE_PROTOCOLS = listOf("tcp", "udp", "icmp")
  * device and a peer: each step it takes, and which ACL rule decides.
  */
 @Composable
-fun TraceScreen(initialPeer: String, onBack: () -> Unit) {
+fun TraceScreen(initialPeer: String, initialInbound: Boolean = true, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val status by NetbirdState.status.collectAsState()
     val daemon by NetbirdState.daemon.collectAsState()
     val self = status?.fullStatus?.localPeerState?.address.orEmpty()
     val peers = status?.fullStatus?.peers.orEmpty()
     var peer by remember { mutableStateOf(initialPeer) }
-    var inbound by remember { mutableStateOf(true) }
+    var inbound by remember { mutableStateOf(initialInbound) }
     var protocol by remember { mutableStateOf("tcp") }
     var port by remember { mutableStateOf("22") }
-    var result by remember { mutableStateOf<NbTrace?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val profile by NetbirdState.profile.collectAsState()
+    val query = TraceQuery(peer, self, inbound, protocol, port)
+    var result by remember(query, daemon, profile) { mutableStateOf<NbTrace?>(null) }
+    var error by remember(query, daemon, profile) { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var pickPeer by remember { mutableStateOf(false) }
     val peerName = peers.firstOrNull { it.ip.substringBefore('/') == peer }?.fqdn?.substringBefore('.')
 
     fun run() {
-        val p = port.toIntOrNull() ?: 0
+        val p = query.destinationPort ?: return
         busy = true; error = null; result = null
         scope.launch {
             runCatching {
-                if (inbound) Netbird.trace(peer, self, protocol, 40000, p, "in")
-                else Netbird.trace(self, peer, protocol, 40000, p, "out")
+                if (query.inbound) Netbird.trace(query.peer, query.self, query.protocol, 40000, p, "in")
+                else Netbird.trace(query.self, query.peer, query.protocol, 40000, p, "out")
             }.onSuccess { result = it }.onFailure { error = it.message }
             busy = false
         }
@@ -133,20 +139,22 @@ fun TraceScreen(initialPeer: String, onBack: () -> Unit) {
                 item {
                     OutlinedTextField(
                         value = port, onValueChange = { port = it.filter(Char::isDigit).take(5) },
+                        isError = query.destinationPort == null,
+                        supportingText = { if (query.destinationPort == null) Text(stringResource(R.string.diag_bad_port)) },
                         label = { Text(stringResource(R.string.nb_trace_port)) }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
             item {
-                Button(onClick = ::run, enabled = !busy && peer.isNotEmpty() && self.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = ::run, enabled = !busy && query.destinationPort != null && peer.isNotEmpty() && self.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.nb_trace_run))
                 }
             }
             error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
             result?.let { r ->
                 item {
-                    val ok = r.finalDisposition || r.stages.lastOrNull()?.allowed == true
+                    val ok = r.finalDisposition
                     Card(colors = CardDefaults.cardColors(containerColor = if (ok) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer)) {
                         ListItem(
                             leadingContent = { Icon(if (ok) Icons.Default.CheckCircle else Icons.Default.Block, null) },

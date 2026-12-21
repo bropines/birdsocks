@@ -1,0 +1,546 @@
+--- a/device/config.go
++++ b/device/config.go
+@@ -178,6 +178,7 @@
+ func (peer *Peer) setPresharedKey(psk NoisePresharedKey) {
+ 	peer.handshake.mutex.Lock()
+ 	defer peer.handshake.mutex.Unlock()
++	peer.rosenpass.Store(nil)
+ 	peer.handshake.presharedKey = psk
+ }
+ 
+--- a/device/device.go
++++ b/device/device.go
+@@ -21,6 +21,8 @@
+ )
+ 
+ type Device struct {
++	rosenpass atomic.Pointer[rosenpassGuard]
++
+ 	state struct {
+ 		// state holds the device's state. It is accessed atomically.
+ 		// Use the device.deviceState method to read it.
+--- a/device/peer.go
++++ b/device/peer.go
+@@ -16,6 +16,8 @@
+ )
+ 
+ type Peer struct {
++	rosenpass atomic.Pointer[rosenpassGeneration]
++
+ 	isRunning         atomic.Bool
+ 	keypairs          Keypairs
+ 	handshake         Handshake
+@@ -34,6 +36,7 @@
+ 	}
+ 
+ 	timers struct {
++		rosenpass               *Timer
+ 		retransmitHandshake     *Timer
+ 		sendKeepalive           *Timer
+ 		newHandshake            *Timer
+@@ -244,6 +247,7 @@
+ 	handshake.mutex.Lock()
+ 	peer.device.indexTable.Delete(handshake.localIndex)
+ 	handshake.Clear()
++	peer.rosenpass.Store(nil)
+ 	peer.handshake.lastSentHandshake = time.Now().Add(-(RekeyTimeout + time.Second))
+ 	handshake.mutex.Unlock()
+ 
+@@ -268,6 +272,9 @@
+ 
+ 	peer.device.log.Verbosef("%v - Stopping", peer)
+ 
++	peer.handshake.mutex.Lock()
++	peer.rosenpass.Store(nil)
++	peer.handshake.mutex.Unlock()
+ 	peer.timersStop()
+ 	// Signal that RoutineSequentialSender and RoutineSequentialReceiver should exit.
+ 	peer.queue.inbound.c <- nil
+--- a/device/keypair.go
++++ b/device/keypair.go
+@@ -22,6 +22,9 @@
+  */
+ 
+ type Keypair struct {
++	rosenpass   *rosenpassGeneration
++	rpConfirmed atomic.Bool
++
+ 	sendNonce    atomic.Uint64
+ 	send         cipher.AEAD
+ 	receive      cipher.AEAD
+--- a/device/noise-protocol.go
++++ b/device/noise-protocol.go
+@@ -209,6 +209,8 @@
+ }
+ 
+ type Handshake struct {
++	rpUsed *rosenpassGeneration
++
+ 	state                     handshakeState
+ 	mutex                     sync.RWMutex
+ 	hash                      [blake2s.Size]byte       // hash value
+@@ -504,6 +506,7 @@
+ 	aead.Seal(msg.Empty[:0], ZeroNonce[:], nil, handshake.hash[:])
+ 	handshake.mixHash(msg.Empty[:])
+ 
++	handshake.rpUsed = peer.rosenpass.Load()
+ 	handshake.state = handshakeResponseCreated
+ 
+ 	return &msg, nil
+@@ -527,6 +530,7 @@
+ 		chainKey [blake2s.Size]byte
+ 	)
+ 
++	var rpUsed *rosenpassGeneration
+ 	ok := func() bool {
+ 		// lock handshake state
+ 
+@@ -581,6 +585,7 @@
+ 		if err != nil {
+ 			return false
+ 		}
++		rpUsed = lookup.peer.rosenpass.Load()
+ 		mixHash(&hash, &hash, msg.Empty[:])
+ 		return true
+ 	}()
+@@ -596,6 +601,7 @@
+ 	handshake.hash = hash
+ 	handshake.chainKey = chainKey
+ 	handshake.remoteIndex = msg.Sender
++	handshake.rpUsed = rpUsed
+ 	handshake.state = handshakeResponseConsumed
+ 
+ 	handshake.mutex.Unlock()
+@@ -659,6 +665,9 @@
+ 
+ 	keypair.created = time.Now()
+ 	keypair.replayFilter.Reset()
++	keypair.rosenpass = handshake.rpUsed
++	handshake.rpUsed = nil
++	keypair.rpConfirmed.Store(isInitiator)
+ 	keypair.isInitiator = isInitiator
+ 	keypair.localIndex = peer.handshake.localIndex
+ 	keypair.remoteIndex = peer.handshake.remoteIndex
+@@ -712,6 +721,7 @@
+ 	old := keypairs.previous
+ 	keypairs.previous = keypairs.current
+ 	peer.device.DeleteKeypair(old)
++	receivedKeypair.rpConfirmed.Store(true)
+ 	keypairs.current = keypairs.next.Load()
+ 	keypairs.next.Store(nil)
+ 	return true
+--- a/device/receive.go
++++ b/device/receive.go
+@@ -507,6 +507,9 @@
+ 				continue
+ 			}
+ 
++			if !peer.allowRosenpass(elem.keypair, elem.packet, true, device.rosenpass.Load()) {
++				continue
++			}
+ 			bufs = append(bufs, elem.buffer[:MessageTransportOffsetContent+len(elem.packet)])
+ 		}
+ 
+--- a/device/send.go
++++ b/device/send.go
+@@ -46,6 +46,8 @@
+  */
+ 
+ type QueueOutboundElement struct {
++	rpException *rosenpassGuard
++
+ 	buffer  *[MaxMessageSize]byte // slice holding the packet data
+ 	packet  []byte                // slice of "buffer" (always!)
+ 	nonce   uint64                // nonce for encryption
+@@ -112,6 +114,7 @@
+ 	elem.packet = nil
+ 	elem.keypair = nil
+ 	elem.peer = nil
++	elem.rpException = nil
+ }
+ 
+ /* Queues a keepalive if no packets are queued for peer.
+@@ -418,6 +421,32 @@
+ // thousands of buffers with GSO-sized batches - and drains a capped pool for
+ // every other peer on the device.
+ func (peer *Peer) StagePackets(elems *QueueOutboundElementsContainer) {
++	if guard := peer.device.rosenpass.Load(); guard != nil && !peer.protected(peer.keypairs.Current(), guard) {
++		// Drop here rather than queuing application packets while waiting
++		// for a session. This covers both TUN and CreateOutboundPacket.
++		kept := elems.elems[:0]
++		for _, elem := range elems.elems {
++			if len(elem.packet) != 0 && (guard.allow == nil || !guard.allow(peer.handshake.remoteStatic, elem.packet, false)) {
++				peer.device.PutMessageBuffer(elem.buffer)
++				peer.device.PutOutboundElement(elem)
++				continue
++			}
++			elem.rpException = guard
++			kept = append(kept, elem)
++		}
++		clear(elems.elems[len(kept):])
++		elems.elems = kept
++		if len(kept) == 0 {
++			peer.device.PutOutboundElementsContainer(elems)
++			// NetBird wakes idle peers on a WireGuard packet to their
++			// placeholder endpoint. With no staged data to trigger it,
++			// request just the normal rate-limited handshake.
++			if peer.timersActive() && peer.needsHandshake() {
++				_ = peer.SendHandshakeInitiation(false)
++			}
++			return
++		}
++	}
+ 	for peer.queue.stagedPackets.Load() > MaxStagedPackets {
+ 		if !peer.dropOldestStaged() {
+ 			break
+@@ -663,11 +692,20 @@
+ 		dataSent := false
+ 		for _, elem := range elemsContainer.elems {
+ 			if len(elem.packet) != MessageKeepaliveSize {
++				// Recheck the actual keypair after encryption. A reset can
++				// revoke a batch that was still queued for transmission.
++				if g := device.rosenpass.Load(); g != nil && elem.rpException != g && !peer.protected(elem.keypair, g) {
++					continue
++				}
+ 				dataSent = true
+ 			}
+ 			bufs = append(bufs, elem.packet)
+ 		}
+ 
++		if len(bufs) == 0 {
++			device.putOutboundBatch(elemsContainer)
++			continue
++		}
+ 		peer.timersAnyAuthenticatedPacketTraversal()
+ 		peer.timersAnyAuthenticatedPacketSent()
+ 
+--- a/device/timers.go
++++ b/device/timers.go
+@@ -199,6 +199,7 @@
+ }
+ 
+ func (peer *Peer) timersInit() {
++	peer.timers.rosenpass = peer.NewTimer(retryRosenpass)
+ 	peer.timers.retransmitHandshake = peer.NewTimer(expiredRetransmitHandshake)
+ 	peer.timers.sendKeepalive = peer.NewTimer(expiredSendKeepalive)
+ 	peer.timers.newHandshake = peer.NewTimer(expiredNewHandshake)
+@@ -213,6 +214,7 @@
+ }
+ 
+ func (peer *Peer) timersStop() {
++	peer.timers.rosenpass.DelSync()
+ 	peer.timers.retransmitHandshake.DelSync()
+ 	peer.timers.sendKeepalive.DelSync()
+ 	peer.timers.newHandshake.DelSync()
+--- a/device/uapi.go
++++ b/device/uapi.go
+@@ -334,6 +334,7 @@
+ 		device.log.Verbosef("%v - UAPI: Updating preshared key", peer.Peer)
+ 
+ 		peer.handshake.mutex.Lock()
++		peer.rosenpass.Store(nil)
+ 		err := peer.handshake.presharedKey.FromHex(value)
+ 		peer.handshake.mutex.Unlock()
+ 
+--- /dev/null
++++ b/device/rosenpass.go
+@@ -0,0 +1,116 @@
++// SPDX-License-Identifier: MIT
++
++package device
++
++import (
++	"bytes"
++	"errors"
++	"time"
++)
++
++// The callback sees an IP packet before encryption or after authenticated
++// decryption and AllowedIPs validation. It must not block or retain the slice.
++type rosenpassGuard struct {
++	allow func(NoisePublicKey, []byte, bool) bool
++}
++
++// A generation identifies a particular installation, without retaining its
++// PSK. Successive verified rotations share an epoch until reset or downgrade.
++type rosenpassEpoch struct{ guard *rosenpassGuard }
++type rosenpassGeneration struct{ epoch *rosenpassEpoch }
++
++// EnableRosenpassGuard closes all peers, including future ones. A nil callback
++// permits only WireGuard's own handshakes and keepalives until confirmation.
++func (d *Device) EnableRosenpassGuard(allow func(NoisePublicKey, []byte, bool) bool) {
++	d.rosenpass.Store(&rosenpassGuard{allow: allow})
++}
++
++// SetRosenpassKey is reserved for a successful Rosenpass exchange. Missing
++// peers are an error, never a successful update-only no-op.
++func (d *Device) SetRosenpassKey(pk NoisePublicKey, psk NoisePresharedKey) error {
++	guard := d.rosenpass.Load()
++	if guard == nil || psk == (NoisePresharedKey{}) {
++		return errors.New("Rosenpass guard disabled or key missing")
++	}
++	local := d.PublicKey()
++	p := d.LookupPeer(pk)
++	if p == nil {
++		return errors.New("Rosenpass peer unavailable")
++	}
++	p.handshake.mutex.Lock()
++	defer p.handshake.mutex.Unlock()
++	// No peer-map lock while waiting for the handshake writer.
++	if !p.isRunning.Load() || !d.isUp() || d.rosenpass.Load() != guard {
++		return errors.New("Rosenpass peer unavailable")
++	}
++	epoch := &rosenpassEpoch{guard: guard}
++	if prev := p.rosenpass.Load(); prev != nil && prev.epoch.guard == guard {
++		epoch = prev.epoch
++	}
++	p.handshake.presharedKey = psk
++	p.rosenpass.Store(&rosenpassGeneration{epoch: epoch})
++	// Stagger both sides. Never send while holding handshake or manager locks.
++	delay := 100 * time.Millisecond
++	if bytes.Compare(local[:], pk[:]) > 0 {
++		delay = time.Second
++	}
++	if remaining := RekeyTimeout - time.Since(p.handshake.lastSentHandshake); remaining > 0 {
++		delay += remaining
++	}
++	p.timers.rosenpass.Mod(delay)
++	return nil
++}
++
++// ResetRosenpassGuard revokes all generations for this peer immediately.
++// A later installation starts a new epoch even when its bytes are identical.
++func (d *Device) ResetRosenpassGuard(pk NoisePublicKey) {
++	if p := d.LookupPeer(pk); p != nil {
++		p.handshake.mutex.Lock()
++		p.rosenpass.Store(nil)
++		p.timers.rosenpass.Del()
++		p.handshake.mutex.Unlock()
++	}
++}
++
++// RosenpassReady reports whether an authenticated session can carry user
++// traffic. An existing protected session can bridge a normal key rotation.
++func (d *Device) RosenpassReady(pk NoisePublicKey) bool {
++	p := d.LookupPeer(pk)
++	if p == nil || !p.isRunning.Load() || !d.isUp() {
++		return false
++	}
++	k := p.keypairs.Current()
++	return k != nil && k.sendNonce.Load() < RejectAfterMessages &&
++		time.Since(k.created) < RejectAfterTime && p.protected(k, d.rosenpass.Load())
++}
++
++func (p *Peer) protected(k *Keypair, guard *rosenpassGuard) bool {
++	gen := p.rosenpass.Load()
++	return guard != nil && gen != nil && gen.epoch.guard == guard &&
++		k != nil && k.rosenpass != nil && k.rosenpass.epoch == gen.epoch && k.rpConfirmed.Load()
++}
++
++func (p *Peer) allowRosenpass(k *Keypair, packet []byte, inbound bool, guard *rosenpassGuard) bool {
++	return guard == nil || p.protected(k, guard) ||
++		(guard.allow != nil && guard.allow(p.handshake.remoteStatic, packet, inbound))
++}
++
++// A plain SendHandshakeInitiation can be throttled just after bootstrap.
++// Retry without application packets, using the normal WireGuard throttle.
++func retryRosenpass(p *Peer) {
++	gen := p.rosenpass.Load()
++	if gen == nil || gen.epoch.guard != p.device.rosenpass.Load() || !p.timersActive() {
++		return
++	}
++	if k := p.keypairs.Current(); k != nil && k.rosenpass == gen && k.rpConfirmed.Load() {
++		return
++	}
++	// Keep WireGuard's retry budget intact when its own retransmit timer
++	// is already active. A stale completion may have cancelled that timer.
++	if !p.timers.retransmitHandshake.IsPending() {
++		_ = p.SendHandshakeInitiation(false)
++	}
++	if p.timersActive() && p.rosenpass.Load() == gen {
++		p.timers.rosenpass.Mod(RekeyTimeout + time.Second)
++	}
++}
+--- /dev/null
++++ b/device/rosenpass_test.go
+@@ -0,0 +1,180 @@
++// SPDX-License-Identifier: MIT
++
++package device
++
++import (
++	"bytes"
++	"encoding/hex"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/netbirdio/wireguard-go/tun/tuntest"
++)
++
++func waitRosenpass(t *testing.T, ready func() bool) {
++	t.Helper()
++	deadline := time.Now().Add(15 * time.Second)
++	for !ready() {
++		if time.Now().After(deadline) {
++			t.Fatal("WireGuard session did not become ready")
++		}
++		time.Sleep(10 * time.Millisecond)
++	}
++}
++
++func TestRosenpassGuardDataPath(t *testing.T) {
++	pair := genTestPair(t, false)
++	a, b := pair[0], pair[1]
++	ka, kb := a.dev.PublicKey(), b.dev.PublicKey()
++	ping := tuntest.Ping(b.ip, a.ip)
++	// Use a single test packet in place of the application's UDP exception.
++	var allowOutbound, allowInbound atomic.Bool
++	var outboundCalls, inboundCalls atomic.Int32
++	a.dev.EnableRosenpassGuard(func(pk NoisePublicKey, packet []byte, inbound bool) bool {
++		outboundCalls.Add(1)
++		return pk == kb && !inbound && bytes.Equal(packet, ping) && allowOutbound.Load()
++	})
++	b.dev.EnableRosenpassGuard(func(pk NoisePublicKey, packet []byte, inbound bool) bool {
++		inboundCalls.Add(1)
++		return pk == ka && inbound && bytes.Equal(packet, ping) && allowInbound.Load()
++	})
++	blocked := func() {
++		t.Helper()
++		select {
++		case <-b.tun.Inbound:
++			t.Fatal("unexpected application traffic")
++		case <-time.After(100 * time.Millisecond):
++		}
++	}
++
++	a.tun.Outbound <- ping
++	assertNil(t, a.dev.CreateOutboundPacket(ping, b.ip.AsSlice()))
++	waitRosenpass(t, func() bool { return outboundCalls.Load() >= 2 })
++	blocked()
++	if inboundCalls.Load() != 0 {
++		t.Fatal("outbound guard leaked packets")
++	}
++
++	allowOutbound.Store(true)
++	a.tun.Outbound <- ping
++	waitRosenpass(t, func() bool { return inboundCalls.Load() > 0 })
++	blocked()
++	allowInbound.Store(true)
++	pair.Send(t, Pong, nil)
++	allowOutbound.Store(false)
++	allowInbound.Store(false)
++	if a.dev.RosenpassReady(kb) || b.dev.RosenpassReady(ka) {
++		t.Fatal("bootstrap session granted user access")
++	}
++
++	key := NoisePresharedKey{1}
++	if a.dev.SetRosenpassKey(NoisePublicKey{}, key) == nil {
++		t.Fatal("missing peer accepted")
++	}
++	assertNil(t, a.dev.SetRosenpassKey(kb, key))
++	assertNil(t, b.dev.SetRosenpassKey(ka, key))
++	ready := func() bool { return a.dev.RosenpassReady(kb) && b.dev.RosenpassReady(ka) }
++	// No application packet should be needed to trigger the new handshake.
++	waitRosenpass(t, ready)
++	pair.Send(t, Ping, nil)
++	pair.Send(t, Pong, nil)
++
++	next := NoisePresharedKey{2}
++	assertNil(t, a.dev.SetRosenpassKey(kb, next))
++	assertNil(t, b.dev.SetRosenpassKey(ka, next))
++	if !ready() {
++		t.Fatal("ordinary rotation interrupted protected session")
++	}
++	pair.Send(t, Ping, nil)
++	waitRosenpass(t, func() bool {
++		for _, side := range pair {
++			peer := side.dev.Peers()[0]
++			k := peer.keypairs.Current()
++			if k == nil || k.rosenpass != peer.rosenpass.Load() {
++				return false
++			}
++		}
++		return ready()
++	})
++	pair.Send(t, Pong, nil)
++
++	b.dev.ResetRosenpassGuard(ka)
++	a.tun.Outbound <- ping
++	blocked()
++	assertNil(t, b.dev.SetRosenpassKey(ka, next))
++	if b.dev.RosenpassReady(ka) {
++		t.Fatal("old session survived reset")
++	}
++	assertNil(t, a.dev.ConfigurePeer(kb, PeerConfig{PresharedKey: &next}))
++	if a.dev.RosenpassReady(kb) {
++		t.Fatal("ordinary PSK write preserved readiness")
++	}
++	a.tun.Outbound <- ping
++	blocked()
++}
++
++func TestRosenpassGuardSnapshotsGeneration(t *testing.T) {
++	a, b := randDevice(t), randDevice(t)
++	t.Cleanup(a.Close)
++	t.Cleanup(b.Close)
++	assertNil(t, a.Up())
++	assertNil(t, b.Up())
++	a.EnableRosenpassGuard(nil)
++	b.EnableRosenpassGuard(nil)
++	pa, err := a.NewPeer(b.PublicKey())
++	assertNil(t, err)
++	pb, err := b.NewPeer(a.PublicKey())
++	assertNil(t, err)
++	pa.Start()
++	pb.Start()
++	msg, err := a.CreateMessageInitiation(pa)
++	assertNil(t, err)
++	if b.ConsumeMessageInitiation(msg) != pb {
++		t.Fatal("initiation rejected")
++	}
++	resp, err := b.CreateMessageResponse(pb)
++	assertNil(t, err)
++	if a.ConsumeMessageResponse(resp) != pa {
++		t.Fatal("response rejected")
++	}
++	// The handshake used the bootstrap PSK. A later write must never bless it.
++	key := NoisePresharedKey{1}
++	assertNil(t, a.SetRosenpassKey(b.PublicKey(), key))
++	assertNil(t, b.SetRosenpassKey(a.PublicKey(), key))
++	assertNil(t, pa.BeginSymmetricSession())
++	assertNil(t, pb.BeginSymmetricSession())
++	if pa.keypairs.Current().rosenpass != nil || pb.keypairs.next.Load().rosenpass != nil {
++		t.Fatal("generation assigned after the handshake")
++	}
++	pk := b.PublicKey()
++	assertNil(t, a.IpcSet(uapiCfg("public_key", hex.EncodeToString(pk[:]), "preshared_key", hex.EncodeToString(key[:]))))
++	if pa.rosenpass.Load() != nil {
++		t.Fatal("UAPI kept an old generation")
++	}
++}
++
++// An IP-only access to an idle peer must cause a WireGuard initiation even
++// with keepalive disabled. The original packet must never leave the device.
++func TestRosenpassGuardWakesIdlePeer(t *testing.T) {
++	pair := genTestPair(t, false)
++	a, b := pair[0], pair[1]
++	a.dev.EnableRosenpassGuard(nil)
++	peer := a.dev.LookupPeer(b.dev.PublicKey())
++	if !peer.LastHandshake().IsZero() || peer.persistentKeepaliveInterval.Load() != 0 {
++		t.Fatal("expected an idle peer")
++	}
++	a.tun.Outbound <- tuntest.Ping(b.ip, a.ip)
++	waitRosenpass(t, func() bool {
++		return !peer.LastHandshake().IsZero() && !b.dev.LookupPeer(a.dev.PublicKey()).LastHandshake().IsZero()
++	})
++	if a.dev.RosenpassReady(b.dev.PublicKey()) || peer.queue.stagedPackets.Load() != 0 {
++		t.Fatal("idle wake granted access or retained application traffic")
++	}
++	// The receiving peer has no guard, so this detects an outbound leak.
++	select {
++	case <-b.tun.Inbound:
++		t.Fatal("idle wake sent the original packet")
++	case <-time.After(100 * time.Millisecond):
++	}
++}

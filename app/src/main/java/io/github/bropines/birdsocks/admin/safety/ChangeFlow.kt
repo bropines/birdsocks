@@ -42,7 +42,7 @@ class ChangeFlow(
     fun propose(planned: PlannedChange): Boolean {
         if (busy) return false
         runner.blockedBy(planned.change)?.let { reason ->
-            runner.recordRefusal(planned, reason)
+            scope.launch { runner.recordRefusal(planned, reason) }
             onFinished(planned, ChangeOutcome.Refused(reason))
             return false
         }
@@ -77,6 +77,7 @@ class ChangeFlow(
             }
             UnlockResult.Cancelled -> step = SafetyStep.Idle
             is UnlockResult.Failed -> {
+                scope.launch { runner.recordRefusal(s.planned, Refusal.NOT_UNLOCKED) }
                 step = SafetyStep.Idle
                 onFinished(s.planned, ChangeOutcome.Failed(UnlockFailedException(result)))
             }

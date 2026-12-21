@@ -137,7 +137,7 @@
     <string name="nb_minutes">%1$d min</string>
     <string name="nb_error_not_running">BirdSocks did not start</string>
     <string name="nb_settings_psk">Pre-shared key</string>
-    <string name="nb_settings_psk_desc">Only for networks whose admin set one: peers with a different key cannot talk to this device. Empty clears it.</string>
+    <string name="nb_settings_psk_desc">Only for networks whose admin set one: peers with a different key cannot talk to this device.</string>
     <string name="nb_settings_server_routes">Route for other peers</string>
     <string name="nb_settings_server_routes_desc">Lets the admin make this phone a routing peer or exit node: other peers\' traffic then leaves through its connection, mobile data included.</string>
     <string name="nb_settings_remote_jobs">Allow remote jobs</string>
@@ -261,11 +261,6 @@
     <string name="nb_settings_exit_guard_auto">Auto-direct when offline</string>
     <string name="nb_settings_exit_guard_auto_desc">Pause the exit node automatically until its peer returns online.</string>
     <string name="nb_settings_battery_restricted">Background work is restricted by Android. BirdSocks may stop when idle.</string>
-    <string name="nb_settings_mlkem">Post-quantum (ML-KEM)</string>
-    <string name="nb_settings_mlkem_desc">Hybrid X25519 + ML-KEM-1024 pre-shared key exchange (NetBird 0.85+).</string>
-    <string name="nb_settings_mlkem_off">Off</string>
-    <string name="nb_settings_mlkem_permissive">Permissive</string>
-    <string name="nb_settings_mlkem_strict">Strict</string>
     <string name="nb_settings_link_mtu">Underlay link MTU</string>
     <string name="nb_settings_link_mtu_low">%1$s: %2$d (low, fragmentation risk)</string>
     <string name="nb_settings_link_mtu_ok">%1$s: %2$d</string>

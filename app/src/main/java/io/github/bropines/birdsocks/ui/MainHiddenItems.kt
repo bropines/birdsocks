@@ -61,6 +61,7 @@ import io.github.bropines.birdsocks.core.MainLayoutStore
 /** The row that opens the main screen with its editor (ui/MainCanvas.kt). */
 @Composable
 fun MainLayoutRow() {
+    if (isTv) return
     val context = LocalContext.current
     SettingsClickableItem(
         title = stringResource(R.string.settings_main_layout_title),

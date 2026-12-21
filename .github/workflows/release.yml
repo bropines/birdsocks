@@ -113,6 +113,10 @@ jobs:
           cp "$BUILD_DIR/appctr/tmp/appctr.aar" "$GITHUB_WORKSPACE/appctr/tmp/"
           cp -a "$BUILD_DIR/app/src/main/jniLibs/." "$GITHUB_WORKSPACE/app/src/main/jniLibs/"
 
+      - name: Check the packaged x86_64 daemon over local gRPC
+        working-directory: /home/vagrant/build/io.github.bropines.birdsocks/appctr
+        run: BIRDSOCKS_LIVE_LIB="$PWD/../app/src/main/jniLibs/x86_64" go test -count=1 -run '^(TestInspectorLive|TestMLKEMProfileLive)$' .
+
       - name: Every ABI is there
         run: |
           for abi in armeabi-v7a arm64-v8a x86 x86_64; do
@@ -158,10 +162,21 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Test JNI worker ownership and parser bounds
+        run: sh app/src/test/jni/check.sh
+      - name: Verify daemon log privacy and TCP disconnect handling
+        run: |
+          chmod +x app/src/main/jniLibs/x86_64/libnetbird.so
+          python3 scripts/ci/check_daemon_logs.py
+
       # Read-only on a tag (the action's default off the default branch).
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
         with:
           cache-provider: basic
+
+      # A tag can race the main branch CI. Check the tagged sources before signing.
+      - name: Android compatibility and unit tests
+        run: ./gradlew app:testDebugUnitTest app:lintDebug -PlintNewApiOnly --stacktrace
 
       - name: Decode the keystore
         env:
@@ -221,6 +236,12 @@ jobs:
             (cd dist/release && sha256sum ./*/BirdSocks-*.apk | sed 's#  ./[^/]*/#  #')
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare APK sizes and dependencies with the preceding stable release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/release_delta.py "$VERSION" dist/release >> "$GITHUB_STEP_SUMMARY"
 
       # Artifact attestations need a public repository (or GitHub Enterprise
       # Cloud); while the repository is private this step is skipped.

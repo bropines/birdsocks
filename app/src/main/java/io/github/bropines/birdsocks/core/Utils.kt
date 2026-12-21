@@ -1,4 +1,9 @@
 package io.github.bropines.birdsocks.core
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.foundation.selection.selectable
+import io.github.bropines.birdsocks.ui.tvFocusRing
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.BuildConfig
 
@@ -611,8 +616,48 @@ data class SegmentedChipItem(
     val title: String,
     val icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     val containerColor: androidx.compose.ui.graphics.Color? = null,
-    val contentColor: androidx.compose.ui.graphics.Color? = null
+    val contentColor: androidx.compose.ui.graphics.Color? = null,
+    /** How many things the chip's filter holds, drawn after the title in a lighter face. */
+    val count: Int? = null
 )
+
+/** A chip's icon, title and count, the same in both chip rows. */
+@Composable
+private fun SegmentedChipLabel(item: SegmentedChipItem, isSelected: Boolean, contentColor: androidx.compose.ui.graphics.Color) {
+    Row(
+        modifier = Modifier.padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (item.icon != null) {
+            androidx.compose.material3.Icon(
+                imageVector = item.icon,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = contentColor
+            )
+        }
+        // One line, smaller where it does not fit: a chip is a fifth of a phone's width, and a
+        // longer label (Japanese "Phone & tablet") wrapped onto a second line out of the pill.
+        Text(
+            text = item.title,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 13.sp),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            color = contentColor
+        )
+        if (item.count != null) {
+            // Rolls as the list fills in or a filter changes it.
+            io.github.bropines.birdsocks.ui.RollingText(
+                text = item.count.toString(),
+                fontSize = 12.sp,
+                color = contentColor.copy(alpha = 0.7f)
+            )
+        }
+    }
+}
 
 @JvmName("SlidingSegmentedChipsOptions")
 @Composable
@@ -787,78 +832,82 @@ fun ScrollableSlidingSegmentedChips(
     selectedIndex: Int,
     onOptionSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 40.dp
+    height: Dp = 40.dp,
+    /** Where the pill is while something drags it (a pager's page and fraction); null to follow [selectedIndex]. */
+    positionOffset: Float? = null
 ) {
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Opened on the selected chip, so a screen that starts on a later one does not draw the
+    // row from its start and then slide across.
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex)
     LaunchedEffect(selectedIndex) {
         listState.animateScrollToItem(selectedIndex)
     }
 
+    // One pill that slides from chip to chip on a spring, as in the row that does not scroll:
+    // its place is read from the row's layout at draw time, between the two chips it is
+    // passing, so it moves with the row when the row is scrolled too.
+    val pillAt by animateFloatAsState(
+        targetValue = positionOffset ?: selectedIndex.toFloat(),
+        animationSpec = if (positionOffset != null) androidx.compose.animation.core.snap() else io.github.bropines.birdsocks.ui.softSpring(),
+        label = "scrollPillAt"
+    )
+    // Colours follow where the pill is, not which chip is picked: between two chips it is
+    // a mix of both, so nothing changes colour all at once when a dragged page settles.
+    val defaultPill = MaterialTheme.colorScheme.primaryContainer
+    val pillColors = items.map { it.containerColor ?: defaultPill }
+    val pillShape = MaterialTheme.shapes.medium
     androidx.compose.foundation.lazy.LazyRow(
         state = listState,
         modifier = modifier
             .height(height)
             .clip(MaterialTheme.shapes.large)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            .padding(3.dp),
+            .padding(3.dp)
+            .drawBehind {
+                val infos = listState.layoutInfo.visibleItemsInfo
+                val from = infos.firstOrNull { it.index == kotlin.math.floor(pillAt).toInt() }
+                val to = infos.firstOrNull { it.index == kotlin.math.ceil(pillAt).toInt() }
+                val a = from ?: to ?: return@drawBehind
+                val b = to ?: from ?: return@drawBehind
+                val t = pillAt - kotlin.math.floor(pillAt)
+                val x = a.offset + (b.offset - a.offset) * t
+                val w = a.size + (b.size - a.size) * t
+                val outline = pillShape.createOutline(androidx.compose.ui.geometry.Size(w, size.height), layoutDirection, this)
+                val ca = pillColors.getOrNull(a.index) ?: defaultPill
+                val cb = pillColors.getOrNull(b.index) ?: defaultPill
+                translate(left = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - x - w else x) { drawOutline(outline, androidx.compose.ui.graphics.lerp(ca, cb, t)) }
+            },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         items(items.size) { index ->
             val item = items[index]
             val isSelected = selectedIndex == index
-            val defaultContainer = MaterialTheme.colorScheme.primaryContainer
-            val defaultContent = MaterialTheme.colorScheme.onPrimaryContainer
-            val itemContainer = item.containerColor ?: defaultContainer
-            val itemContent = item.contentColor ?: defaultContent
+            val itemContent = item.contentColor ?: MaterialTheme.colorScheme.onPrimaryContainer
 
-            val bgColor by androidx.compose.animation.animateColorAsState(
-                targetValue = if (isSelected) itemContainer else androidx.compose.ui.graphics.Color.Transparent,
-                animationSpec = tween(durationMillis = 60),
-                label = "chipBgColor"
-            )
-            val contentColor by androidx.compose.animation.animateColorAsState(
-                targetValue = if (isSelected) itemContent else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = tween(durationMillis = 60),
-                label = "chipContentColor"
-            )
+            // As near as the pill is: full at the chip, none a chip away.
+            val near = (1f - kotlin.math.abs(pillAt - index)).coerceIn(0f, 1f)
+            val contentColor = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.onSurfaceVariant, itemContent, near)
 
+            val source = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
+                    .tvFocusRing(source, MaterialTheme.shapes.medium)
                     .clip(MaterialTheme.shapes.medium)
-                    .background(bgColor)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
+                    .selectable(
+                        selected = isSelected,
+                        interactionSource = source,
+                        indication = null,
+                        role = androidx.compose.ui.semantics.Role.Tab
                     ) {
                         onOptionSelected(index)
                     }
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = if (item.count == null) 10.dp else 2.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (item.icon != null) {
-                        androidx.compose.material3.Icon(
-                            imageVector = item.icon,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = contentColor
-                        )
-                    }
-                    Text(
-                        text = item.title,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        fontSize = 13.sp,
-                        color = contentColor
-                    )
-                }
+                SegmentedChipLabel(item, near > 0.5f, contentColor)
             }
         }
     }
 }
-
-

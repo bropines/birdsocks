@@ -1,0 +1,58 @@
+--- /dev/null
++++ b/conn_packet.go
+@@ -0,0 +1,55 @@
++// SPDX-License-Identifier: Apache-2.0
++
++package rosenpass
++
++import (
++	"errors"
++	"net"
++)
++
++// NewPacketConnServer takes ownership of an already bound UDP socket, including
++// on error. ListenAddrs and ListenSinglePort are ignored. Both LocalAddr and
++// ReadFrom must return *net.UDPAddr (as in net.UDPConn and gonet.UDPConn).
++func NewPacketConnServer(cfg Config, conn net.PacketConn) (*Server, error) {
++	if conn == nil {
++		return nil, errors.New("missing packet connection")
++	}
++	local, ok := conn.LocalAddr().(*net.UDPAddr)
++	if !ok || local == nil || local.Port == 0 {
++		_ = conn.Close()
++		return nil, errors.New("expected a bound UDP socket")
++	}
++
++	cfg.Conn = &packetTransport{PacketConn: conn, local: local}
++	cfg.closeConn = true
++	s, err := NewServer(cfg)
++	if err != nil {
++		_ = conn.Close()
++	}
++	return s, err
++}
++
++type packetTransport struct {
++	net.PacketConn
++	local *net.UDPAddr
++}
++
++func (c *packetTransport) Open() ([]ReceiveFunc, error) {
++	return []ReceiveFunc{receiveFromConn(c)}, nil
++}
++
++func (c *packetTransport) LocalEndpoints() ([]Endpoint, error) {
++	return []Endpoint{(*UDPEndpoint)(c.local)}, nil
++}
++
++func (c *packetTransport) Send(pl payload, key spk, ep Endpoint) error {
++	udp, ok := ep.(*UDPEndpoint)
++	if !ok || udp == nil {
++		return errInvalidEndpoint
++	}
++	addr := net.UDPAddr(*udp)
++	if ip := addr.IP.To4(); ip != nil {
++		addr.IP = ip
++	}
++	return sendToConn(c, &addr, pl, key)
++}

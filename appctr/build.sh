@@ -17,7 +17,7 @@ cd "$(dirname "$0")"
 CLEAN= PREPARE=
 for arg in "$@"; do
     case $arg in
-        --clean) CLEAN=1 ;;
+        --clean) CLEAN=--clean ;;
         --prepare) PREPARE=1 ;;
         *) echo "❌ Unknown option: $arg" >&2; exit 1 ;;
     esac
@@ -70,6 +70,10 @@ if [ ! -d netbird_src ]; then
     echo "$STAMP" > netbird_src/.patch_stamp
 fi
 
+# The daemon owns the patched dependency. Keep the gomobile bridge separate.
+bash rosenpass/prepare.sh "$CLEAN"
+bash rosenpass/prepare.sh "$CLEAN" wireguard
+
 # Our entry point builds inside the NetBird module, so it uses NetBird's
 # go.mod and may import the client's internal packages.
 # Only the Go files: birdsocksd/go.mod exists to keep the directory out of the
@@ -82,9 +86,25 @@ if [ -n "$PREPARE" ]; then
     exit 0
 fi
 
-export GOTOOLCHAIN=${GOTOOLCHAIN:-auto}
+# Keep the nested daemon module on the same compiler as the bridge.
+export GOTOOLCHAIN=${GOTOOLCHAIN:-go$(awk '$1 == "go" {print $2}' go.mod)}
 # Reproducible: no VCS stamp, no build paths, no build ID.
 export GOFLAGS=-buildvcs=false
+
+# Older gomobile versions can silently lose the local NetBird replacement
+# when resolving the generated module. Use the same tool versions as CI.
+MOBILE_VER=$(awk '$1 == "golang.org/x/mobile" {print $2}' go.mod)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+for tool in gomobile gobind; do
+    if ! command -v "$tool" >/dev/null || ! go version -m "$(command -v "$tool")" |
+        awk -v want="$MOBILE_VER" '$1=="mod" && $2=="golang.org/x/mobile" && $3==want {ok=1} END{exit !ok}'; then
+        echo "-> Building gomobile and gobind from x/mobile $MOBILE_VER"
+        GOBIN="$work" go install golang.org/x/mobile/cmd/{gomobile,gobind}
+        export PATH="$work:$PATH"
+        break
+    fi
+done
 
 TS_ABIS=${TS_ABIS:-"armeabi-v7a arm64-v8a x86 x86_64"}
 abi_goarch() { case $1 in armeabi-v7a) echo arm;; arm64-v8a) echo arm64;; x86) echo 386;; x86_64) echo amd64;; *) return 1;; esac; }
@@ -109,7 +129,21 @@ GIT_HASH=$(git rev-parse --short=7 HEAD 2>/dev/null || echo dev)
 mkdir -p tmp
 go mod tidy
 gomobile bind -ldflags="-s -w -buildid= -checklinkname=0 -X appctr.coreVersion=${NB_VERSION}-${GIT_HASH}" \
-    -trimpath -target="$GOMOBILE_TARGETS" -androidapi 21 -o tmp/appctr.aar -v .
+    -trimpath -target="$GOMOBILE_TARGETS" -androidapi 21 -o "$work/appctr.aar" -v .
+
+# The descriptor in the shipped JNI bridge controls which JSON fields pass
+# through. A host-side RPC test alone cannot catch a stale Android descriptor.
+for ABI in $TS_ABIS; do
+    unzip -p "$work/appctr.aar" "jni/$ABI/libgojni.so" > "$work/libgojni.so"
+    if ! go version -m "$work/libgojni.so" | awk -F '\t' -v src="$(realpath netbird_src)" '
+        $2 == "=>" && $3 == src && netbird {ok=1}
+        {netbird = ($2 == "dep" && $3 == "github.com/netbirdio/netbird")}
+        END {exit !ok}'; then
+        echo "❌ $ABI: JNI bridge did not use the patched NetBird module" >&2
+        exit 1
+    fi
+done
+mv "$work/appctr.aar" tmp/appctr.aar
 
 for ABI in $TS_ABIS; do
     mkdir -p "../app/src/main/jniLibs/$ABI"

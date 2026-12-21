@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -142,11 +141,7 @@ internal fun ModeTile(
                 contentAlignment = Alignment.Center
             ) {
                 if (busy) {
-                    CircularProgressIndicator(
-                        Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = if (active) scheme.onPrimary else accent
-                    )
+                    ButtonBusyIndicator(20.dp, color = if (active) (if (danger) scheme.onError else scheme.onPrimary) else accent)
                 } else {
                     Icon(
                         icon,

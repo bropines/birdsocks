@@ -236,7 +236,7 @@ private fun marked(text: String, marks: List<IntRange>, style: SpanStyle): Annot
 // ─── The row a result opens on ───────────────────────────────────────────────────────────
 
 /** The row the section under it is to bring into view and mark; null when there is none. */
-private val LocalSettingTarget = compositionLocalOf<SettingTarget?> { null }
+internal val LocalSettingTarget = compositionLocalOf<SettingTarget?> { null }
 
 /** How long a row that could be marked is waited for before the one that brings it is marked instead. */
 private const val ROW_WAIT_MS = 600L

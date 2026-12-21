@@ -22,6 +22,12 @@ import io.github.bropines.birdsocks.models.NbExposeEvent
 import io.github.bropines.birdsocks.models.NbExposeReady
 import io.github.bropines.birdsocks.models.NbTrace
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -83,12 +89,25 @@ object Netbird {
             put("isUnixDesktopClient", true)
         }.toString(), 60_000)
 
-    /** Blocks until the user finishes signing in in the browser; the daemon gives up after its own timeout. */
-    suspend fun waitSso(userCode: String, hostname: String): NbWaitSsoResponse =
-        callAs("WaitSSOLogin", buildJsonObject {
+    /** Cancel this specific browser wait when its login job is cancelled. */
+    internal fun waitSso(userCode: String, hostname: String): suspend () -> NbWaitSsoResponse {
+        val request = buildJsonObject {
             put("userCode", userCode)
             put("hostname", hostname)
-        }.toString(), 20 * 60_000)
+        }.toString()
+        val response = CompletableDeferred<String>()
+        val waiter = subscribe("WaitSSOLogin", request,
+            onMessage = { response.complete(it) },
+            onEnd = { reason -> if (!response.isCompleted) response.completeExceptionally(IllegalStateException(reason)) },
+        )
+        return {
+            try {
+                AppJson.decodeFromString<NbWaitSsoResponse>(response.await())
+            } finally {
+                waiter.cancel()
+            }
+        }
+    }
 
     /** Connects; async, so it returns before the engine is up — the status stream tells the rest. */
     suspend fun up() { call("Up", """{"async":true}""", 30_000) }
@@ -123,14 +142,36 @@ object Netbird {
         }.toString())
     }
 
-    /** Changes the active profile's settings; they apply on the next connect (see [reconnect]). */
-    suspend fun setConfig(fields: JsonObjectBuilder.() -> Unit) {
-        val name = activeProfile()
-        call("SetConfig", buildJsonObject {
-            put("profileName", name)
-            put("username", userFor(name))
+    /** Serialize the write and restart with switchProfile. A queued edit belongs
+     * to the profile that opened the editor, even if a different one is active now. */
+    internal suspend fun updateConfig(
+        owner: String, account: String?, changed: String,
+        fields: JsonObjectBuilder.() -> Unit,
+        saved: (NbConfig) -> Unit,
+    ) = RouteState.lock.withLock {
+        suspend fun verifyOwner() {
+            check(NetbirdState.isRunning && owner == NetbirdState.profile.value &&
+                (account.isNullOrEmpty() || account == NetbirdState.status.value?.fullStatus?.localPeerState?.pubKey) &&
+                owner == activeProfile()) { changed }
+        }
+        verifyOwner()
+        val request = buildJsonObject {
             fields()
-        }.toString())
+            put("profileName", owner)
+            put("username", userFor(owner))
+        }
+        // Once the write starts, leaving the screen must not leave the engine
+        // running with the previous protection mode until the next manual restart.
+        withContext(NonCancellable) {
+            call("SetConfig", request.toString())
+            verifyOwner()
+            val result = runCatching { config(owner) }
+            result.onSuccess(saved)
+            verifyOwner()
+            reconnect()
+            result.getOrThrow()
+            Unit
+        }
     }
 
     // --- Session ---
@@ -180,12 +221,14 @@ object Netbird {
      * Makes [name] the active profile and connects it; one not logged in yet
      * asks for a login. [connect] false leaves that to a login about to start.
      */
-    suspend fun switchProfile(name: String, connect: Boolean = true) {
+    suspend fun switchProfile(name: String, connect: Boolean = true) = RouteState.lock.withLock {
+        LoginFlow.reset()
         runCatching { down() }
         call("SwitchProfile", buildJsonObject {
             put("profileName", name)
             put("username", userFor(name))
         }.toString())
+        RouteState.clear()
         NetbirdState.profileFlow.value = name
         if (connect) up()
     }
@@ -196,6 +239,7 @@ object Netbird {
             put("username", USER)
             put("profileName", name)
         }.toString())
+        EventLog.clear(name)
     }
 
     suspend fun renameProfile(name: String, newName: String) {
@@ -204,6 +248,7 @@ object Netbird {
             put("handle", name)
             put("newProfileName", newName.trim())
         }.toString())
+        EventLog.rename(name, newName.trim())
     }
 
     /** Down and Up: what a changed setting needs to take effect. */
@@ -302,6 +347,7 @@ object NetbirdState {
 
     fun dismissError() { errorFlow.value = null }
 
+    internal val interfaceName = MutableStateFlow<String?>(null)
     internal val networkFlow = MutableStateFlow(true)
     /** Whether the device has a network at all; the service follows the default network. */
     val network: StateFlow<Boolean> = networkFlow.asStateFlow()
@@ -318,44 +364,67 @@ object LoginFlow {
         data object Idle : State
         data object Working : State
         /** The browser has to finish it: [url] opens the page; [userCode], empty for PKCE, is what a device-code page asks for. */
-        data class Browser(val url: String, val userCode: String) : State
+        data class Browser(val url: String, val userCode: String, val attempt: Long) : State
         data class Failed(val message: String) : State
     }
 
     private val stateFlow = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = stateFlow.asStateFlow()
 
-    fun reset() { stateFlow.value = State.Idle }
+    private var job: Job? = null
+    private var generation = 0L
 
-    /**
-     * Logs in against [managementUrl] (null keeps the profile's) with [setupKey], or
-     * through the browser when there is none, then connects.
-     */
-    fun start(context: Context, managementUrl: String?, setupKey: String?) {
+    @Synchronized
+    fun reset() {
+        generation++
+        job?.cancel()
+        job = null
+        stateFlow.value = State.Idle
+    }
+
+    @Synchronized
+    private fun publish(attempt: Long, next: State) {
+        if (attempt == generation) stateFlow.value = next
+    }
+
+    @Synchronized
+    fun start(context: Context, managementUrl: String?, setupKey: String?, profile: String? = NetbirdState.profile.value) {
         val app = context.applicationContext
         if (stateFlow.value is State.Working || stateFlow.value is State.Browser) return
+        val attempt = ++generation
         stateFlow.value = State.Working
-        BirdSocksApp.scope.launchIO {
+        job = BirdSocksApp.scope.launchIO {
             try {
-                if (!NetbirdService.awaitRunning(app)) {
-                    stateFlow.value = State.Failed(NetbirdState.error.value ?: "The NetBird daemon did not start")
-                    return@launchIO
-                }
+                check(NetbirdService.awaitRunning(app)) { NetbirdState.error.value ?: "The NetBird daemon did not start" }
                 val hostname = GlobalSettings.getDeviceName(app)
-                val answer = Netbird.login(setupKey, managementUrl, hostname)
-                if (answer.needsSSOLogin) {
-                    stateFlow.value = State.Browser(answer.verificationURIComplete.ifEmpty { answer.verificationURI }, answer.userCode)
-                    val signedIn = Netbird.waitSso(answer.userCode, hostname)
-                    // The daemon does not keep who signed in; the app does, per profile.
-                    if (signedIn.email.isNotEmpty()) {
-                        runCatching { Netbird.activeProfile() }.onSuccess { GlobalSettings.setAccountEmail(app, it, signedIn.email) }
-                    }
-                    bringToFront(app)
+                val (owner, wait) = RouteState.lock.withLock {
+                    val active = Netbird.activeProfile()
+                    check(profile == null || profile == active) { app.getString(io.github.bropines.birdsocks.R.string.route_account_changed) }
+                    val answer = Netbird.login(setupKey, managementUrl, hostname)
+                    val wait = if (answer.needsSSOLogin) {
+                        // Register before publishing the browser URL or allowing a profile switch.
+                        val await = Netbird.waitSso(answer.userCode, hostname)
+                        publish(attempt, State.Browser(answer.verificationURIComplete.ifEmpty { answer.verificationURI }, answer.userCode, attempt))
+                        await
+                    } else null
+                    active to wait
                 }
-                Netbird.up()
-                stateFlow.value = State.Idle
+                val signedIn = wait?.invoke()
+                RouteState.lock.withLock {
+                    check(owner == Netbird.activeProfile()) { app.getString(io.github.bropines.birdsocks.R.string.route_account_changed) }
+                    ensureActive()
+                    if (signedIn != null) {
+                        if (signedIn.email.isNotEmpty()) GlobalSettings.setAccountEmail(app, owner, signedIn.email)
+                        bringToFront(app)
+                    }
+                    Netbird.up()
+                    publish(attempt, State.Idle)
+                }
+            } catch (e: CancellationException) {
+                publish(attempt, State.Idle)
+                throw e
             } catch (e: Exception) {
-                stateFlow.value = State.Failed(e.message ?: e.toString())
+                publish(attempt, State.Failed(e.message ?: e.toString()))
             }
         }
     }

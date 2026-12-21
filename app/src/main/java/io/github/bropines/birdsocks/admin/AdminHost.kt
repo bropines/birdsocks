@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicLong
  * write method is called anywhere but in a `*Changes.kt` file.
  */
 interface AdminHost {
+    suspend fun localAudit(): List<io.github.bropines.birdsocks.admin.safety.AuditRecord> = emptyList()
     val account: AdminAccount?
     /** Who the credential acts as. */
     val user: ApiUser?

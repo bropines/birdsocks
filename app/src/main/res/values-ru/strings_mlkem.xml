@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nb_settings_mlkem">Постквантовый обмен ключами</string>
+    <string name="nb_settings_mlkem_desc">Выберите для профиля один из экспериментальных механизмов обмена ключами.</string>
+    <string name="nb_settings_mlkem_off">Выкл.</string>
+    <string name="nb_settings_mlkem_permissive">Гибкий</string>
+    <string name="nb_settings_mlkem_strict">Строгий</string>
+    <string name="mlkem_profile">Сохранено в профиле</string>
+    <string name="mlkem_effective">Сейчас на этом узле</string>
+    <string name="mlkem_unknown">Нет данных</string>
+    <string name="mlkem_compatibility">Гибридный обмен X25519 + ML-KEM-1024 для пиров WireGuard. В гибком режиме доступны и пиры без ML-KEM.</string>
+    <string name="mlkem_policy">Политика устройства и переменные окружения демона могут переопределить настройку профиля. Сервер управления может потребовать ML-KEM. В этом случае он имеет приоритет над Rosenpass.</string>
+    <string name="mlkem_mismatch">Узел сообщает другой режим.</string>
+    <string name="mlkem_confirm_body">Строгий ML-KEM блокирует трафик к каждому пиру до успешного обмена ключами. Пиры без поддержки ML-KEM и маршруты через них станут недоступны.</string>
+    <string name="pq_rp_help">Для Rosenpass нужен сетевой стек BirdSocks в пользовательском пространстве. Гибкий режим допускает пиры без Rosenpass. Статус узла не подтверждает успешный обмен ключами с каждым пиром.</string>
+    <string name="pq_rp_strict">Строгий Rosenpass требует поддержки на стороне пира. Несовместимые пиры и маршруты через них могут стать недоступны. До завершения обмена ключами возможна передача трафика.</string>
+    <string name="pq_conflict">В профиле включены оба механизма. Выберите один или отключите оба, затем сохраните настройки.</string>
+    <string name="pq_both">ML-KEM + Rosenpass</string>
+    <string name="pq_confirm_title">Изменить обмен ключами?</string>
+    <string name="pq_confirm_change">Сейчас в профиле — %1$s. После сохранения — %2$s. BirdSocks переподключит узел.</string>
+    <string name="pq_confirm_switch">Предыдущий механизм отключится в этом профиле. Пиры, которые его используют, могут потерять связь.</string>
+    <string name="pq_confirm_off">В профиле отключатся оба механизма. Политика по-прежнему может требовать ML-KEM.</string>
+    <string name="pq_confirm">Сохранить и переподключить</string>
+    <string name="pq_mode_label">%1$s · %2$s</string>
+    <string name="psk_configured">Ключ задан. Можно ввести новый ключ или удалить сохранённый.</string>
+    <string name="psk_remove">Удалить ключ</string>
+    <string name="psk_remove_title">Удалить сохранённый ключ?</string>
+    <string name="psk_remove_warning">Пиры, которым нужен этот ключ, станут недоступны.</string>
+    <string name="mlkem_config_missing">Настройки профиля пока недоступны.</string>
+    <string name="mlkem_reconnect">Изменение переподключит узел</string>
+</resources>

@@ -52,7 +52,8 @@
     <string name="tile_vpn">Режим VPN</string>
     <string name="tile_vpn_desc">Включает и выключает режим VPN, как Настройки → Режим туннеля</string>
     <string name="tile_tunnel_desc">Прокси, VPN или Root и настройки туннеля</string>
-    <string name="tile_app_split_desc">Приложения в обход режима VPN</string>
+    <string name="tun_app_routing">Маршрутизация приложений</string>
+    <string name="tile_app_split_desc">Выбор приложений для VPN</string>
     <string name="tile_proxies_desc">Адреса и пароли SOCKS5- и DNS-прокси</string>
     <string name="tile_dns_settings">Настройки DNS</string>
     <string name="tile_dns_settings_desc">DNS-прокси и его вышестоящий сервер</string>

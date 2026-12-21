@@ -212,9 +212,10 @@ internal fun ServicesContent(host: AdminHost, creating: Boolean = false, onCreat
 @Composable
 private fun ServiceSheet(host: AdminHost, s: ApiService, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    var editing by remember { mutableStateOf<JsonObject?>(null) }
-    var reading by remember { mutableStateOf(false) }
+    var editing by remember(s.id) { mutableStateOf<JsonObject?>(null) }
+    var reading by remember(s.id) { mutableStateOf(false) }
     AdminDetailSheet(
+        paneKey = s.id,
         title = s.name.ifEmpty { s.domain },
         subtitle = s.domain,
         onDismiss = onDismiss,

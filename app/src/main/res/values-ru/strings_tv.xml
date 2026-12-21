@@ -1,0 +1,7 @@
+<resources>
+    <string name="tv_start">Нажмите ОК для запуска</string>
+    <string name="tv_stop_title">Остановить BirdSocks?</string>
+    <string name="tv_stop_message">Приложения потеряют подключение через прокси или VPN BirdSocks.</string>
+    <string name="tv_login_scan">Для входа отсканируйте QR-код телефоном. Если сайт попросит код, введите его с экрана телевизора.</string>
+    <string name="tv_login_browser">Открыть на ТВ</string>
+</resources>

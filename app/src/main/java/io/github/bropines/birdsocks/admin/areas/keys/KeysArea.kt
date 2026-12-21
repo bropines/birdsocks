@@ -203,6 +203,7 @@ private fun keyState(state: KeyQuery.State): String = stringResource(
 private fun KeySheet(host: AdminHost, key: ApiSetupKey, now: Long, onDismiss: () -> Unit) {
     val state = KeyQuery.state(key, now)
     AdminDetailSheet(
+        paneKey = key.id,
         title = key.name.ifEmpty { key.id },
         onDismiss = onDismiss,
         badges = { StatusBadge(keyState(state), if (state == KeyQuery.State.VALID) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant) },

@@ -1,0 +1,1 @@
+Network profiles, automatic exit selection and a kill switch. Additional SOCKS5 ports, HTTP CONNECT, domain rules and QR setup. Inspect DNS, routes, proxy health and app traffic. Fixes for stalled SOCKS5 connections, network changes and VPN settings restore.

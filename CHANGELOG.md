@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.7.0] - 2026-12-21
+
+### Added
+- Rosenpass now runs over the NetBird tunnel. Select one key exchange method per profile and see the last confirming handshake while the next key awaits confirmation. Strict mode offers an optional block on peer traffic until WireGuard confirms a Rosenpass session. It is off by default.
+- ML-KEM settings now distinguish the saved mode from the running mode. Strict mode requires confirmation. Peers and diagnostics show confirmed connections and changes over time.
+- Optional trusted exit failover after 20 seconds, recovery after one stable minute and a local decision history.
+- On-demand TLS check through the active IPv4 exit in Diagnostics.
+- Android TV launcher, remote navigation and device login by QR code.
+- Primary SOCKS5 health checks and automatic recovery, counters, network history and address-free diagnostic reports.
+- DNS and route inspection, direct IPv4 traceroute and per-app traffic estimates for the native VPN.
+- Network type and SSID profiles, priority or latency based exit selection and a kill switch for direct traffic.
+- Additional SOCKS5 ports, HTTP CONNECT, domain rules and proxy configuration via QR code.
+- CI checks for sustained load, Android emulators, screenshot changes and NetBird updates.
+
+### Changed
+- Logs now have swipeable tabs with counts, grouped repeats and a shortcut to new messages.
+- Export and copy respect log filters. The screen fetches only new entries.
+- Wide screens show lists beside details. Updated the app picker, TV focus and settings search.
+- Admin actions are available per account and network event history is separated by profile.
+- The daemon and bridge use Go 1.27.5 and updated networking dependencies.
+- Shared TailSocks-style settings, status colors, help, focus and loading controls adapt to phones and wide screens.
+- Release builds run Android API compatibility checks and unit tests before signing.
+
+### Fixed
+- Control proxy errors omit credentials and saving an unchanged form preserves the password.
+- Clearing logs also clears file copies. Empty TCP connections no longer count as failures.
+- HEV reports startup errors. VPN and ByeDPI shutdown respect the active session owner.
+- Cancelled sign-ins cannot update another profile. Widgets, automation and the app apply exit nodes consistently.
+- Failed PCAP saves can be retried. Changing trace inputs clears stale results.
+- SOCKS5 bounds stalled writes before EOF and finishes delivering queued replies after a write failure.
+- Strict DNS keeps querying NetBird after a timeout. Network and DNS changes invalidate cached answers.
+- VPN applies app selection, lockdown and search domain changes while running and excludes itself when selected apps disappear.
+- Root mode shows exclusions only and repairs missing overlay rules even when another app owns priority 190.
+- Backups retain VPN app selection, the preferred VPN engine and automatic lockdown routing.
+- Exit node recovery tracks the original routing peers per account and retries failed selections.
+- Android 7–9 compatibility for gateway detection and peer probes.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added

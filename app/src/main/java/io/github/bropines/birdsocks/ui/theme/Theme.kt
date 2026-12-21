@@ -1,5 +1,6 @@
 package io.github.bropines.birdsocks.ui.theme
 
+import io.github.bropines.birdsocks.ui.TvFrame
 import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.*
 
@@ -17,6 +18,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
+
+// Connection status colours keep their meaning (green connected, amber connecting) across presets
+// and dynamic colour, and are pulled towards the scheme's primary (Material's harmonize) so they
+// belong to its palette rather than sitting on it.
+internal val ColorScheme.connectedPath: Color
+    get() = harmonized(if (surface.luminance() < 0.5f) 0xFF7BD88F else 0xFF1B7F3B)
+
+internal val ColorScheme.connectingPath: Color
+    get() = harmonized(if (surface.luminance() < 0.5f) 0xFFFFCB6B else 0xFF9A6700)
+
+private fun ColorScheme.harmonized(argb: Long): Color =
+    Color(com.google.android.material.color.MaterialColors.harmonize(argb.toInt(), primary.toArgb()))
 
 // ==========================================
 // COLOR PRESETS SCHEMES DEFINITIONS (M3)
@@ -342,7 +356,7 @@ fun BirdSocksTheme(
             MaterialTheme(
                 colorScheme = colorScheme,
                 shapes = AppShapes,
-                content = content
+                content = { TvFrame(content) }
             )
         }
     } else {
@@ -353,7 +367,7 @@ fun BirdSocksTheme(
             MaterialTheme(
                 colorScheme = colorScheme,
                 shapes = AppShapes,
-                content = content
+                content = { TvFrame(content) }
             )
         }
     }
@@ -364,6 +378,8 @@ class LocaleContextWrapper(base: Context, private val activityContext: Context) 
     androidx.lifecycle.ViewModelStoreOwner,
     androidx.savedstate.SavedStateRegistryOwner,
     androidx.activity.result.ActivityResultRegistryOwner {
+
+    val hostActivity: android.app.Activity? get() = activity
 
     private val activity: android.app.Activity? by lazy {
         var ctx = activityContext
@@ -407,6 +423,7 @@ fun Context.findActivity(): android.app.Activity? {
         if (ctx is android.app.Activity) {
             return ctx
         }
+        if (ctx is LocaleContextWrapper) return ctx.hostActivity
         ctx = ctx.baseContext
     }
     return null

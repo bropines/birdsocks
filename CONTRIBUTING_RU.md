@@ -18,6 +18,16 @@ BirdSocks — Android-клиент NetBird. Он запускает собств
 - На каждое изменение поведения — короткий пункт в верхний раздел [`CHANGELOG.md`](CHANGELOG.md) и его русский вариант в [`CHANGELOG_RU.md`](CHANGELOG_RU.md) (или оставьте это сопровождающему). Причины пишите в сообщение коммита.
 - Коммиты маленькие, сообщения в стиле conventional (`feat:`, `fix:`, `docs:`…).
 
+## Общие компоненты интерфейса с TailSocks
+
+Команда `python3 scripts/tailsocks_ui_diff.py > /tmp/tailsocks-ui.patch`
+собирает изменения общих файлов Compose из `../tailsocks`. Другой путь можно
+передать через `--repo`. Скрипт переводит пути и пакеты Kotlin, оставляя оба
+проекта без изменений. Просмотрите патч, проверьте его командой
+`git apply --check /tmp/tailsocks-ui.patch` и перенесите подходящие фрагменты.
+Логика NetBird остаётся в BirdSocks. После проверки всех изменений обновите
+`BASE` до рассмотренного коммита TailSocks.
+
 ## Перед pull request
 - `./gradlew assembleDebug lintDebug -PlintNewApiOnly`. Приложение поддерживает API 24+.
 - Если меняли Go: `go test -ldflags=-checklinkname=0` для своих пакетов, запуск в `appctr/netbird_src`.

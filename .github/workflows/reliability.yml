@@ -1,0 +1,60 @@
+name: Reliability and upstream checks
+
+on:
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  soak:
+    name: SOCKS5 soak (10 minutes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go-env
+        with:
+          cache-name: test
+      - run: bash appctr/build.sh --prepare
+      - name: Check for leaks after repeated half-closed connections
+        working-directory: appctr/netbird_src
+        env:
+          BIRDSOCKS_SOAK_SECONDS: '600'
+        run: go test -ldflags=-checklinkname=0 -count=1 -run '^TestSOCKS5Soak$' -timeout=13m -v ./client/iface/netstack/
+
+  upstream:
+    name: Apply patches to latest stable NetBird
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/netbird_update.sh | tee -a "$GITHUB_STEP_SUMMARY"
+
+  tailsocks:
+    name: Compare shared Kotlin code with TailSocks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bropines/tailsocks
+          persist-credentials: false
+          path: tailsocks-ref
+          sparse-checkout: app/src/main/java/io/github/bropines/tailscaled
+      - run: python3 scripts/tailsocks_ui_diff.py --repo tailsocks-ref --check

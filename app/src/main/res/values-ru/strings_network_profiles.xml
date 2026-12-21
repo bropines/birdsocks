@@ -1,0 +1,37 @@
+<resources>
+    <string name="np_title">Профили сети</string>
+    <string name="np_desc">Выбор выходных узлов для Wi-Fi, мобильной сети и Ethernet по приоритету или задержке.</string>
+    <string name="np_connect">Подключитесь к NetBird, чтобы изменить профили этого аккаунта.</string>
+    <string name="np_current">Активный профиль: %1$s</string>
+    <string name="np_unmatched">Подходящего профиля нет. Выбор выходного узла не изменится.</string>
+    <string name="np_matching">Закрепите профиль для всех сетей или выберите автоматический режим. Сначала учитывается точное имя Wi-Fi, затем тип подключения, потом профиль для любой сети. При совпадении действует первый профиль.</string>
+    <string name="np_off">Выкл. · выбирать узел вручную</string>
+    <string name="np_auto">Автоматически по сети</string>
+    <string name="np_edit">Изменить профиль «%1$s»</string>
+    <string name="np_new">Новый профиль</string>
+    <string name="np_delete">Удалить профиль</string>
+    <string name="np_name">Название профиля</string>
+    <string name="np_network">Тип подключения</string>
+    <string name="np_any">Любая сеть</string>
+    <string name="np_wifi">Wi-Fi</string>
+    <string name="np_mobile">Мобильная сеть</string>
+    <string name="np_ethernet">Ethernet</string>
+    <string name="np_ssid">Имя Wi-Fi (SSID, необязательно)</string>
+    <string name="np_use_wifi">Подставить имя текущей сети Wi-Fi</string>
+    <string name="np_wifi_access">Для чтения имён Wi-Fi Android требует доступ к точному местоположению. Если имя скрыто, в том числе в фоне, учитывается только тип подключения. Оставьте поле пустым для всех сетей Wi-Fi.</string>
+    <string name="np_ssid_missing">Имя Wi-Fi недоступно. Проверьте подключение, разрешение и геолокацию на устройстве.</string>
+    <string name="np_exits">Разрешённые выходные узлы</string>
+    <string name="np_priority">Приоритет</string>
+    <string name="np_fastest">Задержка</string>
+    <string name="np_priority_hint">Выбирается первый доступный узел. Отметьте узлы в нужном порядке или переместите стрелками.</string>
+    <string name="np_fastest_hint">Из подключённых пиров выбирается пир с наименьшей задержкой. Узел сменится, если выигрыш составит не менее 20% и 10 мс или текущий узел отключится.</string>
+    <string name="np_empty">В этом аккаунте нет доступных выходных узлов.</string>
+    <string name="np_removed">%1$s (недоступен)</string>
+    <string name="np_up">Поднять %1$s выше</string>
+    <string name="np_kill">Блокировка без выходного узла</string>
+    <string name="np_kill_desc">Запретить прямой выход в интернет через BirdSocks, если нет доступного выходного узла. Автоматический переход на прямое соединение отключается.</string>
+    <string name="np_kill_warning">При сохранении работающий демон перезапустится. В этом режиме VPN запрашивает маршруты по умолчанию для IPv4 и IPv6. Защита действует только для трафика через BirdSocks. Исключения, обходные маршруты, другие VPN и трафик вне прокси не затрагиваются. При перезапуске и остановке защита прерывается. Для постоянной блокировки включите в Android «Постоянная VPN» и «Блокировать подключения без VPN». В режиме Root системная блокировка недоступна.</string>
+    <string name="np_manual_title">Выбирать выходной узел вручную?</string>
+    <string name="np_manual_desc">Для этого аккаунта включены профили сети. При ручном выборе профили этого аккаунта отключатся. Их можно снова включить в разделе «Настройки → Фоновая работа».</string>
+    <string name="np_manual_confirm">Выбирать вручную</string>
+</resources>

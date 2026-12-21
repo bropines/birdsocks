@@ -8,8 +8,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
@@ -53,6 +54,8 @@ import io.github.bropines.birdsocks.models.NbNsGroup
 import io.github.bropines.birdsocks.models.NbStatus
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
@@ -197,19 +200,11 @@ private fun askUdp(host: String, port: Int, name: String, type: Int = TYPE_A): D
     DnsResult.NoAnswer(e.message ?: e.javaClass.simpleName)
 }
 
-/** A and AAAA for [name] from [host]:[port], read as one answer. */
-private fun lookUp(host: String, port: Int, name: String): DnsResult {
-    val a = askUdp(host, port, name, TYPE_A)
-    val aaaa = askUdp(host, port, name, TYPE_AAAA)
-    return when {
-        a is DnsResult.Answer && aaaa is DnsResult.Answer -> DnsResult.Answer(
-            rcode = if (a.rcode == 0 || aaaa.rcode == 0) 0 else a.rcode,
-            records = (a.records + aaaa.records).distinct(),
-            millis = a.millis
-        )
-        a is DnsResult.Answer -> a
-        else -> aaaa
-    }
+/** Keep both verdicts and latencies. A partial failure is useful diagnostic information. */
+internal suspend fun <T> queryFamilies(query: suspend (Int) -> T): List<Pair<String, T>> = coroutineScope {
+    val v4 = async { query(TYPE_A) }
+    val v6 = async { query(TYPE_AAAA) }
+    listOf("A" to v4.await(), "AAAA" to v6.await())
 }
 
 /** host and port of a nameserver as NetBird lists it: 1.1.1.1:53, [2606:4700::1111]:53, or a bare address. */
@@ -321,6 +316,17 @@ class DnsActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DnsScreen(onBack: () -> Unit) {
+    val profile by NetbirdState.profile.collectAsStateOr { it.profile }
+    val daemon by NetbirdState.daemon.collectAsStateOr { it.daemon }
+    val status by NetbirdState.status.collectAsStateOr { it.status }
+    key(profile, daemon, status?.fullStatus?.localPeerState?.pubKey) {
+        DnsContent(onBack)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DnsContent(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
@@ -340,13 +346,14 @@ fun DnsScreen(onBack: () -> Unit) {
     var proxyOn by remember { mutableStateOf(GlobalSettings.isDnsProxyEnabled(context)) }
     var proxyAddress by remember { mutableStateOf(GlobalSettings.getDnsProxyAddress(context)) }
 
-    var proxyTest by remember { mutableStateOf<DnsResult?>(null) }
-    var proxyTesting by remember { mutableStateOf(false) }
+    var readFailed by remember { mutableStateOf(false) }
+    var proxyTest by remember(proxyAddress, proxyOn) { mutableStateOf<DnsResult?>(null) }
+    var proxyTesting by remember(proxyAddress, proxyOn) { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var lookup by remember { mutableStateOf<DnsResult?>(null) }
-    var looking by remember { mutableStateOf(false) }
-    var serverTests by remember { mutableStateOf<Map<String, DnsResult>>(emptyMap()) }
-    var serversTesting by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var lookup by remember(proxyAddress, proxyOn, query) { mutableStateOf<List<Pair<String, DnsResult>>?>(null) }
+    var looking by remember(proxyAddress, proxyOn) { mutableStateOf(false) }
+    var serverTests by remember(streamed?.fullStatus?.dnsServers) { mutableStateOf<Map<String, DnsResult>>(emptyMap()) }
+    var serversTesting by remember(streamed?.fullStatus?.dnsServers) { mutableStateOf<Set<String>>(emptySet()) }
     var table by remember { mutableStateOf(demo?.dnsTable) }
     var tableRead by remember { mutableStateOf(demo != null) }
     var recordFilter by rememberSaveable { mutableStateOf("") }
@@ -357,8 +364,9 @@ fun DnsScreen(onBack: () -> Unit) {
         if (!NetbirdState.isRunning) return
         scope.launch {
             if (manual) refreshing = true
-            runCatching { Netbird.status() }.onSuccess { polled = it }
-            runCatching { Netbird.config() }.onSuccess { config = it }
+            val statusResult = runCatching { Netbird.status() }.onSuccess { polled = it }
+            val configResult = runCatching { Netbird.config() }.onSuccess { config = it }
+            readFailed = statusResult.isFailure || configResult.isFailure
             table = Netbird.dnsTable(context)
             tableRead = true
             if (NetbirdState.profile.value == null) runCatching { Netbird.activeProfile() }.onSuccess { readProfile = it }
@@ -395,11 +403,13 @@ fun DnsScreen(onBack: () -> Unit) {
 
     fun runLookup() {
         val name = query.trim()
-        if (name.isEmpty()) return
+        if (name.isEmpty() || looking) return
         focusManager.clearFocus()
         looking = true
         scope.launch {
-            lookup = withContext(Dispatchers.IO) { lookUp(proxyHost, proxyPort, name) }
+            lookup = withContext(Dispatchers.IO) {
+                queryFamilies { type -> askUdp(proxyHost, proxyPort, name, type) }
+            }
             looking = false
         }
     }
@@ -425,12 +435,23 @@ fun DnsScreen(onBack: () -> Unit) {
                 onRefresh = { refresh(manual = true) },
                 modifier = Modifier.padding(padding).fillMaxSize()
             ) {
-                LazyColumn(
-                    Modifier.fillMaxSize().readableWidth(),
-                    state = rememberLazyListState(demo?.firstItem ?: 0),
+                val wide = rememberWindowLayout().listDetail
+                LazyVerticalStaggeredGrid(
+                    columns = StaggeredGridCells.Fixed(if (wide) 2 else 1),
+                    modifier = if (wide) Modifier.fillMaxSize() else Modifier.fillMaxSize().readableWidth(),
+                    state = rememberLazyStaggeredGridState(demo?.firstItem ?: 0),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalItemSpacing = 4.dp,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    if (readFailed) item {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                            Column(Modifier.padding(16.dp)) {
+                                Text(stringResource(R.string.dns_read_failed))
+                                TextButton(onClick = { refresh(manual = true) }) { Text(stringResource(R.string.update_retry)) }
+                            }
+                        }
+                    }
                     item {
                         SettingsCard(stringResource(R.string.nb_settings_dns_proxy)) {
                             if (!proxyOn) {
@@ -477,13 +498,13 @@ fun DnsScreen(onBack: () -> Unit) {
                                     shape = MaterialTheme.shapes.medium,
                                     modifier = Modifier.size(height = 40.dp, width = 50.dp)
                                 ) {
-                                    if (looking) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    if (looking) ButtonBusyIndicator(18.dp)
                                     else Icon(Icons.Default.Search, stringResource(R.string.dns_cd_query), modifier = Modifier.size(18.dp))
                                 }
                             }
-                            lookup?.let { result ->
+                            lookup?.forEach { (type, result) ->
                                 Spacer(Modifier.height(12.dp))
-                                LookupResult(result)
+                                LookupResult(type, result)
                             }
                         }
                     }
@@ -600,7 +621,7 @@ private fun TestButton(busy: Boolean, onClick: () -> Unit) {
         modifier = Modifier.height(36.dp)
     ) {
         if (busy) {
-            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+            ButtonBusyIndicator(14.dp, color = LocalContentColor.current)
         } else {
             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
@@ -675,7 +696,7 @@ private fun rcodeText(rcode: Int): String = when (rcode) {
 
 /** The verdict, then each record on its own line. */
 @Composable
-private fun LookupResult(result: DnsResult) {
+private fun LookupResult(type: String, result: DnsResult) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.small,
@@ -683,6 +704,7 @@ private fun LookupResult(result: DnsResult) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(type, style = MaterialTheme.typography.labelLarge)
             DnsResultLine(result, withRecords = false)
             if (result is DnsResult.Answer) result.records.forEach { r ->
                 Row {
@@ -836,7 +858,7 @@ private fun NameserverGroup(
                         Icon(Icons.Default.ContentCopy, stringResource(R.string.action_copy), modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.outline)
                     }
                     IconButton(onClick = { onTest(key, server, name) }, enabled = key !in testing, modifier = Modifier.size(32.dp)) {
-                        if (key in testing) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        if (key in testing) ButtonBusyIndicator(16.dp)
                         else Icon(Icons.Default.PlayArrow, stringResource(R.string.dns_cd_test_server), tint = MaterialTheme.colorScheme.primary)
                     }
                 }

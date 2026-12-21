@@ -89,7 +89,7 @@ internal fun AppIconRow() {
         )
     ) {
         ListItem(
-            supportingContent = { HelpText(stringResource(R.string.icon_note), expanded = help, tapToExpand = false) },
+            supportingContent = { HelpText(stringResource(R.string.icon_note), expanded = help, inClickableRow = true) },
             leadingContent = { AppIconImage(current, 40.dp) },
             trailingContent = { Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent)

@@ -11,11 +11,80 @@ cd "$(dirname "$0")/.."
 [ -d netbird_orig ] && [ -d netbird_src ] || { echo "netbird_orig and netbird_src are needed: run build.sh first" >&2; exit 1; }
 find netbird_src \( -name "*.orig" -o -name "*.rej" \) -delete 2>/dev/null || true
 
+# Patches 04 and 05 already edit the engine and daemon API. Rebuild that
+# baseline in isolation so the Rosenpass delta applies *after* them. Preserve
+# the original hunks for those shared files when regenerating 04 and 05.
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+for file in client/proto/{daemon.proto,daemon.pb.go} client/internal/engine.go; do
+    mkdir -p "$stage/$(dirname "$file")"
+    cp "netbird_orig/$file" "$stage/$file"
+done
+for base in patches/04-daemon-network-events.patch patches/05-engine-android-hooks.patch; do
+    awk '/^--- netbird_orig\// {keep=($2 ~ /\/(daemon.proto|daemon.pb.go|engine.go)$/)} keep' "$base" |
+        patch --silent -p1 --batch -F0 -d "$stage"
+done
+# prepare.sh adds this local replacement after the pinned patches apply.
+awk '/^replace cunicu[.]li\/go-rosenpass => [.][.]\/rosenpass_src$/ {exit}
+     {if(NR>1) print prev; prev=$0}
+     END {if(prev!="") print prev}' netbird_src/go.mod > "$stage/go.mod"
+
+# Keep the optional guard isolated from the patches it builds upon.
+# Reconstruct the state of shared files just before patch 15.
+guard_files=(
+    client/internal/engine_rosenpass_netstack_test.go
+    client/internal/rosenpass/guard.go
+    client/internal/rosenpass/guard_test.go
+    client/iface/netstack/vpn_guard_test.go
+    client/iface/netstack/dnsproxy.go
+    client/iface/netstack/dns_guard_test.go
+    client/internal/engine.go
+    client/internal/connect.go
+    client/internal/profilemanager/config.go
+    client/internal/profilemanager/birdsocks_guard_test.go
+    client/internal/peer/conn.go
+    client/internal/peer/conn_rosenpass_test.go
+    client/internal/peer/worker_relay.go
+    client/internal/rosenpass/manager_reconnect_test.go
+    client/internal/peer/status.go
+    client/internal/peer/birdsocks_guard_test.go
+    client/internal/rosenpass/manager.go
+    client/internal/rosenpass/netbird_handler.go
+    client/iface/netstack/vpn_split.go
+    client/iface/netstack/vpn_other.go
+    client/status/status.go
+    client/server/server.go
+    client/proto/daemon.proto
+    client/proto/daemon.pb.go
+)
+guard_base="$stage/pre-guard"
+mkdir -p "$guard_base"
+for file in "${guard_files[@]}"; do
+    mkdir -p "$guard_base/$(dirname "$file")"
+    if [[ -f netbird_orig/$file ]]; then cp "netbird_orig/$file" "$guard_base/$file"; fi
+done
+printf '%s\n' "${guard_files[@]}" > "$stage/guard-files"
+for base in patches/{0[1-9],1[0-4]}-*.patch; do
+    awk 'NR==FNR {files["netbird_orig/" $0]=1; next}
+         /^--- netbird_orig\// {keep=($2 in files)} keep' "$stage/guard-files" "$base" > "$stage/hunks"
+    if [[ -s "$stage/hunks" ]]; then patch --silent -p1 --batch -F0 -d "$guard_base" < "$stage/hunks"; fi
+done
+
 make_patch() {
     local out="patches/$1"; shift
     : > "$out"
     for f in "$@"; do
-        diff -uN --label "netbird_orig/$f" --label "netbird_src/$f" "netbird_orig/$f" "netbird_src/$f" >> "$out" || true
+        local before="netbird_orig/$f" after="netbird_src/$f"
+        if [[ -f "$stage/$f" ]]; then
+            if [[ "$out" == patches/13-* || "$out" == patches/14-* ]]; then before="$stage/$f"; else after="$stage/$f"; fi
+        fi
+        if [[ "$out" == patches/15-* ]]; then
+            before="$guard_base/$f"
+            after="netbird_src/$f"
+        elif [[ "$after" == netbird_src/* && -f "$guard_base/$f" ]]; then
+            after="$guard_base/$f"
+        fi
+        diff -uN --label "netbird_orig/$f" --label "netbird_src/$f" "$before" "$after" >> "$out" || [[ $? == 1 ]]
     done
     if [ ! -s "$out" ]; then
         echo "❌ $out came out empty: its files are unchanged" >&2
@@ -34,6 +103,16 @@ make_patch() {
 make_patch 01-socks5-birdsocks.patch \
     client/iface/netstack/env.go \
     client/iface/netstack/proxy.go \
+    client/iface/netstack/monitor.go \
+    client/iface/netstack/monitor_test.go \
+    client/iface/netstack/inspect_linux.go \
+    client/iface/netstack/inspect_linux_test.go \
+    client/iface/netstack/exit_check_linux.go \
+    client/iface/netstack/exit_check_linux_test.go \
+    client/iface/netstack/proxy_policy.go \
+    client/iface/netstack/proxy_policy_test.go \
+    client/iface/netstack/http_connect.go \
+    client/iface/netstack/proxy_soak_test.go \
     client/iface/netstack/proxy_test.go \
     client/iface/netstack/connect.go \
     client/iface/netstack/tun.go \
@@ -78,8 +157,13 @@ make_patch 03-android-interfaces.patch \
 # Network events in the daemon: NetBird's mobile bindings report network
 # switches to the client, the daemon had no way to receive them, and netstack
 # mode runs no monitor. The app signals birdsocksd, which calls these.
+# ListNetworks also reports every candidate peer for exit-node selection.
+# Regenerate daemon.pb.go with protoc 33.1 and protoc-gen-go 1.36.6.
 make_patch 04-daemon-network-events.patch \
-    client/server/server.go
+    client/server/server.go \
+    client/server/network.go \
+    client/proto/daemon.proto \
+    client/proto/daemon.pb.go
 
 # The engine's Android-side hooks: its interface prefixes listed through anet
 # (patch 03's package), and its search domains handed to the proxies, which
@@ -143,3 +227,36 @@ make_patch 09-native-vpn.patch \
     client/iface/netstack/vpn_other.go \
     client/iface/netstack/vpn_test.go \
     client/firewall/uspfilter/filter.go
+
+# Avoid unavailable Android kernel probes and keep sensitive data out of logs.
+make_patch 10-android-diagnostics.patch \
+    client/internal/stdnet/wgdetector.go \
+    client/internal/ipcauth/authz_gate.go \
+    client/server/debug.go
+
+# Keep the daemon and bridge on the networking dependencies used by TailSocks.
+make_patch 11-network-dependencies.patch go.mod go.sum
+
+# Validate peer keys through the error-returning API before NaCl precomputation.
+make_patch 12-netbird-box-compat.patch encryption/encryption.go encryption/loworder_test.go
+
+# Android overlay transport and engine lifecycle. The dependency itself is
+# patched separately in appctr/rosenpass. Regenerate protobufs as in patch 04.
+make_patch 13-rosenpass-netstack.patch \
+    client/internal/engine.go \
+    client/internal/engine_rosenpass_netstack_test.go \
+    client/internal/rosenpass/manager.go \
+    client/internal/rosenpass/manager_netstack_test.go
+
+make_patch 14-rosenpass-status.patch \
+    client/internal/rosenpass/netbird_handler.go \
+    client/internal/rosenpass/birdsocks_status.go \
+    client/internal/rosenpass/birdsocks_status_test.go \
+    client/internal/peer/birdsocks_rosenpass.go \
+    client/internal/peer/birdsocks_rosenpass_test.go \
+    client/internal/peer/status.go \
+    client/status/status.go \
+    client/proto/daemon.proto \
+    client/proto/daemon.pb.go
+
+make_patch 15-rosenpass-guard.patch "${guard_files[@]}"

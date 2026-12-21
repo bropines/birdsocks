@@ -1,0 +1,12 @@
+<resources>
+    <string name="rp_guard_title">Block traffic until the key is confirmed</string>
+    <string name="rp_guard_help">Require a confirmed WireGuard session with each NetBird peer.</string>
+    <string name="rp_guard_mode">Rosenpass · Strict · Blocking enabled</string>
+    <string name="rp_guard_limits">Until WireGuard confirms a session, BirdSocks blocks user traffic to and from that peer. Routes through the peer are unavailable. This only covers NetBird traffic on this device. Direct connections outside NetBird are unaffected. A standard Windows client at the other end may start sending earlier. If the server requires ML-KEM, the connection will stop.</string>
+    <string name="rp_guard_allowed">Traffic allowed</string>
+    <string name="rp_guard_allowed_detail">WireGuard allows user traffic through this peer. During rotation the new key may still be awaiting confirmation.</string>
+    <string name="rp_guard_blocked">Traffic blocked</string>
+    <string name="rp_guard_blocked_detail">Waiting for a confirmed WireGuard session. This peer and its routes are unavailable.</string>
+    <string name="rp_guard_summary">Traffic allowed · %1$d/%2$d peers</string>
+    <string name="rp_guard_rotation">%1$s · Rotating %2$d</string>
+</resources>

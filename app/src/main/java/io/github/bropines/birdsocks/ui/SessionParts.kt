@@ -50,7 +50,7 @@ fun SessionRow(expiresAt: String) {
             },
             trailingContent = {
                 if (extend is io.github.bropines.birdsocks.core.ExtendFlow.State.Working || extend is io.github.bropines.birdsocks.core.ExtendFlow.State.Browser) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    ButtonBusyIndicator(20.dp)
                 } else Icon(Icons.Default.Refresh, stringResource(R.string.nb_session_extend))
             },
             colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)

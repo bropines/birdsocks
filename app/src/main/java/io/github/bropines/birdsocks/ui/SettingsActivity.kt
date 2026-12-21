@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -52,23 +53,24 @@ private data class SettingsCategory(
     val id: String,
     @param:StringRes val titleRes: Int,
     @param:StringRes val descRes: Int,
-    val icon: ImageVector
+    val icon: ImageVector,
+    val cards: Int = 1,
 )
 
 /** The hub, in order. Tunnel mode sits after the account, as in TailSocks, once it exists. */
 private val settingsCategories = listOfNotNull(
-    SettingsCategory(SettingsSections.APPEARANCE, R.string.settings_cat_appearance, R.string.settings_cat_appearance_desc, Icons.Default.Palette),
-    SettingsCategory(SettingsSections.ACCOUNT, R.string.settings_cat_account, R.string.settings_cat_account_desc, Icons.Default.AccountCircle),
+    SettingsCategory(SettingsSections.APPEARANCE, R.string.settings_cat_appearance, R.string.settings_cat_appearance_desc, Icons.Default.Palette, cards = 3),
+    SettingsCategory(SettingsSections.ACCOUNT, R.string.settings_cat_account, R.string.settings_cat_account_desc, Icons.Default.AccountCircle, cards = 2),
     SettingsCategory(SettingsSections.TUNNEL, R.string.settings_cat_tunnel, R.string.settings_cat_tunnel_desc, Icons.Default.VpnLock)
         .takeIf { TunnelSection.AVAILABLE },
-    SettingsCategory(SettingsSections.PROXIES, R.string.settings_cat_proxies, R.string.settings_cat_proxies_desc, Icons.Default.Lan),
-    SettingsCategory(SettingsSections.DNS, R.string.settings_cat_dns, R.string.settings_cat_dns_desc, Icons.Default.Dns),
-    SettingsCategory(SettingsSections.ACCESS, R.string.settings_cat_access, R.string.settings_cat_access_desc, Icons.Default.Shield),
-    SettingsCategory(SettingsSections.CONNECTION, R.string.settings_cat_connection, R.string.settings_cat_connection_desc, Icons.Default.Cable),
+    SettingsCategory(SettingsSections.PROXIES, R.string.settings_cat_proxies, R.string.settings_cat_proxies_desc, Icons.Default.Lan, cards = 3),
+    SettingsCategory(SettingsSections.DNS, R.string.settings_cat_dns, R.string.settings_cat_dns_desc, Icons.Default.Dns, cards = 3),
+    SettingsCategory(SettingsSections.ACCESS, R.string.settings_cat_access, R.string.settings_cat_access_desc, Icons.Default.Shield, cards = 2),
+    SettingsCategory(SettingsSections.CONNECTION, R.string.settings_cat_connection, R.string.settings_cat_connection_desc, Icons.Default.Cable, cards = 3),
     SettingsCategory(SettingsSections.BACKGROUND, R.string.settings_cat_background, R.string.settings_cat_background_desc, Icons.Default.Bolt),
     SettingsCategory(SettingsSections.BACKUP, R.string.settings_cat_backup, R.string.settings_cat_backup_desc, Icons.Default.SettingsBackupRestore),
     SettingsCategory(SettingsSections.AUTOMATION, R.string.settings_cat_automation, R.string.settings_cat_automation_desc, Icons.Default.SmartButton),
-    SettingsCategory(SettingsSections.DIAGNOSTICS, R.string.settings_cat_diagnostics, R.string.settings_cat_diagnostics_desc, Icons.Default.BugReport),
+    SettingsCategory(SettingsSections.DIAGNOSTICS, R.string.settings_cat_diagnostics, R.string.settings_cat_diagnostics_desc, Icons.Default.BugReport, cards = 2),
     SettingsCategory(SettingsSections.ABOUT, R.string.nb_settings_about, R.string.settings_cat_about_desc, Icons.Default.Info)
 )
 
@@ -167,18 +169,17 @@ fun SettingsScreen(onBack: () -> Unit, appearance: Appearance, initialSection: S
 
     // The profile's settings, from the daemon; null until it answers, and read
     // again when the account sheet switches profiles.
-    var config by remember { mutableStateOf(demo?.config) }
+    var config by remember(running, profile) { mutableStateOf(demo?.config) }
     LaunchedEffect(running, profile) {
         if (demo != null) return@LaunchedEffect
-        config = if (running) runCatching { Netbird.config() }.getOrNull() else null
+        config = if (running && profile != null) runCatching { Netbird.config(profile) }.getOrNull() else null
     }
     val setConfig: (JsonObjectBuilder.() -> Unit) -> Unit = { fields ->
         scope.launch {
             runCatching {
-                Netbird.setConfig(fields)
-                config = Netbird.config()
-                // Saved to the profile; the engine reads it when it connects.
-                Netbird.reconnect()
+                val changed = context.getString(R.string.route_account_changed)
+                Netbird.updateConfig(checkNotNull(profile) { changed },
+                    status?.fullStatus?.localPeerState?.pubKey, changed, fields) { config = it }
             }.onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
         }
     }
@@ -209,6 +210,9 @@ fun SettingsScreen(onBack: () -> Unit, appearance: Appearance, initialSection: S
     // the right pane does, so it is not shown twice.
     // live: whether this copy is the one in use, not one fading out or lying under a
     // back gesture. Only that one takes Back for the search and marks a searched row.
+    // Register the file pickers once, outside animated or adaptive section copies.
+    val backupActions = rememberBackupActions(env)
+    val window = rememberWindowLayout()
     val settingsSurface: @Composable (String?, Boolean, Boolean, Boolean) -> Unit = { section, backable, banner, live ->
         val openCategory = settingsCategories.firstOrNull { it.id == section }
         Scaffold(
@@ -241,7 +245,7 @@ fun SettingsScreen(onBack: () -> Unit, appearance: Appearance, initialSection: S
                 ReadableWidth {
                     LazyColumn(
                         state = hubState,
-                        modifier = Modifier.padding(padding).fillMaxSize(),
+                        modifier = Modifier.padding(padding).fillMaxSize().tvScrollPastStops(hubState),
                         contentPadding = PaddingValues(16.dp)
                     ) {
                         if (banner && restartNeeded) item(key = "restart") { RestartBanner { restartNeeded = false } }
@@ -264,18 +268,14 @@ fun SettingsScreen(onBack: () -> Unit, appearance: Appearance, initialSection: S
                 LaunchedEffect(sectionScroll, section) {
                     snapshotFlow { sectionScroll.value }.collect { sectionAnchors[section] = it }
                 }
-                ReadableWidth {
-                    Column(
-                        modifier = Modifier
-                            .padding(padding)
-                            .fillMaxSize()
-                            .verticalScroll(sectionScroll)
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (banner && restartNeeded) RestartBanner { restartNeeded = false }
-                        // The row a search result was opened on is found by the rows of this section (settingAnchor).
-                        SettingsRowTarget(search, section, live) {
+                SettingsCards(
+                    window = window,
+                    cardCount = openCategory?.cards ?: 1,
+                    padding = padding,
+                    scroll = sectionScroll,
+                    banner = { if (banner && restartNeeded) RestartBanner { restartNeeded = false } },
+                ) {
+                    SettingsRowTarget(search, section, live) {
                         when (section) {
                             SettingsSections.APPEARANCE -> AppearanceSection(appearance)
                             SettingsSections.ACCOUNT -> AccountSection(env)
@@ -286,13 +286,11 @@ fun SettingsScreen(onBack: () -> Unit, appearance: Appearance, initialSection: S
                             SettingsSections.ACCESS -> AccessSection(env)
                             SettingsSections.CONNECTION -> ConnectionSection(env)
                             SettingsSections.BACKGROUND -> BackgroundSection()
-                            SettingsSections.BACKUP -> BackupSection(env)
+                            SettingsSections.BACKUP -> BackupSection(backupActions)
                             SettingsSections.AUTOMATION -> AutomationSection()
                             SettingsSections.DIAGNOSTICS -> DiagnosticsSection(env)
                             SettingsSections.ABOUT -> AboutSection(env)
                         }
-                        }
-                        Spacer(Modifier.height(20.dp))
                     }
                 }
             }
@@ -304,21 +302,21 @@ fun SettingsScreen(onBack: () -> Unit, appearance: Appearance, initialSection: S
     // lambda and so cannot reach `MaterialTheme` itself.
     val sectionFadeSpec: FiniteAnimationSpec<Float> = MaterialTheme.motionScheme.defaultEffectsSpec()
 
-    // Wide windows — a tablet, a phone on its side — show the hub and a section at
+    // Wide tablet windows show the hub and a section at
     // once: the list stays put and the right side follows it. Nothing to push or pop
     // there, so none of the transition or predictive-back machinery is involved; back
     // simply leaves, as it does from the hub. A foldable held open like a book gets
     // the two panes on its two halves whatever its width, with the hinge as the divider.
-    val fold = rememberFold()
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        if (maxWidth >= 840.dp || fold is Fold.Vertical) {
+    val fold = window.fold
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (window.listDetail) {
             val shown = openSection ?: settingsCategories.first().id
             Row(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 if (fold is Fold.Vertical) {
                     Box(modifier = Modifier.width(fold.start).fillMaxHeight()) { settingsSurface(null, true, false, true) }
                     Spacer(modifier = Modifier.width(fold.end - fold.start))
                 } else {
-                    Box(modifier = Modifier.width(340.dp).fillMaxHeight()) { settingsSurface(null, true, false, true) }
+                    Box(modifier = Modifier.width(window.listPaneWidth).fillMaxHeight()) { settingsSurface(null, true, false, true) }
                     VerticalDivider()
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) { settingsSurface(shown, false, true, true) }
@@ -388,6 +386,36 @@ private fun RestartBanner(onRestart: () -> Unit) {
                 onRestart()
                 NetbirdService.restart(context)
             }) { Text(stringResource(R.string.nb_settings_restart)) }
+        }
+    }
+}
+
+/** Keep the restart notice full width. Only independent groups of cards share a row. */
+@Composable
+private fun SettingsCards(
+    window: WindowLayout,
+    cardCount: Int,
+    padding: PaddingValues,
+    scroll: ScrollState,
+    banner: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+        val columns = window.multiColumn && cardCount >= (if (window.listDetail) 2 else 3) &&
+            columnsFor(maxWidth - window.margin * 2, 360.dp, maxColumns = 2) == 2
+        Column(
+            modifier = Modifier
+                .then(if (columns) Modifier else Modifier.widthIn(max = ReadableContentWidth))
+                .fillMaxSize()
+                .tvScrollPastStops(scroll)
+                .verticalScroll(scroll)
+                .padding(horizontal = window.margin, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            banner()
+            if (columns) CardColumns(minColumnWidth = 360.dp, maxColumns = 2, content = content)
+            else content()
+            Spacer(Modifier.height(20.dp))
         }
     }
 }

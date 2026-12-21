@@ -1,0 +1,37 @@
+<resources>
+    <string name="np_title">Network profiles</string>
+    <string name="np_desc">Choose exit nodes for Wi-Fi, mobile data and Ethernet by priority or latency.</string>
+    <string name="np_connect">Connect to NetBird to edit profiles for this account.</string>
+    <string name="np_current">Active profile: %1$s</string>
+    <string name="np_unmatched">No matching profile. The current exit selection stays in place.</string>
+    <string name="np_matching">Select a profile to pin it on every network. Automatic prefers an exact Wi-Fi name, then the network type, then any network. The first match wins.</string>
+    <string name="np_off">Off · keep manual selection</string>
+    <string name="np_auto">Automatic by network</string>
+    <string name="np_edit">Edit %1$s</string>
+    <string name="np_new">New profile</string>
+    <string name="np_delete">Delete profile</string>
+    <string name="np_name">Profile name</string>
+    <string name="np_network">Match on</string>
+    <string name="np_any">Any network</string>
+    <string name="np_wifi">Wi-Fi</string>
+    <string name="np_mobile">Mobile data</string>
+    <string name="np_ethernet">Ethernet</string>
+    <string name="np_ssid">Wi-Fi name (SSID, optional)</string>
+    <string name="np_use_wifi">Use current Wi-Fi name</string>
+    <string name="np_wifi_access">Android requires precise location access to read Wi-Fi names. If the name is hidden, including in the background, only network type can match. Leave blank for all Wi-Fi networks.</string>
+    <string name="np_ssid_missing">Wi-Fi name unavailable. Check location permission, location services and your connection.</string>
+    <string name="np_exits">Allowed exit nodes</string>
+    <string name="np_priority">Priority</string>
+    <string name="np_fastest">Latency</string>
+    <string name="np_priority_hint">The first available exit wins. Select in order of preference or use the arrows to reorder.</string>
+    <string name="np_fastest_hint">Choose the lowest latency among connected peers. Switch only for an improvement of at least 20% and 10 ms, or when the current exit goes offline.</string>
+    <string name="np_empty">No exit nodes offered for this account.</string>
+    <string name="np_removed">%1$s (unavailable)</string>
+    <string name="np_up">Move %1$s up</string>
+    <string name="np_kill">Exit node kill switch</string>
+    <string name="np_kill_desc">Block direct internet access through BirdSocks when no exit is available. Overrides automatic direct fallback.</string>
+    <string name="np_kill_warning">Saving restarts the running daemon. While enabled, VPN requests both IPv4 and IPv6 default routes. Only traffic routed through BirdSocks is protected. Excluded apps, bypassed routes, other VPNs and traffic outside the proxy are unaffected. Protection stops during restart or shutdown. For continuous blocking, use Android Always-on VPN with “Block connections without VPN”. Root mode cannot provide Android lockdown.</string>
+    <string name="np_manual_title">Switch to manual exit selection?</string>
+    <string name="np_manual_desc">Network profiles are enabled for this account. Switching to manual selection turns profiles off for this account. You can turn them back on in Settings → Background.</string>
+    <string name="np_manual_confirm">Switch to manual</string>
+</resources>

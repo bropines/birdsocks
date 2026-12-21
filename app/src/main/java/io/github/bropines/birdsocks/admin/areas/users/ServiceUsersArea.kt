@@ -141,6 +141,7 @@ private fun ServiceUserSheet(host: AdminHost, user: ApiUser, all: List<ApiUser>,
     val canUpdate = host.can(Capabilities.USERS, Op.UPDATE) && !host.changeBusy
     val groupOptions = MemberOptions.groups(host.data.items(AdminKeys.GROUPS), includeAll = false)
     AdminDetailSheet(
+        paneKey = user.id,
         title = UserChanges.displayName(user),
         subtitle = stringResource(R.string.admin_svc_subtitle),
         onDismiss = onDismiss,

@@ -1,0 +1,14 @@
+<resources>
+    <string name="route_tun_root">Root mode is selected. Switch to VPN mode on the device first.</string>
+    <string name="route_bad_proxy">Check the proxy address, port and credentials in Settings.</string>
+    <string name="route_account_changed">The connection changed. Try again.</string>
+    <string name="route_profile_active">Network profiles are enabled. Confirm manual selection in BirdSocks.</string>
+    <string name="route_unavailable">This exit node is no longer available.</string>
+    <string name="route_load_failed">Could not refresh routes. The list may be out of date.</string>
+    <string name="route_disconnected">Connect to NetBird to see routes.</string>
+    <string name="dns_read_failed">Could not refresh DNS settings or status.</string>
+    <string name="expose_share_failed">Could not open the share menu.</string>
+    <string name="expose_check_local">Check 127.0.0.1:%1$d</string>
+    <string name="expose_local_open">Local TCP service is listening</string>
+    <string name="expose_local_closed">Local TCP service is unreachable</string>
+</resources>

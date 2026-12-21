@@ -20,7 +20,7 @@ data class HttpRequest(
     val body: String? = null,
 ) {
     /** Never the headers: one of them is the credential. */
-    override fun toString(): String = "$method ${url.substringBefore('?')}"
+    override fun toString(): String = method
 }
 
 class HttpResponse(val status: Int, val body: String, headers: Map<String, String> = emptyMap()) {
@@ -132,8 +132,8 @@ class OkHttpTransport(route: ProxyRoute, timeoutSec: Long = 20) : HttpTransport 
             .build()
         return try {
             client.newCall(okRequest).execute().use { resp ->
-                // Method, path and status only: never a header, a query or a body.
-                runCatching { appctr.Appctr.logAndroid("DEBUG", "ADMIN", "${request.method} ${okRequest.url.encodedPath} → ${resp.code}") }
+                // Resource paths can contain account and token IDs.
+                runCatching { appctr.Appctr.logAndroid("DEBUG", "ADMIN", "${request.method} → ${resp.code}") }
                 HttpResponse(resp.code, resp.body?.string().orEmpty(), resp.headers.toMultimap().mapValues { it.value.firstOrNull().orEmpty() })
             }
         } catch (e: IOException) {

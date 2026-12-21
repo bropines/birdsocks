@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 320 × 180 at xhdpi. Use the same Hop foreground as the default phone launcher. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="160dp" android:height="90dp" android:gravity="fill">
+        <shape android:shape="rectangle">
+            <size android:width="160dp" android:height="90dp" />
+            <solid android:color="#FFF7F4F1" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/ic_launcher_hop_r5light_foreground"
+        android:gravity="left|center_vertical" android:width="78dp" android:height="78dp" />
+    <item android:drawable="@drawable/tv_wordmark" android:gravity="right|center_vertical"
+        android:right="10dp" android:width="86dp" android:height="20dp" />
+</layer-list>

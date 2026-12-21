@@ -6,6 +6,8 @@
     <string name="tap_to_start">Нажмите для запуска</string>
 
     <!-- Logs -->
+    <string name="logs_more">Ещё действия</string>
+    <string name="logs_jump_new">Новых: %1$d</string>
     <string name="logs_title">Логи</string>
     <string name="logs_copied">Логи скопированы в буфер обмена</string>
 
@@ -108,4 +110,9 @@
     <string name="main_status_action_start">Запустить</string>
     <string name="help_expand">Показать полностью</string>
     <string name="help_collapse">Свернуть</string>
+    <string name="logs_retry">Не удалось сохранить. Выберите файл ещё раз.</string>
+    <string name="logs_clear_failed">Часть файлов журнала не удалось очистить.</string>
+    <string name="logs_warning">В логах могут быть адреса, имена и другие личные данные. Проверьте их перед отправкой.</string>
+    <string name="logs_filtered">По фильтру (%1$d)</string>
+    <string name="logs_everything">Все (%1$d)</string>
 </resources>

@@ -1,0 +1,620 @@
+--- netbird_orig/client/internal/rosenpass/netbird_handler.go
++++ netbird_src/client/internal/rosenpass/netbird_handler.go
+@@ -2,6 +2,7 @@
+ 
+ import (
+ 	"sync"
++	"time"
+ 
+ 	rp "cunicu.li/go-rosenpass"
+ 	log "github.com/sirupsen/logrus"
+@@ -21,6 +22,7 @@
+ 	// initialized is true once a completed exchange has set a
+ 	// Rosenpass-managed PSK for this peer.
+ 	initialized bool
++	installedAt time.Time
+ 	// chainKey is the key output by the last completed exchange, advanced by
+ 	// one ratchet step on expiry. Nil until the first exchange completes and
+ 	// after the peer has fallen back to the rendezvous key.
+@@ -30,8 +32,10 @@
+ }
+ 
+ type NetbirdHandler struct {
+-	mu    sync.Mutex
+-	iface PresharedKeySetter
++	mu     sync.Mutex
++	active bool
++	report peerReporter
++	iface  PresharedKeySetter
+ 	// preSharedKey is the account-level preshared key, used as the rendezvous
+ 	// key when set. Nil means the deterministic seed key is used instead.
+ 	preSharedKey *[32]byte
+@@ -75,6 +79,9 @@
+ func (h *NetbirdHandler) RemovePeer(pid rp.PeerID) {
+ 	h.mu.Lock()
+ 	defer h.mu.Unlock()
++	if p := h.peers[pid]; p != nil {
++		h.recordLocked(p, "")
++	}
+ 	delete(h.peers, pid)
+ }
+ 
+@@ -100,16 +107,19 @@
+ 		return
+ 	}
+ 	if peer.expiries > 0 {
+-		log.Infof("rosenpass exchange completed for peer %s after %d expired renewals", wgtypes.Key(peer.PublicKey), peer.expiries)
++		log.Infof("rosenpass exchange completed after %d expired renewals", peer.expiries)
+ 	}
+ 	// chainKey tracks the shared exchange output regardless of the local write
+ 	// outcome, so both ends still converge on the next expiry.
+ 	peer.chainKey = &psk
+ 	peer.expiries = 0
+ 	if !h.applyKeyLocked(pid, psk, peer.initialized) {
++		h.recordLocked(peer, "failed")
+ 		return
+ 	}
+ 	peer.initialized = true
++	peer.installedAt = time.Now()
++	h.recordLocked(peer, "installed")
+ }
+ 
+ // HandshakeExpired replaces the expired key. The renewal exchange runs over
+@@ -128,10 +138,11 @@
+ 	}
+ 
+ 	peer.expiries++
++	h.recordLocked(peer, "expired")
+ 
+ 	var psk wgtypes.Key
+ 	if peer.chainKey != nil && peer.expiries == 1 {
+-		log.Infof("rosenpass key for peer %s expired without renewal, advancing to ratcheted key", wgtypes.Key(peer.PublicKey))
++		log.Info("rosenpass key expired without renewal, advancing to ratcheted key")
+ 		psk = RatchetKey(*peer.chainKey)
+ 		peer.chainKey = &psk
+ 	} else {
+@@ -140,16 +151,19 @@
+ 			// Fail closed: without a rendezvous key the expired key must
+ 			// still be rotated out, even if the replacement is unusable.
+ 			log.Errorf("failed to derive rendezvous key, replacing expired key with a random one: %v", err)
++			h.recordLocked(peer, "failed")
+ 			h.applyRandomKeyLocked(pid)
+ 			return
+ 		}
+-		log.Warnf("rosenpass key for peer %s expired %d times without renewal, falling back to the rendezvous key", wgtypes.Key(peer.PublicKey), peer.expiries)
++		log.Warnf("rosenpass key expired %d times without renewal, falling back to the rendezvous key", peer.expiries)
+ 		psk = rendezvous
+ 		peer.chainKey = nil
+ 		peer.initialized = false
+ 	}
+ 
+-	h.applyKeyLocked(pid, psk, true)
++	if !h.applyKeyLocked(pid, psk, true) {
++		h.recordLocked(peer, "failed")
++	}
+ }
+ 
+ // rendezvousKey returns the key both ends converge on without communication:
+--- netbird_orig/client/internal/rosenpass/birdsocks_status.go
++++ netbird_src/client/internal/rosenpass/birdsocks_status.go
+@@ -0,0 +1,49 @@
++package rosenpass
++
++import (
++	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
++	"time"
++)
++
++// The engine owns its recorder. Never retain a global pointer across profiles.
++type peerReporter func(string, string, time.Time)
++
++func (m *Manager) AttachStatus(report peerReporter) {
++	m.lock.Lock()
++	defer m.lock.Unlock()
++	if h := m.rpWgHandler; h != nil {
++		h.mu.Lock()
++		defer h.mu.Unlock()
++		if h.active {
++			h.report = report
++		}
++	}
++}
++
++func (h *NetbirdHandler) publishStatus() {
++	if h == nil {
++		return
++	}
++	h.mu.Lock()
++	defer h.mu.Unlock()
++	h.active = true
++}
++
++func (h *NetbirdHandler) recordLocked(p *wireGuardPeer, stage string) {
++	if h.report != nil && h.active {
++		h.report(wgtypes.Key(p.PublicKey).String(), stage, p.installedAt)
++	}
++}
++
++func (h *NetbirdHandler) clearStatus() {
++	if h == nil {
++		return
++	}
++	h.mu.Lock()
++	defer h.mu.Unlock()
++	for _, p := range h.peers {
++		h.recordLocked(p, "")
++	}
++	h.active = false
++	h.report = nil
++}
+--- netbird_orig/client/internal/rosenpass/birdsocks_status_test.go
++++ netbird_src/client/internal/rosenpass/birdsocks_status_test.go
+@@ -0,0 +1,38 @@
++package rosenpass
++
++import (
++	rp "cunicu.li/go-rosenpass"
++	"errors"
++	"github.com/stretchr/testify/require"
++	"testing"
++	"time"
++)
++
++func TestBirdSocksKeyLifecycle(t *testing.T) {
++	l := newHandlerTestLink(t, nil)
++	h := l.handlerA
++	var stages []string
++	var last time.Time
++	h.publishStatus()
++	m := &Manager{rpWgHandler: h}
++	m.AttachStatus(func(key, stage string, at time.Time) {
++		require.Equal(t, l.wgKeyB.String(), key)
++		if stage == "installed" {
++			require.False(t, at.IsZero())
++			last = at
++		} else if stage != "" {
++			require.Equal(t, last, at)
++		}
++		stages = append(stages, stage)
++	})
++	l.ifaceA.err = errors.New("write failed")
++	h.HandshakeCompleted(l.pidB, rp.Key{1})
++	l.ifaceA.err = nil
++	h.HandshakeCompleted(l.pidB, rp.Key{2})
++	h.HandshakeExpired(l.pidB)
++	l.ifaceA.err = errors.New("renewal failed")
++	h.HandshakeCompleted(l.pidB, rp.Key{3})
++	h.clearStatus()
++	h.HandshakeCompleted(l.pidB, rp.Key{4})
++	require.Equal(t, []string{"failed", "installed", "expired", "failed", ""}, stages)
++}
+--- netbird_orig/client/internal/peer/birdsocks_rosenpass.go
++++ netbird_src/client/internal/peer/birdsocks_rosenpass.go
+@@ -0,0 +1,98 @@
++package peer
++
++import "time"
++
++// An advertisement is not evidence that a key was installed. Even after a
++// successful write, wait for a later WireGuard handshake before confirming it.
++func (d *Status) UpdateRosenpassPeer(key, stage string, installed time.Time) {
++	d.mux.Lock()
++	p, ok := d.peers[key]
++	if ok {
++		switch {
++		case stage != "installed" || installed.IsZero():
++			p.resetRosenpass()
++			if stage == "expired" || stage == "failed" {
++				p.RosenpassStage = stage
++				p.RosenpassInstalled = installed
++			}
++		case p.RosenpassStage == "confirmed" || p.RosenpassStage == "installed":
++			if installed.After(p.RosenpassInstalled) {
++				// WireGuard stats are sampled independently of rotation. The
++				// next sample may still belong to the preceding key.
++				p.rosenpassPrevious = p.RosenpassInstalled
++				p.RosenpassStage = "installed"
++				p.RosenpassInstalled = installed
++			}
++		default:
++			p.RosenpassStage = "installed"
++			p.RosenpassInstalled = installed
++		}
++		p.confirmRosenpass()
++		d.peers[key] = p
++	}
++	d.mux.Unlock()
++	if ok {
++		d.notifyStateChange()
++	}
++}
++
++func (p *State) resetRosenpass() {
++	p.RosenpassStage = ""
++	p.RosenpassInstalled = time.Time{}
++	p.rosenpassPrevious = time.Time{}
++	p.RosenpassConfirmed = time.Time{}
++}
++
++// Losing one path while the other is still connected keeps the session alive.
++func (p *State) setConnectionStatus(status ConnStatus) {
++	p.ConnStatus = status
++	if status != StatusConnected {
++		p.resetRosenpass()
++	}
++}
++
++func (p *State) confirmRosenpass() bool {
++	if (p.RosenpassStage != "installed" && p.RosenpassStage != "confirmed") || p.RosenpassInstalled.IsZero() {
++		return false
++	}
++	hs := p.LastWireguardHandshake
++	if hs.IsZero() && !p.RosenpassConfirmed.IsZero() {
++		// WireGuard has forgotten a previously established session.
++		p.resetRosenpass()
++		return true
++	}
++	// A handshake may already have been recorded between the key write and
++	// the installation callback. Never move the latest evidence backwards.
++	if p.RosenpassStage == "installed" && p.RosenpassConfirmed.After(p.RosenpassInstalled) {
++		p.RosenpassStage = "confirmed"
++		return true
++	}
++	if !hs.After(p.RosenpassConfirmed) {
++		return false
++	}
++	switch {
++	case hs.After(p.RosenpassInstalled):
++		p.RosenpassStage = "confirmed"
++	case !p.rosenpassPrevious.IsZero() && hs.After(p.rosenpassPrevious) && hs.Before(p.RosenpassInstalled):
++		// Record evidence for the preceding interval only. The new key
++		// stays pending until a handshake strictly after its installation.
++	default:
++		return false
++	}
++	p.RosenpassConfirmed = hs
++	return true
++}
++
++func (p State) RosenpassMillis() int64 {
++	if p.RosenpassInstalled.IsZero() {
++		return 0
++	}
++	return p.RosenpassInstalled.UnixMilli()
++}
++
++func (p State) RosenpassConfirmedMillis() int64 {
++	if p.RosenpassConfirmed.IsZero() {
++		return 0
++	}
++	return p.RosenpassConfirmed.UnixMilli()
++}
+--- netbird_orig/client/internal/peer/birdsocks_rosenpass_test.go
++++ netbird_src/client/internal/peer/birdsocks_rosenpass_test.go
+@@ -0,0 +1,135 @@
++package peer
++
++import (
++	"testing"
++	"time"
++
++	"github.com/stretchr/testify/require"
++
++	"github.com/netbirdio/netbird/client/iface/configurer"
++)
++
++func TestBirdSocksRosenpassStatus(t *testing.T) {
++	const key = "peer"
++	s := NewRecorder("local")
++	require.NoError(t, s.AddPeer(key, "example", "100.64.0.2", ""))
++	now := time.Now()
++	check := func(stage string, millis int64) {
++		t.Helper()
++		fs := s.GetFullStatus()
++		out := fs.ToProto().Peers[0]
++		require.Equal(t, stage, out.RosenpassStage)
++		require.Equal(t, millis, out.RosenpassInstalledMs)
++	}
++	s.UpdateRosenpassPeer(key, "installed", now)
++	s.SetWgIface(fakeWGStats{key: key, handshake: now.Add(-time.Second)})
++	require.NoError(t, s.RefreshWireGuardStats())
++	check("installed", now.UnixMilli())
++	s.SetWgIface(fakeWGStats{key: key, handshake: now.Add(time.Second)})
++	require.NoError(t, s.RefreshWireGuardStats())
++	check("confirmed", now.UnixMilli())
++	s.UpdateRosenpassPeer(key, "expired", now)
++	require.NoError(t, s.RefreshWireGuardStats())
++	check("expired", now.UnixMilli())
++	s.UpdateRosenpassPeer(key, "failed", now)
++	check("failed", now.UnixMilli())
++	s.UpdateRosenpassPeer(key, "", now)
++	check("", 0)
++	require.NoError(t, s.RemovePeer(key))
++	s.UpdateRosenpassPeer(key, "installed", now)
++	require.Empty(t, s.GetFullStatus().Peers)
++}
++
++func TestBirdSocksRosenpassRotation(t *testing.T) {
++	const key = "peer"
++	s := NewRecorder("local")
++	require.NoError(t, s.AddPeer(key, "example", "100.64.0.2", ""))
++	require.NoError(t, s.UpdatePeerState(State{PubKey: key, ConnStatus: StatusConnected}))
++	start := time.Unix(1_700_000_000, 0)
++	at := func(seconds int) time.Time { return start.Add(time.Duration(seconds) * time.Second) }
++	check := func(stage string, installed int, confirmed int64) {
++		t.Helper()
++		fs := s.GetFullStatus()
++		out := fs.ToProto().Peers[0]
++		require.Equal(t, stage, out.RosenpassStage)
++		require.Equal(t, at(installed).UnixMilli(), out.RosenpassInstalledMs)
++		require.Equal(t, confirmed, out.RosenpassConfirmedMs)
++	}
++	sample := func(seconds int) {
++		t.Helper()
++		require.NoError(t, s.UpdateWireGuardPeerState(key, configurer.WGStats{LastHandshake: at(seconds)}))
++	}
++	s.UpdateRosenpassPeer(key, "installed", at(1))
++	s.UpdateRosenpassPeer(key, "installed", at(10))
++	sample(1)
++	check("installed", 10, 0)
++	s.SetWgIface(fakeWGStats{key: key, handshake: at(5)})
++	require.NoError(t, s.RefreshWireGuardStats())
++	check("installed", 10, at(5).UnixMilli())
++	sample(10)
++	check("installed", 10, at(5).UnixMilli())
++	sample(11)
++	check("confirmed", 10, at(11).UnixMilli())
++	sample(12)
++	sample(6)
++	check("confirmed", 10, at(12).UnixMilli())
++	s.UpdateRosenpassPeer(key, "installed", at(20))
++	s.UpdateRosenpassPeer(key, "installed", at(20))
++	check("installed", 20, at(12).UnixMilli())
++	sample(15)
++	check("installed", 20, at(15).UnixMilli())
++	sample(22)
++	check("confirmed", 20, at(22).UnixMilli())
++	// Losing just the ICE path keeps the established relayed session.
++	require.NoError(t, s.UpdatePeerICEStateToDisconnected(State{PubKey: key, ConnStatus: StatusConnected, Relayed: true}))
++	check("confirmed", 20, at(22).UnixMilli())
++	// A sample obtained between installing a key and publishing its timestamp.
++	sample(32)
++	s.UpdateRosenpassPeer(key, "installed", at(30))
++	check("confirmed", 30, at(32).UnixMilli())
++}
++
++func TestBirdSocksRosenpassSessionReset(t *testing.T) {
++	const key = "peer"
++	for _, reset := range []string{"failed", "expired", "", "idle", "ice", "relay", "removed", "wg-reset"} {
++		t.Run(reset, func(t *testing.T) {
++			s := NewRecorder("local")
++			add := func() {
++				require.NoError(t, s.AddPeer(key, "example", "100.64.0.2", ""))
++				require.NoError(t, s.UpdatePeerState(State{PubKey: key, ConnStatus: StatusConnected}))
++			}
++			add()
++			now := time.Now()
++			s.UpdateRosenpassPeer(key, "installed", now)
++			require.NoError(t, s.UpdateWireGuardPeerState(key, configurer.WGStats{LastHandshake: now.Add(time.Second)}))
++			s.UpdateRosenpassPeer(key, "installed", now.Add(2*time.Second))
++			idle := State{PubKey: key, ConnStatus: StatusIdle}
++			switch reset {
++			case "idle":
++				require.NoError(t, s.UpdatePeerState(idle))
++			case "ice":
++				require.NoError(t, s.UpdatePeerICEStateToDisconnected(idle))
++			case "relay":
++				require.NoError(t, s.UpdatePeerRelayedStateToDisconnected(idle))
++			case "wg-reset":
++				require.NoError(t, s.UpdateWireGuardPeerState(key, configurer.WGStats{}))
++			case "removed":
++				require.NoError(t, s.RemovePeer(key))
++				add()
++			default:
++				s.UpdateRosenpassPeer(key, reset, now.Add(2*time.Second))
++			}
++			p, err := s.GetPeer(key)
++			require.NoError(t, err)
++			require.Zero(t, p.RosenpassConfirmedMillis())
++			require.True(t, p.rosenpassPrevious.IsZero())
++			require.NoError(t, s.UpdatePeerState(State{PubKey: key, ConnStatus: StatusConnected}))
++			s.UpdateRosenpassPeer(key, "installed", now.Add(5*time.Second))
++			require.NoError(t, s.UpdateWireGuardPeerState(key, configurer.WGStats{LastHandshake: now.Add(3 * time.Second)}))
++			p, err = s.GetPeer(key)
++			require.NoError(t, err)
++			require.Zero(t, p.RosenpassConfirmedMillis())
++			require.Equal(t, "installed", p.RosenpassStage)
++		})
++	}
++}
+--- netbird_orig/client/internal/peer/status.go
++++ netbird_src/client/internal/peer/status.go
+@@ -83,10 +83,14 @@
+ 	BytesRx                    int64
+ 	Latency                    time.Duration
+ 	// LatencyNoise is the uncertainty of Latency on a jittery path
+-	LatencyNoise     time.Duration
+-	RosenpassEnabled bool
+-	SSHHostKey       []byte
+-	routes           map[string]struct{}
++	LatencyNoise       time.Duration
++	RosenpassEnabled   bool
++	RosenpassStage     string
++	RosenpassInstalled time.Time
++	RosenpassConfirmed time.Time
++	rosenpassPrevious  time.Time
++	SSHHostKey         []byte
++	routes             map[string]struct{}
+ }
+ 
+ // AddRoute add a single route to routes map
+@@ -472,8 +476,8 @@
+ 
+ 	oldState := peerState.ConnStatus
+ 
+-	if receivedState.ConnStatus != peerState.ConnStatus {
+-		peerState.ConnStatus = receivedState.ConnStatus
++	peerState.setConnectionStatus(receivedState.ConnStatus)
++	if receivedState.ConnStatus != oldState {
+ 		peerState.ConnStatusUpdate = receivedState.ConnStatusUpdate
+ 		peerState.Relayed = receivedState.Relayed
+ 		peerState.LocalIceCandidateType = receivedState.LocalIceCandidateType
+@@ -597,7 +601,7 @@
+ 	oldState := peerState.ConnStatus
+ 	oldIsRelayed := peerState.Relayed
+ 
+-	peerState.ConnStatus = receivedState.ConnStatus
++	peerState.setConnectionStatus(receivedState.ConnStatus)
+ 	peerState.ConnStatusUpdate = receivedState.ConnStatusUpdate
+ 	peerState.Relayed = receivedState.Relayed
+ 	peerState.LocalIceCandidateType = receivedState.LocalIceCandidateType
+@@ -637,7 +641,7 @@
+ 	oldState := peerState.ConnStatus
+ 	oldIsRelayed := peerState.Relayed
+ 
+-	peerState.ConnStatus = receivedState.ConnStatus
++	peerState.setConnectionStatus(receivedState.ConnStatus)
+ 	peerState.ConnStatusUpdate = receivedState.ConnStatusUpdate
+ 	peerState.Relayed = receivedState.Relayed
+ 	peerState.RelayServerAddress = receivedState.RelayServerAddress
+@@ -674,7 +678,7 @@
+ 	oldState := peerState.ConnStatus
+ 	oldIsRelayed := peerState.Relayed
+ 
+-	peerState.ConnStatus = receivedState.ConnStatus
++	peerState.setConnectionStatus(receivedState.ConnStatus)
+ 	peerState.Relayed = receivedState.Relayed
+ 	peerState.ConnStatusUpdate = receivedState.ConnStatusUpdate
+ 	peerState.RelayServerAddress = ""
+@@ -710,7 +714,7 @@
+ 	oldState := peerState.ConnStatus
+ 	oldIsRelayed := peerState.Relayed
+ 
+-	peerState.ConnStatus = receivedState.ConnStatus
++	peerState.setConnectionStatus(receivedState.ConnStatus)
+ 	peerState.Relayed = receivedState.Relayed
+ 	peerState.ConnStatusUpdate = receivedState.ConnStatusUpdate
+ 	peerState.LocalIceCandidateType = receivedState.LocalIceCandidateType
+@@ -751,6 +755,9 @@
+ 	peerState.BytesRx = wgStats.RxBytes
+ 	peerState.BytesTx = wgStats.TxBytes
+ 	marked := d.markIfHandshakeUnderPQLocked(pubKey, &peerState)
++	if peerState.confirmRosenpass() {
++		marked = true
++	}
+ 
+ 	d.peers[pubKey] = peerState
+ 	d.mux.Unlock()
+@@ -1723,6 +1730,9 @@
+ 		peerState.LastWireguardHandshake = peerStats.LastHandshake
+ 		peerState.BytesRx = peerStats.RxBytes
+ 		peerState.BytesTx = peerStats.TxBytes
++		if peerState.confirmRosenpass() {
++			marked = true
++		}
+ 		if d.markIfHandshakeUnderPQLocked(peerStats.PublicKey, &peerState) {
+ 			marked = true
+ 		}
+@@ -1827,6 +1837,9 @@
+ 			BytesRx:                    peerState.BytesRx,
+ 			BytesTx:                    peerState.BytesTx,
+ 			RosenpassEnabled:           peerState.RosenpassEnabled,
++			RosenpassStage:             peerState.RosenpassStage,
++			RosenpassInstalledMs:       peerState.RosenpassMillis(),
++			RosenpassConfirmedMs:       peerState.RosenpassConfirmedMillis(),
+ 			Networks:                   networks,
+ 			Latency:                    durationpb.New(peerState.Latency),
+ 			SshHostKey:                 peerState.SSHHostKey,
+--- netbird_orig/client/status/status.go
++++ netbird_src/client/status/status.go
+@@ -785,6 +785,9 @@
+ 			BytesRx:                    peerState.BytesRx,
+ 			BytesTx:                    peerState.BytesTx,
+ 			RosenpassEnabled:           peerState.RosenpassEnabled,
++			RosenpassStage:             peerState.RosenpassStage,
++			RosenpassInstalledMs:       peerState.RosenpassMillis(),
++			RosenpassConfirmedMs:       peerState.RosenpassConfirmedMillis(),
+ 			Networks:                   maps.Keys(peerState.GetRoutes()),
+ 			Latency:                    durationpb.New(peerState.Latency),
+ 			SshHostKey:                 peerState.SSHHostKey,
+--- netbird_orig/client/proto/daemon.proto
++++ netbird_src/client/proto/daemon.proto
+@@ -464,6 +464,11 @@
+   string relayAddress = 18;
+   bytes sshHostKey = 19;
+   string ipv6 = 20;
++  // BirdSocks local status. No key material or identifiers.
++  string rosenpassStage = 50001;
++  int64 rosenpassInstalledMs = 50002;
++  // Last WireGuard handshake confirming a Rosenpass key in this session.
++  int64 rosenpassConfirmedMs = 50003;
+ }
+ 
+ // LocalPeerState contains the latest state of the local peer
+--- netbird_orig/client/proto/daemon.pb.go
++++ netbird_src/client/proto/daemon.pb.go
+@@ -1811,8 +1811,13 @@
+ 	RelayAddress               string                 `protobuf:"bytes,18,opt,name=relayAddress,proto3" json:"relayAddress,omitempty"`
+ 	SshHostKey                 []byte                 `protobuf:"bytes,19,opt,name=sshHostKey,proto3" json:"sshHostKey,omitempty"`
+ 	Ipv6                       string                 `protobuf:"bytes,20,opt,name=ipv6,proto3" json:"ipv6,omitempty"`
+-	unknownFields              protoimpl.UnknownFields
+-	sizeCache                  protoimpl.SizeCache
++	// BirdSocks local status. No key material or identifiers.
++	RosenpassStage       string `protobuf:"bytes,50001,opt,name=rosenpassStage,proto3" json:"rosenpassStage,omitempty"`
++	RosenpassInstalledMs int64  `protobuf:"varint,50002,opt,name=rosenpassInstalledMs,proto3" json:"rosenpassInstalledMs,omitempty"`
++	// Last WireGuard handshake confirming a Rosenpass key in this session.
++	RosenpassConfirmedMs int64 `protobuf:"varint,50003,opt,name=rosenpassConfirmedMs,proto3" json:"rosenpassConfirmedMs,omitempty"`
++	unknownFields        protoimpl.UnknownFields
++	sizeCache            protoimpl.SizeCache
+ }
+ 
+ func (x *PeerState) Reset() {
+@@ -1978,6 +1983,27 @@
+ 	return ""
+ }
+ 
++func (x *PeerState) GetRosenpassStage() string {
++	if x != nil {
++		return x.RosenpassStage
++	}
++	return ""
++}
++
++func (x *PeerState) GetRosenpassInstalledMs() int64 {
++	if x != nil {
++		return x.RosenpassInstalledMs
++	}
++	return 0
++}
++
++func (x *PeerState) GetRosenpassConfirmedMs() int64 {
++	if x != nil {
++		return x.RosenpassConfirmedMs
++	}
++	return 0
++}
++
+ // LocalPeerState contains the latest state of the local peer
+ type LocalPeerState struct {
+ 	state               protoimpl.MessageState `protogen:"open.v1"`
+@@ -8045,7 +8071,7 @@
+ 	"\vforce_relay\x18  \x01(\bR\n" +
+ 	"forceRelay\x12&\n" +
+ 	"\x0epqMlkemEnabled\x18! \x01(\bR\x0epqMlkemEnabled\x12$\n" +
+-	"\rpqMlkemStrict\x18\" \x01(\bR\rpqMlkemStrict\"\x92\x06\n" +
++	"\rpqMlkemStrict\x18\" \x01(\bR\rpqMlkemStrict\"\xa8\a\n" +
+ 	"\tPeerState\x12\x0e\n" +
+ 	"\x02IP\x18\x01 \x01(\tR\x02IP\x12\x16\n" +
+ 	"\x06pubKey\x18\x02 \x01(\tR\x06pubKey\x12\x1e\n" +
+@@ -8070,7 +8096,10 @@
+ 	"\n" +
+ 	"sshHostKey\x18\x13 \x01(\fR\n" +
+ 	"sshHostKey\x12\x12\n" +
+-	"\x04ipv6\x18\x14 \x01(\tR\x04ipv6\"\xe2\x02\n" +
++	"\x04ipv6\x18\x14 \x01(\tR\x04ipv6\x12(\n" +
++	"\x0erosenpassStage\x18ц\x03 \x01(\tR\x0erosenpassStage\x124\n" +
++	"\x14rosenpassInstalledMs\x18҆\x03 \x01(\x03R\x14rosenpassInstalledMs\x124\n" +
++	"\x14rosenpassConfirmedMs\x18ӆ\x03 \x01(\x03R\x14rosenpassConfirmedMs\"\xe2\x02\n" +
+ 	"\x0eLocalPeerState\x12\x0e\n" +
+ 	"\x02IP\x18\x01 \x01(\tR\x02IP\x12\x16\n" +
+ 	"\x06pubKey\x18\x02 \x01(\tR\x06pubKey\x12(\n" +

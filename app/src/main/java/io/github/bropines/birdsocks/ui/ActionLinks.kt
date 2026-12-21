@@ -4,7 +4,6 @@ import android.app.Activity
 import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -78,7 +77,7 @@ private fun ConfirmLinkDialog(command: Automation.Command) {
     val strBody = stringResource(R.string.automation_link_body)
     val strAllow = stringResource(R.string.automation_link_allow)
     val strCancel = stringResource(R.string.action_cancel)
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = { ActionLinks.pending.value = null },
         icon = { Icon(Icons.Default.Link, null) },
         title = { Text(strTitle) },

@@ -8,7 +8,7 @@ import io.github.bropines.birdsocks.core.Automation
 /**
  * `birdsocks://` links. Screen links open a screen and nothing more:
  *
- *     birdsocks://peers | networks | dns | publish | permissions | licenses
+ *     birdsocks://peers | networks | exitnode | dns | publish | permissions | licenses
  *     birdsocks://diagnostics | events            Diagnostics, on a page
  *     birdsocks://access-check?peer=<ip>          the access check
  *     birdsocks://logs?category=NETBIRD           Logs, on one category
@@ -39,6 +39,7 @@ object DeepLinks {
         if (uri.scheme != SCHEME) return null
         return when (uri.host) {
             "peers" -> Intent(context, PeersActivity::class.java)
+            "exitnode" -> Intent(context, NetworksActivity::class.java).putExtra("pick_exit", true)
             "networks" -> Intent(context, NetworksActivity::class.java)
             "dns" -> Intent(context, DnsActivity::class.java)
             "publish" -> Intent(context, ExposeActivity::class.java)

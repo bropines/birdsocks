@@ -162,6 +162,7 @@ func main() {
 		log.Fatalf("start daemon: %v", err)
 	}
 	proto.RegisterDaemonServiceServer(srv, s)
+	registerInspector(srv)
 
 	// The app's network callback: SIGUSR1 when the default network changed
 	// (or came back), SIGUSR2 when there is none. Netstack mode has no
@@ -176,6 +177,7 @@ func main() {
 				continue
 			}
 			log.Info("network: changed")
+			netstack.ResetDNSCache()
 			s.NotifyNetworkChange()
 		}
 	}()

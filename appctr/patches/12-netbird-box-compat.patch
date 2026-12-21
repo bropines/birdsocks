@@ -1,0 +1,75 @@
+--- netbird_orig/encryption/encryption.go
++++ netbird_src/encryption/encryption.go
+@@ -2,9 +2,9 @@
+ 
+ import (
+ 	"crypto/rand"
+-	"crypto/subtle"
+ 	"fmt"
+ 
++	"golang.org/x/crypto/curve25519"
+ 	"golang.org/x/crypto/nacl/box"
+ 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
+ )
+@@ -50,23 +50,15 @@
+ 	return opened, nil
+ }
+ 
+-// lowOrderBoxKey is the box key every low-order peer key produces: X25519 yields all
+-// zeros for any private key, so the key is a constant anyone can compute.
+-var lowOrderBoxKey = func() [32]byte {
+-	var key, zeroPeer, anyPriv [32]byte
+-	anyPriv[0] = 1
+-	box.Precompute(&key, &zeroPeer, &anyPriv)
+-	return key
+-}()
+-
+-// precompute derives the box shared key with box.Precompute and refuses a low-order peer
+-// key, whose box key would be independent of our private key.
++// x/crypto v0.60 rejects invalid public keys in box.Precompute by
++// panicking. Validate through the error-returning X25519 API first, then
++// keep NaCl's existing shared-key format and wire protocol.
+ func precompute(peerPublicKey, privateKey wgtypes.Key) (*[32]byte, error) {
++	if _, err := curve25519.X25519(privateKey[:], peerPublicKey[:]); err != nil {
++		return nil, fmt.Errorf("derive shared key: %w", err)
++	}
+ 	shared := new([32]byte)
+ 	box.Precompute(shared, (*[32]byte)(&peerPublicKey), (*[32]byte)(&privateKey))
+-	if subtle.ConstantTimeCompare(shared[:], lowOrderBoxKey[:]) == 1 {
+-		return nil, fmt.Errorf("derive shared key with peer %s: low-order public key", peerPublicKey.String())
+-	}
+ 	return shared, nil
+ }
+ 
+--- netbird_orig/encryption/loworder_test.go
++++ netbird_src/encryption/loworder_test.go
+@@ -52,7 +52,7 @@
+ // key is, so a party that distributes such a key could read and forge the messages.
+ func TestLowOrderPeerKeyRefused(t *testing.T) {
+ 	priv, _ := newKeyPair(t)
+-	attackerPriv, _ := newKeyPair(t)
++	_, validPeer := newKeyPair(t)
+ 	msg := []byte("offer")
+ 
+ 	for _, s := range lowOrderKeys {
+@@ -62,16 +62,12 @@
+ 			_, err := Encrypt(msg, bad, priv)
+ 			assert.Error(t, err, "Encrypt must refuse a low-order peer key")
+ 
+-			// The attacker computes the constant box key from its own private key and
+-			// forges a message that claims to come from the low-order key.
+-			var constant [32]byte
+-			box.Precompute(&constant, (*[32]byte)(&bad), (*[32]byte)(&attackerPriv))
+-			nonce, err := genNonce()
++			// The updated library refuses to build a fixture with an invalid
++			// key. Use a valid ciphertext and require rejection before opening.
++			sealed, err := Encrypt(msg, validPeer, priv)
+ 			require.NoError(t, err)
+-			sealed := box.SealAfterPrecomputation(nonce[:], msg, nonce, &constant)
+-
+ 			_, err = Decrypt(sealed, bad, priv)
+-			assert.Error(t, err, "Decrypt must refuse a message forged with the constant key")
++			require.ErrorContains(t, err, "derive shared key")
+ 
+ 			cache := NewSharedKeyCache(priv)
+ 			_, err = cache.Encrypt(msg, bad)

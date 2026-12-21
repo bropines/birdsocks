@@ -1,6 +1,6 @@
 --- netbird_orig/client/net/birdsocks_ctlproxy.go
 +++ netbird_src/client/net/birdsocks_ctlproxy.go
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,193 @@
 +package net
 +
 +// birdsocks_ctlproxy.go — BirdSocks: the control plane through a proxy.
@@ -25,6 +25,7 @@
 +	"net/netip"
 +	"net/url"
 +	"os"
++	"strconv"
 +	"strings"
 +	"sync"
 +	"time"
@@ -45,26 +46,18 @@
 +	}
 +	u, err := url.Parse(raw)
 +	if err != nil {
-+		return nil, fmt.Errorf("control proxy: %w", err)
++		return nil, fmt.Errorf("control proxy: invalid URL")
 +	}
 +	switch u.Scheme {
 +	case "socks5", "socks5h", "http":
 +	default:
-+		return nil, fmt.Errorf("control proxy: scheme %q is not socks5 or http", u.Scheme)
++		return nil, fmt.Errorf("control proxy: unsupported scheme")
 +	}
-+	if u.Hostname() == "" || u.Port() == "" {
-+		return nil, fmt.Errorf("control proxy: %q has no host:port", redactProxyURL(u))
++	port, err := strconv.ParseUint(u.Port(), 10, 16)
++	if u.Hostname() == "" || err != nil || port == 0 || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
++		return nil, fmt.Errorf("control proxy: expected host and valid port only")
 +	}
 +	return u, nil
-+}
-+
-+// redactProxyURL strips both username and password from error messages.
-+func redactProxyURL(u *url.URL) string {
-+	c := *u
-+	if c.User != nil {
-+		c.User = url.User("REDACTED")
-+	}
-+	return c.String()
 +}
 +
 +// ControlProxy is the control plane's proxy, nil when it goes direct. A
@@ -104,7 +97,7 @@
 +	}
 +	d, err := proxy.SOCKS5("tcp", u.Host, auth, base)
 +	if err != nil {
-+		return nil, fmt.Errorf("control proxy: %w", err)
++		return nil, fmt.Errorf("control proxy: invalid URL")
 +	}
 +	conn, err := d.(proxy.ContextDialer).DialContext(ctx, "tcp", addr)
 +	if err != nil {
@@ -203,7 +196,7 @@
 +func (c *bufferedConn) Read(p []byte) (int, error) { return c.r.Read(p) }
 --- netbird_orig/client/net/birdsocks_ctlproxy_test.go
 +++ netbird_src/client/net/birdsocks_ctlproxy_test.go
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,252 @@
 +package net
 +
 +import (
@@ -446,6 +439,14 @@
 +	}
 +	if isLocalAddr("access.example.com:443") || isLocalAddr("203.0.113.10:443") {
 +		t.Error("a public server counted as local")
++	}
++}
++
++func TestControlProxyErrorsArePrivate(t *testing.T) {
++	for _, raw := range []string{"http://user:secret123@bad host:8080", "http://user:secret123@host:99999", "socks5://host:80/secret123", "socks5://user:secret123@host"} {
++		if _, err := parseControlProxy(raw); err == nil || bytes.Contains([]byte(err.Error()), []byte("secret123")) {
++			t.Fatal("missing or unsafe configuration error")
++		}
 +	}
 +}
 --- netbird_orig/shared/relay/client/dialer/ws/ws.go

@@ -206,6 +206,7 @@ private fun groupSummary(g: ApiGroup): String = listOfNotNull(
 internal fun GroupSheet(host: AdminHost, g: ApiGroup, onDismiss: () -> Unit) {
     var renaming by remember { mutableStateOf(false) }
     AdminDetailSheet(
+        paneKey = g.id,
         title = g.name,
         subtitle = groupSummary(g),
         onDismiss = onDismiss,

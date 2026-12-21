@@ -49,6 +49,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class NetbirdService : Service() {
     companion object {
+        private val serial = java.util.concurrent.Executors.newSingleThreadExecutor()
         private const val TAG = "NetbirdService"
         const val ACTION_START = "START_ACTION"
         const val ACTION_STOP = "STOP_ACTION"
@@ -108,7 +109,9 @@ class NetbirdService : Service() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var startJob: Job? = null
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val commands = ServiceCommands(serial) { main.post(it) }
+    @Volatile private var session = 0L
     private var statusSub: Subscription? = null
     private var eventsSub: Subscription? = null
     private lateinit var connectivity: ConnectivityManager
@@ -141,7 +144,7 @@ class NetbirdService : Service() {
     }
 
     private fun extractGateway(lp: LinkProperties): String? =
-        lp.routes.firstOrNull { it.isDefaultRoute && it.gateway != null }?.gateway?.hostAddress
+        lp.routes.firstOrNull { it.isDefaultRoute && it.gateway?.isAnyLocalAddress == false }?.gateway?.hostAddress
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
@@ -149,17 +152,19 @@ class NetbirdService : Service() {
             // the daemon is kept out of: the network beneath has the ones it can use.
             val effective = if (isOwnVpn(network)) networkUnder(network)?.let { connectivity.getLinkProperties(it) } else lp
             effective?.let { props ->
+                NetbirdState.interfaceName.value = props.interfaceName
                 writeDnsServers(props)
                 val gw = extractGateway(props)
                 val prevGw = defaultGateway
                 if (gw != null && prevGw != null && gw != prevGw) {
-                    Appctr.logAndroid("INFO", "CORE", "Default gateway changed ($prevGw -> $gw): telling the daemon")
+                    Appctr.logAndroid("INFO", "CORE", "Default gateway changed: telling the daemon")
                     Appctr.networkChanged()
                 }
                 defaultGateway = gw
             }
         }
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            ExitNodeGuard.refresh()
             // Under our VPN a Wi-Fi ↔ mobile switch shows only as the VPN's
             // underlying network changing.
             if (isOwnVpn(network)) networkUnder(network)?.takeIf { it != defaultNetwork }?.let(::onDefaultNetwork)
@@ -173,6 +178,8 @@ class NetbirdService : Service() {
         override fun onLost(network: Network) {
             if (network != defaultNetwork) return
             defaultNetwork = null
+            NetbirdState.interfaceName.value = null
+            ExitNodeGuard.refresh()
             // A switch reports the old network lost just before the new one
             // arrives; only a loss that stays is "no network".
             lostJob?.cancel()
@@ -191,10 +198,13 @@ class NetbirdService : Service() {
     }
 
     private fun onDefaultNetwork(network: Network) {
-        connectivity.getLinkProperties(network)?.let(::writeDnsServers)
+        val properties = connectivity.getLinkProperties(network)
+        NetbirdState.interfaceName.value = properties?.interfaceName
+        properties?.let(::writeDnsServers)
         lostJob?.cancel()
         val previous = defaultNetwork
         defaultNetwork = network
+        ExitNodeGuard.refresh()
         // NetBird's netstack mode watches no network: without this a
         // Wi-Fi ↔ mobile switch is noticed only when the old sockets time
         // out. The first network after registering is no switch.
@@ -250,11 +260,15 @@ class NetbirdService : Service() {
             }
             ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         }.onFailure { Log.w(TAG, "screen receiver: ${it.message}") }
-        Appctr.setDaemonListener(object : DaemonListener {
-            override fun onExit(err: String) = onDaemonExit(err)
-        })
         EventLog.init(this)
+        scope.launch { NetworkHistory.watch() }
         scope.launch { ExposeFlow.state.collect(::showExpose) }
+        scope.launch {
+            ExitNodeGuard.watch(this@NetbirdService) { needSsid ->
+                val caps = defaultNetwork?.let { connectivity.getNetworkCapabilities(it) }
+                NetworkProfiles.link(this@NetbirdService, caps, needSsid)
+            }
+        }
         // The admin panel opens with NetBird stopped on the account active last.
         scope.launch {
             NetbirdState.profileFlow.collect { if (it != null && NetbirdState.isRunning) runCatching { io.github.bropines.birdsocks.admin.AdminSession.remember(this@NetbirdService) } }
@@ -276,43 +290,63 @@ class NetbirdService : Service() {
         // Foreground first: Android kills a foreground-service start that has
         // not called startForeground within a few seconds, whatever it does next.
         goForeground(getString(R.string.nb_notif_starting))
-        when (intent?.action) {
-            ACTION_STOP -> stopDaemon()
-            ACTION_RESTART -> restartDaemon()
-            ACTION_EXPOSE_STOP -> ExposeFlow.stop()
-            // A null intent is the system restarting a killed service: bring the
-            // daemon back only if the user had it on.
-            null -> if (GlobalSettings.wasRunning(this)) startDaemon() else stopDaemon()
-            else -> startDaemon()
+        val action = intent?.action ?: if (GlobalSettings.wasRunning(this)) ACTION_START else ACTION_STOP
+        if (action == ACTION_EXPOSE_STOP) {
+            ExposeFlow.stop()
+            return START_STICKY
+        }
+        // Invalidate queued starts, but always drain a requested shutdown.
+        if (action == ACTION_STOP || action == ACTION_RESTART) {
+            commands.invalidate()
+            stopping = true
+            NetbirdState.daemonFlow.value = NetbirdState.Daemon.Stopping
+        }
+        val ticket = commands.generation
+        when (action) {
+            ACTION_STOP -> commands.shutdown { stopDaemon(ticket, startId) }
+            ACTION_RESTART -> commands.submit(ticket) { restartDaemon(ticket, startId) }
+            else -> commands.submit(ticket) { startDaemon(ticket, startId) }
         }
         return START_STICKY
     }
 
-    private fun startDaemon() {
+    /** All process transitions run on serial, shared by successive Service instances. */
+    private fun startDaemon(ticket: Int, startId: Int) {
+        if (!commands.current(ticket)) return
         stopping = false
         ServiceWatchdog.clearRevivalNotice(this)
         ServiceWatchdog.schedule(this)
         SleepMode.apply(this)
-        if (startJob?.isActive == true || Appctr.isRunning()) return
-        NetbirdState.daemonFlow.value = NetbirdState.Daemon.Starting
-        startJob = scope.launch {
-            try {
-                connectivity.activeNetwork?.let { if (isOwnVpn(it)) networkUnder(it) else it }?.let { connectivity.getLinkProperties(it) }?.let(::writeDnsServers)
-                Appctr.start(startOptions())
-                Appctr.waitReady(15_000)
-                NetbirdState.daemonFlow.value = NetbirdState.Daemon.Running
-                NetbirdState.profileFlow.value = runCatching { Netbird.activeProfile() }.getOrNull()
-                followStatus()
-                followEvents()
-                // VPN mode: the tunnel needs the SOCKS port, which exists from now on.
-                TunVpnService.start(this@NetbirdService)
-            } catch (e: Exception) {
-                Log.e(TAG, "start failed", e)
-                Appctr.logAndroid("ERROR", "CORE", "NetBird did not start: ${e.message}")
-                NetbirdState.errorFlow.value = getString(R.string.nb_error_start, e.message ?: e.toString())
-                runCatching { Appctr.stop() }
-                finish()
+        if (Appctr.isRunning()) return
+        val run = ++session
+        Appctr.setDaemonListener(object : DaemonListener {
+            override fun onExit(err: String) {
+                commands.submit(ticket) {
+                    if (run == session && !stopping) onDaemonExit(err, ticket)
+                }
             }
+        })
+        NetbirdState.daemonFlow.value = NetbirdState.Daemon.Starting
+        try {
+            connectivity.activeNetwork?.let { if (isOwnVpn(it)) networkUnder(it) else it }?.let { connectivity.getLinkProperties(it) }?.let(::writeDnsServers)
+            Appctr.start(startOptions())
+            Appctr.waitReady(15_000)
+            if (!commands.current(ticket)) return
+            val profile = runCatching { kotlinx.coroutines.runBlocking { Netbird.activeProfile() } }.getOrNull()
+            if (!commands.current(ticket)) return
+            NetbirdState.profileFlow.value = profile
+            NetbirdState.daemonFlow.value = NetbirdState.Daemon.Running
+            followStatus()
+            followEvents()
+            TunVpnService.start(this)
+        } catch (e: Exception) {
+            stopping = true
+            runCatching { Appctr.stop() }
+            if (!commands.current(ticket)) return
+            Log.e(TAG, "start failed", e)
+            Appctr.logAndroid("ERROR", "CORE", "NetBird did not start: ${e.message}")
+            NetbirdState.errorFlow.value = getString(R.string.nb_error_start, e.message ?: e.toString())
+            finish(ticket, startId)
         }
     }
 
@@ -340,7 +374,9 @@ class NetbirdService : Service() {
         androidSdk = Build.VERSION.SDK_INT.toLong()
         env = buildString {
             if (GlobalSettings.isForceRelay(this@NetbirdService)) appendLine("NB_FORCE_RELAY=true")
-            append(GlobalSettings.getExtraEnv(this@NetbirdService))
+            appendLine(GlobalSettings.getExtraEnv(this@NetbirdService))
+            appendLine(ProxyRules.environment(this@NetbirdService))
+            appendLine("NB_BIRDSOCKS_KILL_SWITCH=${GlobalSettings.isExitKillSwitchEnabled(this@NetbirdService)}")
         }
     }
 
@@ -356,41 +392,48 @@ class NetbirdService : Service() {
         if (GlobalSettings.getControlMode(this) != GlobalSettings.CONTROL_BYEDPI) {
             ByeDpiProxy.stop()
             byeDpiArgs = null
-            return GlobalSettings.getControlProxyUrl(this)
+            return GlobalSettings.getControlProxyUrl(this).also {
+                check(it.isNotBlank() || GlobalSettings.getControlMode(this) != GlobalSettings.CONTROL_PROXY) {
+                    "Missing control proxy address"
+                }
+            }
         }
         val args = GlobalSettings.getByeDpiFlags(this) to GlobalSettings.isByeDpiIpv4Only(this)
         if (args != byeDpiArgs) ByeDpiProxy.stop()
         byeDpiArgs = args
-        val address = ByeDpiProxy.activeAddress ?: ByeDpiProxy.start(this, args.first, args.second) ?: return ""
+        val address = ByeDpiProxy.activeAddress ?: ByeDpiProxy.start(this, args.first, args.second)
+            ?: error("ByeDPI listener unavailable")
         return "socks5h://${address.first}:${address.second}"
     }
 
     /** Mirrors the daemon's status stream into NetbirdState and the notification. */
     private fun followStatus() {
+        val run = session
+        val ticket = commands.generation
         statusSub?.cancel()
         statusSub = Netbird.subscribe(
             "SubscribeStatus", """{"getFullPeerStatus":true}""",
             onMessage = { json ->
+                if (session != run || stopping) return@subscribe
                 val status = runCatching { AppJson.decodeFromString<NbStatus>(json) }.getOrNull() ?: return@subscribe
                 // The active profile can change under the app (a CLI, a switch
                 // that half failed): re-read it whenever the connection state moves.
                 if (status.status != NetbirdState.statusFlow.value?.status) {
-                    scope.launch { runCatching { Netbird.activeProfile() }.onSuccess { NetbirdState.profileFlow.value = it } }
+                    scope.launch { runCatching { Netbird.activeProfile() }.onSuccess { if (session == run && !stopping) NetbirdState.profileFlow.value = it } }
                 }
                 val previous = NetbirdState.statusFlow.value
                 NetbirdState.statusFlow.value = status
-                if (status.fullStatus.networksRevision != previous?.fullStatus?.networksRevision && status.state == NbConnState.Connected) {
-                    scope.launch { runCatching { NetbirdState.networksFlow.value = Netbird.networks() } }
-                }
                 notifyEvents(EventLog.add(status.fullStatus.events))
-                ExitNodeGuard.onStatus(this@NetbirdService, status)
                 updateNotification(status)
                 watchSession(previous, status)
             },
             onEnd = { err ->
                 if (err.isNotEmpty() && !stopping && Appctr.isRunning()) {
                     // The stream broke but the daemon lives: open it again.
-                    scope.launch { kotlinx.coroutines.delay(1000); if (!stopping) followStatus() }
+                    scope.launch {
+                        kotlinx.coroutines.delay(1000)
+                        commands.submit(ticket) { if (session == run && !stopping) followStatus() }
+                    }
                 }
             }
         )
@@ -398,15 +441,21 @@ class NetbirdService : Service() {
 
     /** NetBird's events as they happen; the status only carries the recent ones. */
     private fun followEvents() {
+        val run = session
+        val ticket = commands.generation
         eventsSub?.cancel()
         eventsSub = Netbird.subscribe(
             "SubscribeEvents", "{}",
             onMessage = { json ->
+                if (session != run || stopping) return@subscribe
                 runCatching { AppJson.decodeFromString<NbEvent>(json) }.getOrNull()?.let { notifyEvents(EventLog.add(listOf(it))) }
             },
             onEnd = { err ->
                 if (err.isNotEmpty() && !stopping && Appctr.isRunning()) {
-                    scope.launch { kotlinx.coroutines.delay(1000); if (!stopping) followEvents() }
+                    scope.launch {
+                        kotlinx.coroutines.delay(1000)
+                        commands.submit(ticket) { if (session == run && !stopping) followEvents() }
+                    }
                 }
             }
         )
@@ -467,51 +516,39 @@ class NetbirdService : Service() {
         nm.notify(EXPOSE_NOTIF_ID, n)
     }
 
-    private fun restartDaemon() {
-        stopping = true
-        NetbirdState.daemonFlow.value = NetbirdState.Daemon.Stopping
-        scope.launch {
-            // The VPN first: without the daemon it would swallow every app's traffic and DNS.
-            TunVpnService.stop()
-            startJob?.cancel()
-            statusSub?.cancel()
-            statusSub = null
-            eventsSub?.cancel()
-            eventsSub = null
-            ExposeFlow.stop()
-            runCatching { Appctr.stop() }
-            NetbirdState.statusFlow.value = null
-            NetbirdState.daemonFlow.value = NetbirdState.Daemon.Stopped
-            startDaemon()
-        }
+    private fun drainDaemon() {
+        session++
+        TunVpnService.stop()
+        statusSub?.cancel()
+        statusSub = null
+        eventsSub?.cancel()
+        eventsSub = null
+        ExposeFlow.stop()
+        runCatching { Appctr.stop() }
+        NetbirdState.statusFlow.value = null
     }
 
-    private fun stopDaemon() {
-        stopping = true
+    private fun restartDaemon(ticket: Int, startId: Int) {
+        drainDaemon()
+        startDaemon(ticket, startId)
+    }
+
+    private fun stopDaemon(ticket: Int, startId: Int) {
         ServiceWatchdog.cancel(this)
         SleepMode.releaseAll(this)
         ExitNodeGuard.clearAlert(this)
         connectedSinceMs = 0L
         lastNotifState = null
-        NetbirdState.daemonFlow.value = NetbirdState.Daemon.Stopping
-        scope.launch {
-            TunVpnService.stop()
-            startJob?.cancel()
-            statusSub?.cancel()
-            eventsSub?.cancel()
-            ExposeFlow.stop()
-            // SIGTERM: the daemon takes the tunnel down itself before it exits.
-            runCatching { Appctr.stop() }
-            ByeDpiProxy.stop()
-            byeDpiArgs = null
-            finish()
-        }
+        drainDaemon()
+        ByeDpiProxy.stop()
+        byeDpiArgs = null
+        finish(ticket, startId)
     }
 
     /** When the daemon died on its own lately; three deaths in five minutes and it stays down. */
     private val crashTimes = ArrayDeque<Long>()
 
-    private fun onDaemonExit(err: String) {
+    private fun onDaemonExit(err: String, ticket: Int) {
         if (stopping) return
         // Not asked for: a crash, or the system killing the process.
         Appctr.logAndroid("ERROR", "CORE", "The NetBird daemon exited: ${err.ifEmpty { "no error" }}")
@@ -530,35 +567,42 @@ class NetbirdService : Service() {
             NetbirdState.daemonFlow.value = NetbirdState.Daemon.Starting
             scope.launch {
                 kotlinx.coroutines.delay(2000)
-                if (!stopping) startDaemon()
+                commands.submit(ticket) { if (!stopping) startDaemon(ticket, lastStartId) }
             }
             return
         }
         NetbirdState.errorFlow.value = getString(R.string.nb_error_exit, err.ifEmpty { "exit 0" })
-        finish()
+        finish(ticket, lastStartId)
     }
 
-    private fun finish() {
+    private fun finish(ticket: Int, startId: Int) {
         statusSub?.cancel()
         statusSub = null
         NetbirdState.statusFlow.value = null
         NetbirdState.daemonFlow.value = NetbirdState.Daemon.Stopped
         // Only if no start came in since: then onDestroy, which kills the
         // daemon, cannot run under a daemon that start just launched.
-        if (stopSelfResult(lastStartId)) stopForeground(STOP_FOREGROUND_REMOVE)
+        commands.post(ticket) {
+            if (stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE)
+        }
     }
 
     override fun onDestroy() {
+        NetbirdState.interfaceName.value = null
         TunVpnService.stop(waitMs = 0)
         SleepMode.releaseAll(this)
         runCatching { unregisterReceiver(screenReceiver) }
         runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
-        Appctr.setDaemonListener(null)
+        commands.invalidate()
+        stopping = true
         // Off the main thread: Stop waits for the daemon to exit (up to 10 s),
         // and a start queued behind it must reach startForeground in time —
         // Android kills the app otherwise (ForegroundServiceDidNotStartInTime).
-        if (Appctr.isRunning()) Thread { runCatching { Appctr.stop() } }.start()
-        ByeDpiProxy.stop()
+        commands.shutdown {
+            Appctr.setDaemonListener(null)
+            runCatching { Appctr.stop() }
+            ByeDpiProxy.stop()
+        }
         if (NetbirdState.daemonFlow.value != NetbirdState.Daemon.Stopped) {
             NetbirdState.statusFlow.value = null
             NetbirdState.daemonFlow.value = NetbirdState.Daemon.Stopped

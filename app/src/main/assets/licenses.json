@@ -21,7 +21,7 @@
    "components": [
     {
      "name": "Go standard library and runtime",
-     "version": "go1.27.1",
+     "version": "go1.27.5",
      "url": "https://go.dev",
      "license": "BSD-3-Clause",
      "texts": [
@@ -530,7 +530,7 @@
     },
     {
      "name": "github.com/klauspost/compress",
-     "version": "v1.18.7",
+     "version": "v1.20.5",
      "url": "https://pkg.go.dev/github.com/klauspost/compress",
      "license": "Apache-2.0, BSD-3-Clause, MIT",
      "texts": [
@@ -808,7 +808,7 @@
     },
     {
      "name": "github.com/pkg/sftp",
-     "version": "v1.13.9",
+     "version": "v1.13.13",
      "url": "https://pkg.go.dev/github.com/pkg/sftp",
      "license": "BSD-2-Clause",
      "texts": [
@@ -1037,7 +1037,7 @@
     },
     {
      "name": "golang.org/x/crypto",
-     "version": "v0.57.0",
+     "version": "v0.60.0",
      "url": "https://pkg.go.dev/golang.org/x/crypto",
      "license": "BSD-3-Clause",
      "texts": [
@@ -1067,7 +1067,7 @@
     },
     {
      "name": "golang.org/x/mod",
-     "version": "v0.41.0",
+     "version": "v0.42.0",
      "url": "https://pkg.go.dev/golang.org/x/mod",
      "license": "BSD-3-Clause",
      "texts": [
@@ -1077,7 +1077,7 @@
     },
     {
      "name": "golang.org/x/net",
-     "version": "v0.60.0",
+     "version": "v0.64.0",
      "url": "https://pkg.go.dev/golang.org/x/net",
      "license": "BSD-3-Clause",
      "texts": [
@@ -1097,7 +1097,7 @@
     },
     {
      "name": "golang.org/x/sync",
-     "version": "v0.23.0",
+     "version": "v0.25.0",
      "url": "https://pkg.go.dev/golang.org/x/sync",
      "license": "BSD-3-Clause",
      "texts": [
@@ -1107,7 +1107,7 @@
     },
     {
      "name": "golang.org/x/sys",
-     "version": "v0.48.0",
+     "version": "v0.51.0",
      "url": "https://pkg.go.dev/golang.org/x/sys",
      "license": "BSD-3-Clause",
      "texts": [
@@ -1117,7 +1117,7 @@
     },
     {
      "name": "golang.org/x/text",
-     "version": "v0.42.0",
+     "version": "v0.44.0",
      "url": "https://pkg.go.dev/golang.org/x/text",
      "license": "BSD-3-Clause",
      "texts": [
@@ -1137,7 +1137,7 @@
     },
     {
      "name": "golang.org/x/tools",
-     "version": "v0.49.0",
+     "version": "v0.52.0",
      "url": "https://pkg.go.dev/golang.org/x/tools",
      "license": "BSD-3-Clause",
      "texts": [

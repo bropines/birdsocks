@@ -91,7 +91,18 @@ class AdminViewModel(app: Application) : AndroidViewModel(app), AdminHost {
     private var saveJob: Job? = null
     private val areaStates = HashMap<String, AreaState>()
 
-    private val runner = SafeChangeRunner(api = { api }, audit = audit, context = ::safetyContext)
+    var auditWriteFailed by mutableStateOf(false)
+        private set
+
+    fun dismissAuditWarning() { auditWriteFailed = false }
+
+    override suspend fun localAudit(): List<io.github.bropines.birdsocks.admin.safety.AuditRecord> {
+        val id = account?.id ?: return emptyList()
+        return withContext(Dispatchers.IO) { audit.records(id) }
+    }
+
+    private val runner = SafeChangeRunner(api = { api }, audit = audit, context = ::safetyContext,
+        auditFailed = { auditWriteFailed = true })
     val flow = ChangeFlow(viewModelScope, runner, ::onChangeFinished)
 
     val lockState: LockState get() = AdminWriteGate.lockState(context)
@@ -306,6 +317,7 @@ class AdminViewModel(app: Application) : AndroidViewModel(app), AdminHost {
     }
 
     private fun resetAccountState() {
+        auditWriteFailed = false
         data.clear()
         areaStates.values.forEach { runCatching { it.onCleared() } }
         areaStates.clear()

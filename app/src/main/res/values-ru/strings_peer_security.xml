@@ -1,0 +1,28 @@
+<resources>
+    <string name="peer_pq_mlkem_mode">ML-KEM · %1$s</string>
+    <string name="peer_pq_local">Режим защиты на этом устройстве</string>
+    <string name="peer_pq_key">Постквантовый ключ</string>
+    <string name="peer_pq_confirmed">PQ подтверждён</string>
+    <string name="peer_pq_confirmed_detail">NetBird подтвердил постквантовый ключ для этого соединения.</string>
+    <string name="peer_pq_unconfirmed">PQ не подтверждён</string>
+    <string name="peer_pq_unconfirmed_detail">NetBird пока не подтвердил постквантовый ключ. Возможно, обмен ещё идёт.</string>
+    <string name="peer_pq_disconnected">PQ · Нет связи</string>
+    <string name="peer_pq_disconnected_detail">Состояние ключа будет доступно после подключения пира.</string>
+    <string name="peer_pq_summary">PQ у %1$d из %2$d подключённых</string>
+    <string name="peer_pq_no_connections">Нет подключённых пиров</string>
+    <string name="peer_pq_unavailable">Статус PQ неизвестен</string>
+    <string name="peer_pq_unavailable_detail">Узел не сообщил об активном постквантовом обмене.</string>
+    <string name="rp_installed">Ключ установлен</string>
+    <string name="rp_installed_detail">Ждём нового рукопожатия WireGuard для подтверждения установленного ключа.</string>
+    <string name="rp_expired">Ключ истёк</string>
+    <string name="rp_expired_detail">Rosenpass не успел обновить ключ. Ожидается новый обмен.</string>
+    <string name="rp_failed">Ошибка обновления ключа</string>
+    <string name="rp_failed_detail">Демону не удалось применить новый ключ. Проверьте подключение и настройки пира.</string>
+    <string name="rp_rotating_summary">PQ · Смена %1$d · Подтв. %2$d/%3$d</string>
+    <string name="rp_rotating">PQ · Смена ключа</string>
+    <string name="rp_rotating_detail">Rosenpass работает. WireGuard подтвердил предыдущий ключ. Новый ключ установлен и ждёт подтверждения следующим рукопожатием.</string>
+    <string name="rp_previous_handshake">Подтверждение предыдущего ключа</string>
+    <string name="rp_latest_handshake">Подтверждение текущего ключа</string>
+    <string name="rp_updated">Последняя установка ключа</string>
+    <string name="ins_rp_summary">Rosenpass · %1$s · Подтверждено %2$d из %3$d. Ждут рукопожатия %4$d · Обновляют ключ %7$d · Истекло %5$d · Ошибок %6$d</string>
+</resources>

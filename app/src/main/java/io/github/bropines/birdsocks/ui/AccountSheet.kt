@@ -70,7 +70,7 @@ fun switchAccount(context: Context, name: String, add: Boolean = false, server: 
             if (!NetbirdService.awaitRunning(app)) error(app.getString(R.string.nb_error_not_running))
             if (add) Netbird.addProfile(name)
             Netbird.switchProfile(name, connect = server == null)
-            if (server != null) LoginFlow.start(app, server, setupKey)
+            if (server != null) LoginFlow.start(app, server, setupKey, name)
         }.onFailure { Toast.makeText(app, it.message, Toast.LENGTH_LONG).show() }
     }
 }
@@ -223,7 +223,7 @@ fun AccountSheet(onDismiss: () -> Unit) {
     }
     removing?.let { a ->
         val strConfirm = stringResource(R.string.nb_accounts_remove_confirm, a.label)
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { removing = null },
             icon = { Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.error) },
             title = { Text(strRemove) },
@@ -345,7 +345,7 @@ fun ProfileNameDialog(title: String, initial: String, onDismiss: () -> Unit, onD
     val strHint = stringResource(R.string.nb_accounts_name_hint)
     val strSave = stringResource(R.string.action_save)
     val strCancel = stringResource(R.string.action_cancel)
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

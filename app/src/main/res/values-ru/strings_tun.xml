@@ -80,4 +80,9 @@
     <string name="nb_tun_root_take_confirm_body">Пока BirdSocks работает, приложения другого VPN теряют его туннель и DNS — их трафик идёт в NetBird. Настройка только этого телефона, в резервные копии не попадает.</string>
     <string name="nb_tun_root_take_confirm">Забрать</string>
     <string name="nb_tun_engine_title">Движок</string>
+    <string name="tun_included_apps_title">Приложения в VPN</string>
+    <string name="tun_apps_filter_included">В VPN</string>
+    <string name="tun_included_apps_count">Через туннель: %1$d</string>
+    <string name="tun_included_apps_desc">Выбрано: %1$d. Через VPN идут только установленные приложения из списка. Если таких нет, действует список исключений.</string>
+    <string name="tun_root_apps_desc">В обход маршрута по умолчанию: %1$d. Сам BirdSocks всегда работает вне туннеля.</string>
 </resources>

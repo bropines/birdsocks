@@ -127,7 +127,7 @@ class BirdSocksFunctions {
                 id = net.id,
                 range = net.range,
                 selected = net.selected,
-                routedBy = peers.firstOrNull { net.routedBy(it) }?.shortName.orEmpty(),
+                routedBy = net.routingPeer(peers)?.shortName.orEmpty(),
             )
         }
         return ExitNodeListResult(count = exits.size, exitNodes = exits)
