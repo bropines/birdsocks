@@ -285,6 +285,38 @@
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".ui.ProxyQrActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Tailscaled.Page" />
+        <receiver android:name=".ui.MeshPulseWidgetReceiver" android:exported="false" android:label="@string/widget_name_pulse">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info_pulse" />
+        </receiver>
+        <receiver android:name=".ui.AccountSwitcherWidgetReceiver" android:exported="false" android:label="@string/widget_name_accounts">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info_accounts" />
+        </receiver>
+        <receiver android:name=".ui.PinnedPeersWidgetReceiver" android:exported="false" android:label="@string/widget_name_pinned_peers">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info_pinned_peers" />
+        </receiver>
+        <activity android:name=".ui.PinnedPeersWidgetConfigActivity" android:exported="true" android:theme="@style/Theme.Tailscaled.Page">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
 
         <!-- Tasker, MacroDroid, adb (core/AutomationReceiver.kt). Open to every app by design:
              nothing is done without Settings → Automation on and its token in the intent. -->

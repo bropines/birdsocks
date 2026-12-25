@@ -41,4 +41,38 @@
     <string name="widget_proxy_config_lan_desc">Show the current Wi-Fi or LAN address for other devices</string>
     <string name="widget_proxy_config_show_power">Show power button</string>
     <string name="widget_proxy_config_show_power_desc">Add a compact start/stop button next to the refresh button</string>
+    <string name="widget_proxy_copy_sager_desc">Copy SagerNet link</string>
+    <string name="widget_proxy_qr_desc">Show proxy QR code</string>
+    <string name="widget_proxy_sager_label">SagerNet</string>
+
+    <!-- The mesh pulse widget -->
+    <string name="widget_name_pulse">BirdSocks pulse</string>
+    <string name="widget_desc_pulse">Peer counts, connection type, and NetBird IP at a glance</string>
+    <string name="widget_pulse_title">Peers</string>
+    <string name="widget_pulse_counts">%1$d/%2$d</string>
+    <string name="widget_pulse_direct_relay">%1$d Direct · %2$d Relay</string>
+    <string name="widget_pulse_direct_relay_short">%1$dD · %2$dR</string>
+    <string name="widget_pulse_mgmt">Mgmt</string>
+    <string name="widget_pulse_signal">Signal</string>
+    <string name="widget_pulse_offline">Stopped</string>
+
+    <!-- The account switcher widget -->
+    <string name="widget_name_accounts">BirdSocks accounts</string>
+    <string name="widget_desc_accounts">See profiles and switch accounts when stopped</string>
+    <string name="widget_accounts_title">Accounts</string>
+    <string name="widget_accounts_empty">No profiles loaded yet</string>
+    <string name="widget_accounts_running_hint">Tap opens app while running</string>
+    <string name="widget_accounts_switched">Switched to %1$s</string>
+    <string name="widget_accounts_switch_open_app">Stop BirdSocks or switch inside the app</string>
+
+    <!-- The pinned peers widget -->
+    <string name="widget_name_pinned_peers">BirdSocks pinned peers</string>
+    <string name="widget_desc_pinned_peers">Quick-copy IPs of pinned or top online peers</string>
+    <string name="widget_pinned_peers_title">Pinned peers</string>
+    <string name="widget_pinned_peers_empty">No peers online</string>
+    <string name="widget_pinned_peers_stopped">Start BirdSocks to see peer status</string>
+    <string name="widget_pinned_peers_relayed">Relay</string>
+    <string name="widget_pinned_peers_config_title">Pinned peers widget</string>
+    <string name="widget_pinned_peers_config_help">Select peers to pin to this widget. If none are selected, top online peers are shown automatically.</string>
+    <string name="widget_pinned_peers_config_empty">No peers available yet. Start BirdSocks and wait for peers to load.</string>
 </resources>

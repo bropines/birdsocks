@@ -13,10 +13,12 @@ import androidx.glance.appwidget.state.updateAppWidgetState
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.NetAddr
+import io.github.bropines.birdsocks.core.Netbird
 import io.github.bropines.birdsocks.core.RouteState
 import io.github.bropines.birdsocks.core.NetbirdState
 import io.github.bropines.birdsocks.core.TunVpnService
 import io.github.bropines.birdsocks.core.wrapContextWithLocale
+import io.github.bropines.birdsocks.models.NbProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -54,6 +56,9 @@ object WidgetUpdates {
     // Guarded by [lock]. Empty after a process start, so the first pass repaints every instance.
     private val painted = HashMap<Int, String>()
 
+    @Volatile
+    private var cachedProfiles: List<NbProfile> = emptyList()
+
     private var localeListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     /** Follows the app's state for the process's lifetime; called once from the Application. */
@@ -62,8 +67,17 @@ object WidgetUpdates {
         val app = context.applicationContext
         scope.launch {
             combine(NetbirdState.daemon, NetbirdState.status, NetbirdState.profile, TunVpnService.running, NetbirdState.network) { d, s, p, vpn, online ->
-                listOf(d, s?.state?.name, p, vpn, online, s?.fullStatus?.localPeerState,
-                    s?.fullStatus?.peers?.map { it.pubKey to it.connected })
+                listOf(
+                    d,
+                    s?.state?.name,
+                    p,
+                    vpn,
+                    online,
+                    s?.fullStatus?.localPeerState,
+                    s?.fullStatus?.managementState?.connected,
+                    s?.fullStatus?.signalState?.connected,
+                    s?.fullStatus?.peers?.map { Triple(it.pubKey, it.connected, it.relayed) }
+                )
             }
                 .distinctUntilChanged()
                 .debounce(300)
@@ -133,12 +147,37 @@ object WidgetUpdates {
         refresh(app, force = true)
     }
 
+    /** Loads the per-instance configuration for a [PinnedPeersWidget]. */
+    suspend fun loadPinnedPeersConfig(context: Context, appWidgetId: Int): PinnedPeersWidgetConfig {
+        val manager = GlanceAppWidgetManager(context)
+        val id = runCatching { manager.getGlanceIdBy(appWidgetId) }.getOrNull() ?: return PinnedPeersWidgetConfig()
+        val raw = runCatching { getAppWidgetState(context, WidgetStateDef, id)[WidgetStateKeys.CONFIG] }.getOrNull()
+        return decodePinnedPeersConfig(raw)
+    }
+
+    /** Saves the per-instance configuration for a [PinnedPeersWidget] and repaints immediately. */
+    suspend fun savePinnedPeersConfig(context: Context, appWidgetId: Int, config: PinnedPeersWidgetConfig) {
+        val app = context.applicationContext
+        val manager = GlanceAppWidgetManager(app)
+        val id = runCatching { manager.getGlanceIdBy(appWidgetId) }.getOrNull() ?: return
+        val encoded = encodePinnedPeersConfig(config)
+        updateAppWidgetState(app, WidgetStateDef, id) { prefs: Preferences ->
+            prefs.toMutablePreferences().apply { this[WidgetStateKeys.CONFIG] = encoded }
+        }
+        refresh(app, force = true)
+    }
+
     private suspend fun pass(context: Context, force: Boolean) {
         val manager = GlanceAppWidgetManager(context)
         val serviceIds = manager.getGlanceIds(ServiceToggleWidget::class.java)
         val exitIds = manager.getGlanceIds(ExitNodeWidget::class.java)
         val proxyIds = manager.getGlanceIds(ProxyInfoWidget::class.java)
-        if (serviceIds.isEmpty() && exitIds.isEmpty() && proxyIds.isEmpty()) return
+        val pulseIds = manager.getGlanceIds(MeshPulseWidget::class.java)
+        val accountIds = manager.getGlanceIds(AccountSwitcherWidget::class.java)
+        val pinnedIds = manager.getGlanceIds(PinnedPeersWidget::class.java)
+        if (serviceIds.isEmpty() && exitIds.isEmpty() && proxyIds.isEmpty() &&
+            pulseIds.isEmpty() && accountIds.isEmpty() && pinnedIds.isEmpty()
+        ) return
 
         val res = wrapContextWithLocale(context)
         val locale = res.resources.configuration.locales[0].toLanguageTag()
@@ -234,8 +273,90 @@ object WidgetUpdates {
                     copyIpDesc = res.getString(R.string.widget_proxy_copy_ip_desc),
                     copyPortDesc = res.getString(R.string.widget_proxy_copy_port_desc),
                     copyAllDesc = res.getString(R.string.widget_proxy_copy_all_desc),
+                    copySagerDesc = res.getString(R.string.widget_proxy_copy_sager_desc),
+                    qrDesc = res.getString(R.string.widget_proxy_qr_desc),
+                    sagerLabel = res.getString(R.string.widget_proxy_sager_label),
                     refreshLabel = res.getString(R.string.widget_refresh),
                     toggleLabel = res.getString(if (on) R.string.main_status_action_stop else R.string.main_status_action_start),
+                    locale = locale,
+                )
+                publish(context, manager, widget, id, encodeModel(model), force)
+            }
+        }
+
+        if (pulseIds.isNotEmpty()) {
+            val widgetStatus = widgetStatus(daemon, state, NetbirdState.network.value)
+            val on = daemon == NetbirdState.Daemon.Starting || daemon == NetbirdState.Daemon.Running
+            val full = status?.fullStatus
+            val stats = computeMeshPulse(full)
+            val local = full?.localPeerState
+            val model = MeshPulseWidgetModel(
+                on = on,
+                status = widgetStatus,
+                statusText = if (running) res.getString(statusRes(widgetStatus, TunVpnService.running.value, context))
+                else res.getString(R.string.widget_pulse_offline),
+                title = res.getString(R.string.widget_pulse_title),
+                onlinePeers = stats.onlinePeers,
+                totalPeers = stats.totalPeers,
+                directPeers = stats.directPeers,
+                relayedPeers = stats.relayedPeers,
+                mgmtConnected = stats.mgmtConnected,
+                signalConnected = stats.signalConnected,
+                address = if (widgetStatus == WidgetStatus.CONNECTED) local?.address.orEmpty() else "",
+                peersText = res.getString(R.string.widget_pulse_counts, stats.onlinePeers, stats.totalPeers),
+                detailText = res.getString(R.string.widget_pulse_direct_relay, stats.directPeers, stats.relayedPeers),
+                detailShortText = res.getString(R.string.widget_pulse_direct_relay_short, stats.directPeers, stats.relayedPeers),
+                mgmtLabel = res.getString(R.string.widget_pulse_mgmt),
+                signalLabel = res.getString(R.string.widget_pulse_signal),
+                copyLabel = res.getString(R.string.widget_copy_ip),
+                refreshLabel = res.getString(R.string.widget_refresh),
+                locale = locale,
+            )
+            val encoded = encodeModel(model)
+            val widget = MeshPulseWidget()
+            pulseIds.forEach { publish(context, manager, widget, it, encoded, force) }
+        }
+
+        if (accountIds.isNotEmpty()) {
+            if (running && (force || cachedProfiles.isEmpty())) {
+                runCatching { Netbird.profiles() }.onSuccess { cachedProfiles = it }
+            }
+            val widgetStatus = widgetStatus(daemon, state, NetbirdState.network.value)
+            val activeName = NetbirdState.profile.value
+            val rows = accountRows(cachedProfiles, activeName)
+            val model = AccountSwitcherWidgetModel(
+                status = widgetStatus,
+                canSwitch = daemon == NetbirdState.Daemon.Stopped,
+                title = res.getString(R.string.widget_accounts_title),
+                emptyText = res.getString(R.string.widget_accounts_empty),
+                runningHint = res.getString(R.string.widget_accounts_running_hint),
+                refreshLabel = res.getString(R.string.widget_refresh),
+                rows = rows,
+                locale = locale,
+            )
+            val encoded = encodeModel(model)
+            val widget = AccountSwitcherWidget()
+            accountIds.forEach { publish(context, manager, widget, it, encoded, force) }
+        }
+
+        if (pinnedIds.isNotEmpty()) {
+            val allPeers = status?.fullStatus?.peers.orEmpty()
+            val widget = PinnedPeersWidget()
+            pinnedIds.forEach { id ->
+                val rawConfig = runCatching { getAppWidgetState(context, WidgetStateDef, id)[WidgetStateKeys.CONFIG] }.getOrNull()
+                val config = decodePinnedPeersConfig(rawConfig)
+                val peerRows = if (running) pinnedPeerRows(allPeers, config.pinnedIds) else emptyList()
+                val model = PinnedPeersWidgetModel(
+                    running = running,
+                    title = res.getString(R.string.widget_pinned_peers_title),
+                    emptyText = res.getString(
+                        if (!running) R.string.widget_pinned_peers_stopped
+                        else R.string.widget_pinned_peers_empty
+                    ),
+                    relayedLabel = res.getString(R.string.widget_pinned_peers_relayed),
+                    copyLabel = res.getString(R.string.widget_copy_ip),
+                    refreshLabel = res.getString(R.string.widget_refresh),
+                    rows = peerRows,
                     locale = locale,
                 )
                 publish(context, manager, widget, id, encodeModel(model), force)

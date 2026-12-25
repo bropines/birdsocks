@@ -1,10 +1,15 @@
 package io.github.bropines.birdsocks.ui
 
 import io.github.bropines.birdsocks.core.NetbirdState
+import io.github.bropines.birdsocks.models.NbFullStatus
 import io.github.bropines.birdsocks.models.NbNetwork
 import io.github.bropines.birdsocks.models.NbPeer
+import io.github.bropines.birdsocks.models.NbProfile
+import io.github.bropines.birdsocks.models.NbServerState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WidgetModelsTest {
@@ -82,5 +87,107 @@ class WidgetModelsTest {
         assertEquals("192.168.1.10" to "48125", resolveProxyInfo("0.0.0.0:48125", ProxyWidgetMode.LAN, "192.168.1.10"))
         assertEquals("" to "48125", resolveProxyInfo("127.0.0.1:48125", ProxyWidgetMode.LAN, null))
         assertEquals("" to "48125", resolveProxyInfo("127.0.0.1:48125", ProxyWidgetMode.LAN, "  "))
+    }
+
+    @Test
+    fun meshPulseCountsOnlineDirectAndRelayedPeers() {
+        val empty = computeMeshPulse(null)
+        assertEquals(MeshPulseStats(0, 0, 0, 0, false, false), empty)
+
+        val full = NbFullStatus(
+            managementState = NbServerState(connected = true),
+            signalState = NbServerState(connected = false),
+            peers = listOf(
+                NbPeer(pubKey = "p1", connStatus = "Connected", relayed = false),
+                NbPeer(pubKey = "p2", connStatus = "Connected", relayed = true),
+                NbPeer(pubKey = "p3", connStatus = "Idle", relayed = true),
+                NbPeer(pubKey = "p4", connStatus = "Connected", relayed = false),
+            )
+        )
+        val stats = computeMeshPulse(full)
+        assertEquals(3, stats.onlinePeers)
+        assertEquals(4, stats.totalPeers)
+        assertEquals(2, stats.directPeers)
+        assertEquals(1, stats.relayedPeers)
+        assertTrue(stats.mgmtConnected)
+        assertFalse(stats.signalConnected)
+    }
+
+    @Test
+    fun pulseModelRoundTripsAndChecksSchema() {
+        val model = MeshPulseWidgetModel(
+            on = true,
+            status = WidgetStatus.CONNECTED,
+            onlinePeers = 3,
+            totalPeers = 5,
+            directPeers = 2,
+            relayedPeers = 1,
+            mgmtConnected = true,
+            signalConnected = true,
+            address = "100.92.1.2",
+        )
+        assertEquals(model, decodePulseModel(encodeModel(model)))
+        assertNull(decodePulseModel(encodeModel(model.copy(schema = WIDGET_SCHEMA + 1))))
+        assertNull(decodePulseModel("not json"))
+    }
+
+    @Test
+    fun accountRowsFormatAndOrderActiveFirst() {
+        assertEquals("alice@example", shortProfileName("alice@example.com"))
+        assertEquals("default", shortProfileName("default"))
+
+        val profiles = listOf(
+            NbProfile(name = "work@company.org", isActive = false, id = "2"),
+            NbProfile(name = "default", isActive = false, id = "1"),
+            NbProfile(name = "home@netbird.io", isActive = true, id = "3"),
+            NbProfile(name = " ", isActive = false, id = "4"),
+        )
+        val rows = accountRows(profiles, activeName = "work@company.org")
+        assertEquals(listOf("work@company.org", "default", "home@netbird.io"), rows.map { it.name })
+        assertTrue(rows.first().active)
+        assertEquals("work@company", rows.first().displayName)
+        assertFalse(rows[1].active)
+
+        val fallback = accountRows(profiles, activeName = null)
+        assertEquals("home@netbird.io", fallback.first().name)
+        assertTrue(fallback.first().active)
+
+        val model = AccountSwitcherWidgetModel(canSwitch = true, rows = rows)
+        assertEquals(model, decodeAccountModel(encodeModel(model)))
+        assertNull(decodeAccountModel(encodeModel(model.copy(schema = WIDGET_SCHEMA + 1))))
+        assertNull(decodeAccountModel("not json"))
+    }
+
+    @Test
+    fun pinnedPeersConfigAndRowsWork() {
+        assertEquals(PinnedPeersWidgetConfig(), decodePinnedPeersConfig(null))
+        assertEquals(PinnedPeersWidgetConfig(), decodePinnedPeersConfig("bad json"))
+        val cfg = PinnedPeersWidgetConfig(listOf("k1", "nas"))
+        assertEquals(cfg, decodePinnedPeersConfig(encodePinnedPeersConfig(cfg)))
+
+        val peers = listOf(
+            NbPeer(pubKey = "k1", fqdn = "alpha.netbird.cloud", ip = "100.92.1.1/16", connStatus = "Connected", latency = "0.0124s", relayed = false),
+            NbPeer(pubKey = "k2", fqdn = "beta.netbird.cloud", ip = "100.92.1.2/16", connStatus = "Connected", latency = "0.045s", relayed = true),
+            NbPeer(pubKey = "k3", fqdn = "nas.netbird.cloud", ip = "100.92.1.3/16", connStatus = "Idle", relayed = true),
+        )
+        // Explicit pins match by pubKey or shortName, online first.
+        val pinned = pinnedPeerRows(peers, listOf("k1", "nas"))
+        assertEquals(listOf("alpha", "nas"), pinned.map { it.name })
+        assertEquals("100.92.1.1", pinned[0].ip)
+        assertEquals(12, pinned[0].latencyMs)
+        assertFalse(pinned[0].relayed)
+        assertNull(pinned[1].latencyMs)
+        assertFalse(pinned[1].relayed)
+
+        // Empty pins fall back to online peers.
+        val auto = pinnedPeerRows(peers, emptyList())
+        assertEquals(listOf("alpha", "beta"), auto.map { it.name })
+        assertTrue(auto[1].relayed)
+        assertEquals(45, auto[1].latencyMs)
+
+        val model = PinnedPeersWidgetModel(running = true, rows = pinned)
+        assertEquals(model, decodePinnedPeersModel(encodeModel(model)))
+        assertNull(decodePinnedPeersModel(encodeModel(model.copy(schema = WIDGET_SCHEMA + 1))))
+        assertNull(decodePinnedPeersModel("not json"))
     }
 }

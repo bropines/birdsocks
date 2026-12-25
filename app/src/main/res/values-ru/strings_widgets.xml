@@ -41,4 +41,38 @@
     <string name="widget_proxy_config_lan_desc">Текущий Wi-Fi/LAN-адрес для других устройств в сети</string>
     <string name="widget_proxy_config_show_power">Показывать кнопку питания</string>
     <string name="widget_proxy_config_show_power_desc">Добавить компактную кнопку запуска/остановки рядом с обновлением</string>
+    <string name="widget_proxy_copy_sager_desc">Скопировать ссылку SagerNet</string>
+    <string name="widget_proxy_qr_desc">Показать QR-код прокси</string>
+    <string name="widget_proxy_sager_label">SagerNet</string>
+
+    <!-- The mesh pulse widget -->
+    <string name="widget_name_pulse">Пульс сети BirdSocks</string>
+    <string name="widget_desc_pulse">Количество пиров, Direct/Relay и адрес NetBird</string>
+    <string name="widget_pulse_title">Пиры</string>
+    <string name="widget_pulse_counts">%1$d/%2$d</string>
+    <string name="widget_pulse_direct_relay">%1$d Direct · %2$d Relay</string>
+    <string name="widget_pulse_direct_relay_short">%1$dD · %2$dR</string>
+    <string name="widget_pulse_mgmt">Mgmt</string>
+    <string name="widget_pulse_signal">Signal</string>
+    <string name="widget_pulse_offline">Остановлен</string>
+
+    <!-- The account switcher widget -->
+    <string name="widget_name_accounts">Аккаунты BirdSocks</string>
+    <string name="widget_desc_accounts">Список профилей и переключение, когда сервис остановлен</string>
+    <string name="widget_accounts_title">Аккаунты</string>
+    <string name="widget_accounts_empty">Профили ещё не загружены</string>
+    <string name="widget_accounts_running_hint">Во время работы открывает приложение</string>
+    <string name="widget_accounts_switched">Активен профиль %1$s</string>
+    <string name="widget_accounts_switch_open_app">Остановите BirdSocks или переключите в приложении</string>
+
+    <!-- The pinned peers widget -->
+    <string name="widget_name_pinned_peers">Закреплённые пиры BirdSocks</string>
+    <string name="widget_desc_pinned_peers">Быстрое копирование IP закреплённых или онлайн-пиров</string>
+    <string name="widget_pinned_peers_title">Пиры</string>
+    <string name="widget_pinned_peers_empty">Нет пиров в сети</string>
+    <string name="widget_pinned_peers_stopped">Запустите BirdSocks, чтобы увидеть пиры</string>
+    <string name="widget_pinned_peers_relayed">Relay</string>
+    <string name="widget_pinned_peers_config_title">Виджет пиров</string>
+    <string name="widget_pinned_peers_config_help">Выберите пиры для закрепления на виджете. Если ничего не выбрано, показываются онлайн-пиры.</string>
+    <string name="widget_pinned_peers_config_empty">Пиры ещё не загружены. Запустите BirdSocks и подождите.</string>
 </resources>

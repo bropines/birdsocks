@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.runtime.Composable
@@ -21,6 +22,7 @@ import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
 import androidx.glance.action.ActionParameters
@@ -33,6 +35,7 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity as actionStartIntentActivity
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
@@ -63,6 +66,7 @@ import androidx.glance.unit.ColorProvider
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.NetAddr
+import io.github.bropines.birdsocks.core.Netbird
 import io.github.bropines.birdsocks.core.RouteState
 import io.github.bropines.birdsocks.core.NetbirdState
 import io.github.bropines.birdsocks.core.wrapContextWithLocale
@@ -89,6 +93,7 @@ private val paramCopyLabel = ActionParameters.Key<String>("copy_label")
 private val paramCopyMode = ActionParameters.Key<String>("copy_mode")
 private val paramCopyKind = ActionParameters.Key<String>("copy_kind")
 private val paramCopyExpectedIp = ActionParameters.Key<String>("copy_expected_ip")
+private val paramAccountName = ActionParameters.Key<String>("account_name")
 
 /** The widget's card: the launcher's background and corner radius on Android 12+, a rounded shape of ours below. */
 @Composable
@@ -633,6 +638,7 @@ class ProxyInfoWidget : GlanceAppWidget() {
 
     @Composable
     private fun ProxyBar(model: ProxyWidgetModel) {
+        val context = LocalContext.current
         Row(
             modifier = widgetSurface()
                 .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -661,15 +667,29 @@ class ProxyInfoWidget : GlanceAppWidget() {
                     maxLines = 1
                 )
             }
-            Spacer(GlanceModifier.width(6.dp))
+            Spacer(GlanceModifier.width(4.dp))
             CopyChip(model.copyIpLabel, model.copyIpDesc, enabled = model.available, emphasized = false,
                 onClick = copyAction(model, kind = "ip", value = model.ip, label = model.copyIpDesc))
-            Spacer(GlanceModifier.width(4.dp))
+            Spacer(GlanceModifier.width(3.dp))
             CopyChip(model.copyPortLabel, model.copyPortDesc, enabled = model.available, emphasized = false,
                 onClick = copyAction(model, kind = "port", value = model.port, label = model.copyPortDesc))
-            Spacer(GlanceModifier.width(4.dp))
+            Spacer(GlanceModifier.width(3.dp))
             CopyChip(model.copyAllLabel, model.copyAllDesc, enabled = model.available, emphasized = true,
                 onClick = copyAction(model, kind = "all", value = model.address, label = model.copyAllDesc))
+            Spacer(GlanceModifier.width(3.dp))
+            IconChip(
+                icon = R.drawable.ic_widget_link,
+                label = model.copySagerDesc,
+                enabled = model.available,
+                onClick = copyAction(model, kind = "sager", value = model.address, label = model.sagerLabel)
+            )
+            Spacer(GlanceModifier.width(3.dp))
+            IconChip(
+                icon = R.drawable.ic_widget_qr,
+                label = model.qrDesc,
+                enabled = model.available,
+                onClick = qrAction(context, model)
+            )
             Spacer(GlanceModifier.width(2.dp))
             IconAction(R.drawable.ic_widget_refresh, model.refreshLabel, actionRunCallback<RefreshWidgetsAction>(), GlanceTheme.colors.onSurfaceVariant)
             if (model.showPower) {
@@ -680,6 +700,7 @@ class ProxyInfoWidget : GlanceAppWidget() {
 
     @Composable
     private fun ProxyCard(model: ProxyWidgetModel) {
+        val context = LocalContext.current
         Column(
             modifier = widgetSurface()
                 .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -727,17 +748,33 @@ class ProxyInfoWidget : GlanceAppWidget() {
                     modifier = GlanceModifier.defaultWeight(), height = 34,
                     onClick = copyAction(model, kind = "ip", value = model.ip, label = model.copyIpDesc)
                 )
-                Spacer(GlanceModifier.width(6.dp))
+                Spacer(GlanceModifier.width(5.dp))
                 CopyChip(
                     model.copyPortLabel, model.copyPortDesc, enabled = model.available, emphasized = false,
                     modifier = GlanceModifier.defaultWeight(), height = 34,
                     onClick = copyAction(model, kind = "port", value = model.port, label = model.copyPortDesc)
                 )
-                Spacer(GlanceModifier.width(6.dp))
+                Spacer(GlanceModifier.width(5.dp))
                 CopyChip(
                     model.copyAllLabel, model.copyAllDesc, enabled = model.available, emphasized = true,
                     modifier = GlanceModifier.defaultWeight(), height = 34,
                     onClick = copyAction(model, kind = "all", value = model.address, label = model.copyAllDesc)
+                )
+                Spacer(GlanceModifier.width(5.dp))
+                IconChip(
+                    icon = R.drawable.ic_widget_link,
+                    label = model.copySagerDesc,
+                    enabled = model.available,
+                    sizeDp = 34,
+                    onClick = copyAction(model, kind = "sager", value = model.address, label = model.sagerLabel)
+                )
+                Spacer(GlanceModifier.width(5.dp))
+                IconChip(
+                    icon = R.drawable.ic_widget_qr,
+                    label = model.qrDesc,
+                    enabled = model.available,
+                    sizeDp = 34,
+                    onClick = qrAction(context, model)
                 )
             }
         }
@@ -820,6 +857,40 @@ class ProxyInfoWidget : GlanceAppWidget() {
         }
     }
 
+    @Composable
+    private fun IconChip(
+        icon: Int,
+        label: String,
+        enabled: Boolean,
+        onClick: Action,
+        sizeDp: Int = 28,
+    ) {
+        val fill = if (enabled) GlanceTheme.colors.secondaryContainer else GlanceTheme.colors.surfaceVariant
+        val tint = if (enabled) GlanceTheme.colors.onSecondaryContainer else GlanceTheme.colors.outline
+        val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            GlanceModifier.size(sizeDp.dp).background(fill).cornerRadius(8.dp)
+        } else {
+            GlanceModifier.size(sizeDp.dp).background(ImageProvider(R.drawable.widget_row_bg), colorFilter = ColorFilter.tint(fill))
+        }
+        val interactive = if (enabled) base.clickable(onClick) else base
+        Box(modifier = interactive, contentAlignment = Alignment.Center) {
+            Image(
+                provider = ImageProvider(icon),
+                contentDescription = label,
+                modifier = GlanceModifier.size((sizeDp * 0.56f).dp),
+                colorFilter = ColorFilter.tint(tint)
+            )
+        }
+    }
+
+    private fun qrAction(context: Context, model: ProxyWidgetModel): Action =
+        actionStartIntentActivity(
+            Intent(context, ProxyQrActivity::class.java)
+                .putExtra(ProxyQrActivity.EXTRA_MODE, model.mode.name)
+                .putExtra(ProxyQrActivity.EXTRA_EXPECTED_IP, model.ip)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        )
+
     private fun copyAction(model: ProxyWidgetModel, kind: String, value: String, label: String): Action =
         actionRunCallback<CopyProxyValueAction>(
             actionParametersOf(
@@ -835,6 +906,384 @@ class ProxyInfoWidget : GlanceAppWidget() {
 /** See [ServiceToggleWidgetReceiver]. */
 class ProxyInfoWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ProxyInfoWidget()
+
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) =
+        WidgetUpdates.repaintFromSystem(this, context)
+}
+
+// ----------------------------------------------------------------
+// Mesh pulse: online/total peers, Direct/Relay, Mgmt/Signal dots, NetBird IP
+// ----------------------------------------------------------------
+class MeshPulseWidget : GlanceAppWidget() {
+
+    companion object {
+        private val COMPACT = DpSize(110.dp, 40.dp)
+        private val WIDE = DpSize(220.dp, 40.dp)
+    }
+
+    override val stateDefinition = WidgetStateDef
+    override val sizeMode = SizeMode.Responsive(setOf(COMPACT, WIDE))
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        requestModelIfMissing(context, id, ::decodePulseModel)
+        provideContent {
+            val encoded = currentState(WidgetStateKeys.MODEL)
+            val model = remember(encoded) { decodePulseModel(encoded) }
+            GlanceTheme {
+                if (model == null) LoadingContent() else PulseContent(model)
+            }
+        }
+    }
+
+    @Composable
+    private fun PulseContent(model: MeshPulseWidgetModel) {
+        val wide = LocalSize.current.width >= WIDE.width
+        Row(
+            modifier = widgetSurface()
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .clickable(actionStartActivity<PeersActivity>()),
+            verticalAlignment = Alignment.Vertical.CenterVertically
+        ) {
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Row(verticalAlignment = Alignment.Vertical.CenterVertically) {
+                    Text(text = "●", style = TextStyle(color = toneColor(model.status.tone), fontSize = 10.sp))
+                    Spacer(GlanceModifier.width(5.dp))
+                    Text(
+                        text = model.peersText,
+                        style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = if (wide) 15.sp else 14.sp, fontWeight = FontWeight.Bold),
+                        maxLines = 1
+                    )
+                    Spacer(GlanceModifier.width(6.dp))
+                    Text(
+                        text = model.title,
+                        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
+                        maxLines = 1
+                    )
+                }
+                Row(verticalAlignment = Alignment.Vertical.CenterVertically) {
+                    Text(
+                        text = if (model.on) (if (wide) model.detailText else model.detailShortText) else model.statusText,
+                        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 11.sp),
+                        maxLines = 1
+                    )
+                    if (wide && model.on) {
+                        Spacer(GlanceModifier.width(8.dp))
+                        ServerDot(model.mgmtLabel, model.mgmtConnected)
+                        Spacer(GlanceModifier.width(6.dp))
+                        ServerDot(model.signalLabel, model.signalConnected)
+                    }
+                }
+            }
+            if (wide && model.address.isNotEmpty()) {
+                Spacer(GlanceModifier.width(8.dp))
+                Row(
+                    modifier = GlanceModifier.padding(horizontal = 6.dp, vertical = 4.dp).clickable(
+                        actionRunCallback<CopyAddressAction>(actionParametersOf(paramAddress to model.address))
+                    ),
+                    verticalAlignment = Alignment.Vertical.CenterVertically
+                ) {
+                    Text(
+                        text = model.address,
+                        style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 12.sp, fontFamily = FontFamily.Monospace),
+                        maxLines = 1
+                    )
+                    Spacer(GlanceModifier.width(4.dp))
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_widget_copy),
+                        contentDescription = model.copyLabel,
+                        modifier = GlanceModifier.size(14.dp),
+                        colorFilter = ColorFilter.tint(GlanceTheme.colors.primary)
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ServerDot(label: String, connected: Boolean) {
+        Row(verticalAlignment = Alignment.Vertical.CenterVertically) {
+            Text(
+                text = "●",
+                style = TextStyle(
+                    color = if (connected) GlanceTheme.colors.primary else GlanceTheme.colors.outline,
+                    fontSize = 8.sp
+                )
+            )
+            Spacer(GlanceModifier.width(2.dp))
+            Text(
+                text = label,
+                style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 10.sp),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** See [ServiceToggleWidgetReceiver]. */
+class MeshPulseWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = MeshPulseWidget()
+
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) =
+        WidgetUpdates.repaintFromSystem(this, context)
+}
+
+// ----------------------------------------------------------------
+// Account switcher: profiles with active dot; switches only when stopped
+// ----------------------------------------------------------------
+class AccountSwitcherWidget : GlanceAppWidget() {
+
+    private companion object {
+        const val ID_EMPTY = 1L
+        const val ID_PROFILES = 0x1_0000_0000L
+        val BAR = DpSize(110.dp, 40.dp)
+        val CARD = DpSize(110.dp, 100.dp)
+    }
+
+    override val stateDefinition = WidgetStateDef
+    override val sizeMode = SizeMode.Responsive(setOf(BAR, CARD))
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        requestModelIfMissing(context, id, ::decodeAccountModel)
+        provideContent {
+            val encoded = currentState(WidgetStateKeys.MODEL)
+            val model = remember(encoded) { decodeAccountModel(encoded) }
+            GlanceTheme {
+                if (model == null) LoadingContent() else AccountContent(model)
+            }
+        }
+    }
+
+    @Composable
+    private fun AccountContent(model: AccountSwitcherWidgetModel) {
+        if (LocalSize.current.height < CARD.height) {
+            AccountBar(model)
+        } else {
+            AccountCard(model)
+        }
+    }
+
+    @Composable
+    private fun AccountBar(model: AccountSwitcherWidgetModel) {
+        val active = model.rows.firstOrNull { it.active } ?: model.rows.firstOrNull()
+        Row(
+            modifier = widgetSurface()
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .clickable(actionStartActivity<MainActivity>()),
+            verticalAlignment = Alignment.Vertical.CenterVertically
+        ) {
+            Text(
+                text = "●",
+                style = TextStyle(color = toneColor(model.status.tone), fontSize = 10.sp)
+            )
+            Spacer(GlanceModifier.width(6.dp))
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Text(
+                    text = active?.displayName ?: model.title,
+                    style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 1
+                )
+                if (!model.canSwitch && model.runningHint.isNotEmpty()) {
+                    Text(
+                        text = model.runningHint,
+                        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 10.sp),
+                        maxLines = 1
+                    )
+                }
+            }
+            IconAction(R.drawable.ic_widget_refresh, model.refreshLabel, actionRunCallback<RefreshWidgetsAction>(), GlanceTheme.colors.onSurfaceVariant)
+        }
+    }
+
+    @Composable
+    private fun AccountCard(model: AccountSwitcherWidgetModel) {
+        Column(
+            modifier = widgetSurface()
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp)
+                .clickable(actionStartActivity<MainActivity>())
+        ) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth().padding(start = 4.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.Vertical.CenterVertically
+            ) {
+                Column(modifier = GlanceModifier.defaultWeight()) {
+                    Text(
+                        text = model.title,
+                        style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                        maxLines = 1
+                    )
+                    if (!model.canSwitch && model.rows.isNotEmpty()) {
+                        Text(
+                            text = model.runningHint,
+                            style = TextStyle(color = GlanceTheme.colors.outline, fontSize = 11.sp),
+                            maxLines = 1
+                        )
+                    }
+                }
+                IconAction(R.drawable.ic_widget_refresh, model.refreshLabel, actionRunCallback<RefreshWidgetsAction>(), GlanceTheme.colors.onSurfaceVariant)
+            }
+            LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+                if (model.rows.isEmpty()) {
+                    item(ID_EMPTY) {
+                        Text(
+                            text = model.emptyText,
+                            style = TextStyle(color = GlanceTheme.colors.outline, fontSize = 12.sp),
+                            modifier = GlanceModifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                            maxLines = 2
+                        )
+                    }
+                } else {
+                    items(model.rows, itemId = { ID_PROFILES + it.name.hashCode() }) { row ->
+                        val onClick = if (model.canSwitch && !row.active) {
+                            actionRunCallback<SwitchAccountWidgetAction>(actionParametersOf(paramAccountName to row.name))
+                        } else {
+                            actionStartActivity<MainActivity>()
+                        }
+                        val fill = if (row.active) GlanceTheme.colors.primary else GlanceTheme.colors.secondaryContainer
+                        val ink = if (row.active) GlanceTheme.colors.onPrimary else GlanceTheme.colors.onSecondaryContainer
+                        val tile = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            GlanceModifier.background(fill).cornerRadius(10.dp)
+                        } else {
+                            GlanceModifier.background(ImageProvider(R.drawable.widget_row_bg), colorFilter = ColorFilter.tint(fill))
+                        }
+                        Box(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 5.dp)) {
+                            Row(
+                                modifier = tile.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp).clickable(onClick),
+                                verticalAlignment = Alignment.Vertical.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${if (row.active) "●" else "○"}  ${row.displayName}",
+                                    style = TextStyle(color = ink, fontSize = 13.sp, fontWeight = if (row.active) FontWeight.Bold else FontWeight.Medium),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** See [ServiceToggleWidgetReceiver]. */
+class AccountSwitcherWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = AccountSwitcherWidget()
+
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) =
+        WidgetUpdates.repaintFromSystem(this, context)
+}
+
+// ----------------------------------------------------------------
+// Pinned peers: scrollable list with online dot, IP (tap to copy), latency/relayed
+// ----------------------------------------------------------------
+class PinnedPeersWidget : GlanceAppWidget() {
+
+    private companion object {
+        const val ID_EMPTY = 1L
+        const val ID_PEERS = 0x1_0000_0000L
+    }
+
+    override val stateDefinition = WidgetStateDef
+    override val sizeMode = SizeMode.Single
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        requestModelIfMissing(context, id, ::decodePinnedPeersModel)
+        provideContent {
+            val encoded = currentState(WidgetStateKeys.MODEL)
+            val model = remember(encoded) { decodePinnedPeersModel(encoded) }
+            GlanceTheme {
+                if (model == null) LoadingContent() else PinnedPeersContent(model)
+            }
+        }
+    }
+
+    @Composable
+    private fun PinnedPeersContent(model: PinnedPeersWidgetModel) {
+        Column(
+            modifier = widgetSurface()
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp)
+                .clickable(actionStartActivity<PeersActivity>())
+        ) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth().padding(start = 4.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.Vertical.CenterVertically
+            ) {
+                Text(
+                    text = model.title,
+                    style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    modifier = GlanceModifier.defaultWeight()
+                )
+                IconAction(R.drawable.ic_widget_refresh, model.refreshLabel, actionRunCallback<RefreshWidgetsAction>(), GlanceTheme.colors.onSurfaceVariant)
+            }
+            LazyColumn(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+                if (!model.running || model.rows.isEmpty()) {
+                    item(ID_EMPTY) {
+                        Text(
+                            text = model.emptyText,
+                            style = TextStyle(color = GlanceTheme.colors.outline, fontSize = 12.sp),
+                            modifier = GlanceModifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                            maxLines = 3
+                        )
+                    }
+                } else {
+                    items(model.rows, itemId = { ID_PEERS + it.id.hashCode() }) { row ->
+                        val fill = if (row.online) GlanceTheme.colors.secondaryContainer else GlanceTheme.colors.surfaceVariant
+                        val ink = if (row.online) GlanceTheme.colors.onSecondaryContainer else GlanceTheme.colors.outline
+                        val dotColor = if (row.online) GlanceTheme.colors.primary else GlanceTheme.colors.outline
+                        val badge = buildList {
+                            row.latencyMs?.let { add("${it}ms") }
+                            if (row.relayed) add(model.relayedLabel)
+                        }.joinToString(" · ")
+                        val tile = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            GlanceModifier.background(fill).cornerRadius(10.dp)
+                        } else {
+                            GlanceModifier.background(ImageProvider(R.drawable.widget_row_bg), colorFilter = ColorFilter.tint(fill))
+                        }
+                        val click = if (row.ip.isNotEmpty()) {
+                            actionRunCallback<CopyAddressAction>(actionParametersOf(paramAddress to row.ip))
+                        } else {
+                            actionStartActivity<PeersActivity>()
+                        }
+                        Box(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 5.dp)) {
+                            Column(
+                                modifier = tile.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp).clickable(click)
+                            ) {
+                                Row(verticalAlignment = Alignment.Vertical.CenterVertically) {
+                                    Text(text = "●", style = TextStyle(color = dotColor, fontSize = 9.sp))
+                                    Spacer(GlanceModifier.width(5.dp))
+                                    Text(
+                                        text = row.name,
+                                        style = TextStyle(color = ink, fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                                        maxLines = 1,
+                                        modifier = GlanceModifier.defaultWeight()
+                                    )
+                                    if (badge.isNotEmpty()) {
+                                        Text(
+                                            text = badge,
+                                            style = TextStyle(color = ink, fontSize = 10.sp),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                if (row.ip.isNotEmpty()) {
+                                    Text(
+                                        text = row.ip,
+                                        style = TextStyle(color = ink, fontSize = 11.sp, fontFamily = FontFamily.Monospace),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** See [ServiceToggleWidgetReceiver]. */
+class PinnedPeersWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = PinnedPeersWidget()
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) =
         WidgetUpdates.repaintFromSystem(this, context)
@@ -888,34 +1337,60 @@ class CopyAddressAction : ActionCallback {
     }
 }
 
-/** Copies a proxy value (IP, port, or IP:port), re-checking the LAN IP when in LAN mode. */
+/** Copies a proxy value (IP, port, IP:port, or SagerNet link), re-checking the LAN IP when in LAN mode. */
 class CopyProxyValueAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val rawValue = parameters[paramCopyValue].orEmpty()
-        if (rawValue.isEmpty()) return
+        val kind = parameters[paramCopyKind]
+        if (rawValue.isEmpty() && kind != "sager") return
         val app = context.applicationContext
         val res = wrapContextWithLocale(app)
         val label = parameters[paramCopyLabel].orEmpty().ifEmpty { res.getString(R.string.widget_copy_ip) }
         val mode = parameters[paramCopyMode]
-        val kind = parameters[paramCopyKind]
         val expectedIp = parameters[paramCopyExpectedIp].orEmpty()
 
-        var valueToCopy = rawValue
-        if (mode == ProxyWidgetMode.LAN.name && (kind == "ip" || kind == "all")) {
-            val currentIp = NetAddr.lanIpv4()
-            if (currentIp.isNullOrBlank()) {
+        val listenAddress = GlobalSettings.getSocksAddress(app)
+        val currentLan = if (mode == ProxyWidgetMode.LAN.name && (kind == "ip" || kind == "all" || kind == "sager")) {
+            val ip = NetAddr.lanIpv4()
+            if (ip.isNullOrBlank()) {
                 toast(res.getString(R.string.widget_proxy_lan_unavailable), app)
                 WidgetUpdates.refresh(app, force = true)
                 return
             }
-            if (expectedIp.isNotEmpty() && currentIp != expectedIp) {
+            if (expectedIp.isNotEmpty() && ip != expectedIp) {
                 toast(res.getString(R.string.proxy_lan_changed), app)
                 WidgetUpdates.refresh(app, force = true)
                 return
             }
-            valueToCopy = if (kind == "ip") currentIp else {
-                val port = NetAddr.port(GlobalSettings.getSocksAddress(app))
-                if (port != null) "$currentIp:$port" else rawValue
+            ip
+        } else null
+
+        if (kind == "sager") {
+            val resolvedMode = if (mode == ProxyWidgetMode.LAN.name) ProxyWidgetMode.LAN else ProxyWidgetMode.LOCAL
+            val (ip, port) = resolveProxyInfo(listenAddress, resolvedMode, currentLan)
+            if (ip.isEmpty() || port.isEmpty()) {
+                toast(res.getString(R.string.widget_proxy_lan_unavailable), app)
+                WidgetUpdates.refresh(app, force = true)
+                return
+            }
+            val user = GlobalSettings.getSocksUser(app)
+            val pass = GlobalSettings.getSocksPass(app)
+            val hasCreds = user.isNotBlank() && pass.isNotBlank()
+            val link = sagerLink("${copyUriHost(ip)}:$port", user, pass)
+            withContext(Dispatchers.Main) {
+                SensitiveClipboard.copy(app, label, link, sensitive = hasCreds)
+                val toastText = if (hasCreds) res.getString(R.string.copied_to_clipboard, label)
+                else res.getString(R.string.copied_to_clipboard, link)
+                Toast.makeText(app, toastText, Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+
+        var valueToCopy = rawValue
+        if (currentLan != null) {
+            valueToCopy = if (kind == "ip") currentLan else {
+                val port = NetAddr.port(listenAddress)
+                if (port != null) "$currentLan:$port" else rawValue
             }
         }
 
@@ -924,5 +1399,32 @@ class CopyProxyValueAction : ActionCallback {
                 ?.setPrimaryClip(ClipData.newPlainText(label, valueToCopy))
             Toast.makeText(app, res.getString(R.string.copied_to_clipboard, valueToCopy), Toast.LENGTH_SHORT).show()
         }
+    }
+}
+
+/** Switches the active profile from [AccountSwitcherWidget] only when the daemon is stopped. */
+class SwitchAccountWidgetAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val name = parameters[paramAccountName].orEmpty()
+        if (name.isEmpty()) return
+        val app = context.applicationContext
+        val res = wrapContextWithLocale(app)
+        if (NetbirdState.daemon.value != NetbirdState.Daemon.Stopped) {
+            toast(res.getString(R.string.widget_accounts_switch_open_app), app)
+            withContext(Dispatchers.Main) {
+                app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            return
+        }
+        val ok = runCatching { Netbird.switchProfile(name, connect = false) }.isSuccess
+        if (ok) {
+            toast(res.getString(R.string.widget_accounts_switched, shortProfileName(name)), app)
+        } else {
+            toast(res.getString(R.string.widget_accounts_switch_open_app), app)
+            withContext(Dispatchers.Main) {
+                app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+        WidgetUpdates.refresh(app, force = true)
     }
 }
