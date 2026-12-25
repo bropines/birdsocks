@@ -8,8 +8,11 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import io.github.bropines.birdsocks.R
+import io.github.bropines.birdsocks.core.GlobalSettings
+import io.github.bropines.birdsocks.core.NetAddr
 import io.github.bropines.birdsocks.core.RouteState
 import io.github.bropines.birdsocks.core.NetbirdState
 import io.github.bropines.birdsocks.core.TunVpnService
@@ -67,9 +70,12 @@ object WidgetUpdates {
                 .collect { request(app) }
         }
         scope.launch { RouteState.snapshot.collect { request(app) } }
-        // The app's own language, picked in Settings: every word on a widget is resolved in it.
+        // The app's own language, picked in Settings, and SOCKS5 proxy settings.
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "app_locale") request(app, force = true)
+            when {
+                key == "app_locale" -> request(app, force = true)
+                key?.startsWith("socks") == true -> request(app)
+            }
         }
         localeListener = listener
         app.getSharedPreferences("global_settings", Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(listener)
@@ -107,11 +113,32 @@ object WidgetUpdates {
         }
     }
 
+    /** Loads the per-instance configuration for a [ProxyInfoWidget]. */
+    suspend fun loadProxyConfig(context: Context, appWidgetId: Int): ProxyWidgetConfig {
+        val manager = GlanceAppWidgetManager(context)
+        val id = runCatching { manager.getGlanceIdBy(appWidgetId) }.getOrNull() ?: return ProxyWidgetConfig()
+        val raw = runCatching { getAppWidgetState(context, WidgetStateDef, id)[WidgetStateKeys.CONFIG] }.getOrNull()
+        return decodeProxyConfig(raw)
+    }
+
+    /** Saves the per-instance configuration for a [ProxyInfoWidget] and repaints immediately. */
+    suspend fun saveProxyConfig(context: Context, appWidgetId: Int, config: ProxyWidgetConfig) {
+        val app = context.applicationContext
+        val manager = GlanceAppWidgetManager(app)
+        val id = runCatching { manager.getGlanceIdBy(appWidgetId) }.getOrNull() ?: return
+        val encoded = encodeProxyConfig(config)
+        updateAppWidgetState(app, WidgetStateDef, id) { prefs: Preferences ->
+            prefs.toMutablePreferences().apply { this[WidgetStateKeys.CONFIG] = encoded }
+        }
+        refresh(app, force = true)
+    }
+
     private suspend fun pass(context: Context, force: Boolean) {
         val manager = GlanceAppWidgetManager(context)
         val serviceIds = manager.getGlanceIds(ServiceToggleWidget::class.java)
         val exitIds = manager.getGlanceIds(ExitNodeWidget::class.java)
-        if (serviceIds.isEmpty() && exitIds.isEmpty()) return
+        val proxyIds = manager.getGlanceIds(ProxyInfoWidget::class.java)
+        if (serviceIds.isEmpty() && exitIds.isEmpty() && proxyIds.isEmpty()) return
 
         val res = wrapContextWithLocale(context)
         val locale = res.resources.configuration.locales[0].toLanguageTag()
@@ -171,6 +198,48 @@ object WidgetUpdates {
             val encoded = encodeModel(model)
             val widget = ExitNodeWidget()
             exitIds.forEach { publish(context, manager, widget, it, encoded, force) }
+        }
+
+        if (proxyIds.isNotEmpty()) {
+            val widgetStatus = widgetStatus(daemon, state, NetbirdState.network.value)
+            val on = daemon == NetbirdState.Daemon.Starting || daemon == NetbirdState.Daemon.Running
+            val statusText = res.getString(statusRes(widgetStatus, TunVpnService.running.value, context))
+            val listenAddress = GlobalSettings.getSocksAddress(context)
+            val lanIp = NetAddr.lanIpv4()
+            val widget = ProxyInfoWidget()
+            proxyIds.forEach { id ->
+                val rawConfig = runCatching { getAppWidgetState(context, WidgetStateDef, id)[WidgetStateKeys.CONFIG] }.getOrNull()
+                val config = decodeProxyConfig(rawConfig)
+                val (ip, port) = resolveProxyInfo(listenAddress, config.mode, lanIp)
+                val available = ip.isNotEmpty() && port.isNotEmpty()
+                val model = ProxyWidgetModel(
+                    on = on,
+                    status = widgetStatus,
+                    statusText = statusText,
+                    mode = config.mode,
+                    showPower = config.showPower,
+                    title = res.getString(R.string.widget_proxy_title),
+                    modeLabel = res.getString(
+                        if (config.mode == ProxyWidgetMode.LAN) R.string.widget_proxy_mode_lan
+                        else R.string.widget_proxy_mode_local
+                    ),
+                    ip = ip,
+                    port = port,
+                    address = if (available) "$ip:$port" else "",
+                    available = available,
+                    unavailableText = res.getString(R.string.widget_proxy_lan_unavailable),
+                    copyIpLabel = res.getString(R.string.widget_proxy_copy_ip),
+                    copyPortLabel = res.getString(R.string.widget_proxy_copy_port),
+                    copyAllLabel = res.getString(R.string.widget_proxy_copy_all),
+                    copyIpDesc = res.getString(R.string.widget_proxy_copy_ip_desc),
+                    copyPortDesc = res.getString(R.string.widget_proxy_copy_port_desc),
+                    copyAllDesc = res.getString(R.string.widget_proxy_copy_all_desc),
+                    refreshLabel = res.getString(R.string.widget_refresh),
+                    toggleLabel = res.getString(if (on) R.string.main_status_action_stop else R.string.main_status_action_start),
+                    locale = locale,
+                )
+                publish(context, manager, widget, id, encodeModel(model), force)
+            }
         }
     }
 

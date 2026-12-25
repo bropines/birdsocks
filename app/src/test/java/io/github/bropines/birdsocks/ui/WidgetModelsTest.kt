@@ -52,5 +52,35 @@ class WidgetModelsTest {
         val exit = ExitWidgetModel(rows = listOf(ExitRow("x", "gw", selected = true, online = true)))
         assertEquals(exit, decodeExitModel(encodeModel(exit)))
         assertNull(decodeExitModel("not json"))
+        val proxy = ProxyWidgetModel(
+            on = true,
+            status = WidgetStatus.CONNECTED,
+            mode = ProxyWidgetMode.LAN,
+            showPower = true,
+            ip = "192.168.1.42",
+            port = "48125",
+            address = "192.168.1.42:48125",
+            available = true,
+        )
+        assertEquals(proxy, decodeProxyModel(encodeModel(proxy)))
+        assertNull(decodeProxyModel(encodeModel(proxy.copy(schema = WIDGET_SCHEMA + 1))))
+        assertNull(decodeProxyModel("not json"))
+    }
+
+    @Test
+    fun proxyConfigDefaultsAndRoundTrips() {
+        assertEquals(ProxyWidgetConfig(ProxyWidgetMode.LOCAL, false), decodeProxyConfig(null))
+        assertEquals(ProxyWidgetConfig(ProxyWidgetMode.LOCAL, false), decodeProxyConfig("invalid"))
+        val lan = ProxyWidgetConfig(ProxyWidgetMode.LAN, showPower = true)
+        assertEquals(lan, decodeProxyConfig(encodeProxyConfig(lan)))
+    }
+
+    @Test
+    fun resolveProxyInfoHandlesLocalAndLanModes() {
+        assertEquals("127.0.0.1" to "48125", resolveProxyInfo("0.0.0.0:48125", ProxyWidgetMode.LOCAL, "192.168.1.10"))
+        assertEquals("127.12.34.56" to "1080", resolveProxyInfo("127.12.34.56:1080", ProxyWidgetMode.LOCAL, null))
+        assertEquals("192.168.1.10" to "48125", resolveProxyInfo("0.0.0.0:48125", ProxyWidgetMode.LAN, "192.168.1.10"))
+        assertEquals("" to "48125", resolveProxyInfo("127.0.0.1:48125", ProxyWidgetMode.LAN, null))
+        assertEquals("" to "48125", resolveProxyInfo("127.0.0.1:48125", ProxyWidgetMode.LAN, "  "))
     }
 }

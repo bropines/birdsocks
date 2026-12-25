@@ -20,4 +20,25 @@
     <string name="widget_offline">not connected</string>
     <string name="widget_toast_exit_off">Exit node turned off</string>
     <string name="widget_toast_exit_on">Exit through %1$s</string>
+
+    <!-- The proxy info widget -->
+    <string name="widget_name_proxy">BirdSocks proxy</string>
+    <string name="widget_desc_proxy">View SOCKS5 proxy address and copy IP, port, or full address</string>
+    <string name="widget_proxy_title">SOCKS5</string>
+    <string name="widget_proxy_mode_local">Local</string>
+    <string name="widget_proxy_mode_lan">Wi-Fi</string>
+    <string name="widget_proxy_lan_unavailable">No Wi-Fi/LAN IP</string>
+    <string name="widget_proxy_copy_ip">IP</string>
+    <string name="widget_proxy_copy_port">Port</string>
+    <string name="widget_proxy_copy_all">IP:Port</string>
+    <string name="widget_proxy_copy_ip_desc">Copy proxy IP</string>
+    <string name="widget_proxy_copy_port_desc">Copy proxy port</string>
+    <string name="widget_proxy_copy_all_desc">Copy proxy IP:Port</string>
+    <string name="widget_proxy_config_title">Proxy widget</string>
+    <string name="widget_proxy_config_help">Choose which address this widget displays and whether to include a power button.</string>
+    <string name="widget_proxy_config_mode">Address mode</string>
+    <string name="widget_proxy_config_local_desc">Show the local loopback address for apps on this device</string>
+    <string name="widget_proxy_config_lan_desc">Show the current Wi-Fi or LAN address for other devices</string>
+    <string name="widget_proxy_config_show_power">Show power button</string>
+    <string name="widget_proxy_config_show_power_desc">Add a compact start/stop button next to the refresh button</string>
 </resources>

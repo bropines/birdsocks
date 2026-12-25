@@ -1,6 +1,7 @@
 package io.github.bropines.birdsocks.ui
 
 import io.github.bropines.birdsocks.core.AppJson
+import io.github.bropines.birdsocks.core.NetAddr
 import io.github.bropines.birdsocks.core.NetbirdState
 import io.github.bropines.birdsocks.models.NbNetwork
 import io.github.bropines.birdsocks.models.NbPeer
@@ -113,6 +114,63 @@ data class ExitWidgetModel(
 internal fun encodeModel(model: ServiceWidgetModel): String = AppJson.encodeToString(ServiceWidgetModel.serializer(), model)
 internal fun encodeModel(model: ExitWidgetModel): String = AppJson.encodeToString(ExitWidgetModel.serializer(), model)
 
+/** Address mode shown by [ProxyInfoWidget]. */
+@Serializable
+enum class ProxyWidgetMode { LOCAL, LAN }
+
+/** Per-instance configuration for [ProxyInfoWidget], stored in its Glance preferences. */
+@Serializable
+data class ProxyWidgetConfig(
+    val mode: ProxyWidgetMode = ProxyWidgetMode.LOCAL,
+    val showPower: Boolean = false,
+)
+
+internal fun encodeProxyConfig(config: ProxyWidgetConfig): String =
+    AppJson.encodeToString(ProxyWidgetConfig.serializer(), config)
+
+internal fun decodeProxyConfig(encoded: String?): ProxyWidgetConfig =
+    encoded?.let { runCatching { AppJson.decodeFromString(ProxyWidgetConfig.serializer(), it) }.getOrNull() }
+        ?: ProxyWidgetConfig()
+
+/** Resolves the displayable (ip, port) pair for [ProxyInfoWidget] in [mode]. */
+internal fun resolveProxyInfo(listenAddress: String, mode: ProxyWidgetMode, lanIp: String?): Pair<String, String> {
+    val port = NetAddr.port(listenAddress)?.toString().orEmpty()
+    val ip = when (mode) {
+        ProxyWidgetMode.LOCAL -> NetAddr.dialableHost(listenAddress)
+        ProxyWidgetMode.LAN -> lanIp?.takeIf { it.isNotBlank() }.orEmpty()
+    }
+    return ip to port
+}
+
+/** The proxy info widget, everything it draws. */
+@Serializable
+data class ProxyWidgetModel(
+    val schema: Int = WIDGET_SCHEMA,
+    val on: Boolean = false,
+    val status: WidgetStatus = WidgetStatus.STOPPED,
+    val statusText: String = "",
+    val mode: ProxyWidgetMode = ProxyWidgetMode.LOCAL,
+    val showPower: Boolean = false,
+    val title: String = "",
+    val modeLabel: String = "",
+    val ip: String = "",
+    val port: String = "",
+    val address: String = "",
+    val available: Boolean = false,
+    val unavailableText: String = "",
+    val copyIpLabel: String = "",
+    val copyPortLabel: String = "",
+    val copyAllLabel: String = "",
+    val copyIpDesc: String = "",
+    val copyPortDesc: String = "",
+    val copyAllDesc: String = "",
+    val refreshLabel: String = "",
+    val toggleLabel: String = "",
+    val locale: String = "",
+)
+
+internal fun encodeModel(model: ProxyWidgetModel): String = AppJson.encodeToString(ProxyWidgetModel.serializer(), model)
+
 /** The stored switch model, or null when there is none or another build stored it. */
 internal fun decodeServiceModel(encoded: String?): ServiceWidgetModel? =
     encoded?.let { runCatching { AppJson.decodeFromString(ServiceWidgetModel.serializer(), it) }.getOrNull() }
@@ -121,4 +179,9 @@ internal fun decodeServiceModel(encoded: String?): ServiceWidgetModel? =
 /** The stored exit-node model, or null when there is none or another build stored it. */
 internal fun decodeExitModel(encoded: String?): ExitWidgetModel? =
     encoded?.let { runCatching { AppJson.decodeFromString(ExitWidgetModel.serializer(), it) }.getOrNull() }
+        ?.takeIf { it.schema == WIDGET_SCHEMA }
+
+/** The stored proxy info model, or null when there is none or another build stored it. */
+internal fun decodeProxyModel(encoded: String?): ProxyWidgetModel? =
+    encoded?.let { runCatching { AppJson.decodeFromString(ProxyWidgetModel.serializer(), it) }.getOrNull() }
         ?.takeIf { it.schema == WIDGET_SCHEMA }

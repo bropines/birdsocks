@@ -20,4 +20,25 @@
     <string name="widget_offline">не подключён</string>
     <string name="widget_toast_exit_off">Выходной узел выключен</string>
     <string name="widget_toast_exit_on">Выход через %1$s</string>
+
+    <!-- The proxy info widget -->
+    <string name="widget_name_proxy">Прокси BirdSocks</string>
+    <string name="widget_desc_proxy">Показывает адрес прокси SOCKS5 с быстрым копированием IP, порта или IP:порт</string>
+    <string name="widget_proxy_title">SOCKS5</string>
+    <string name="widget_proxy_mode_local">Local</string>
+    <string name="widget_proxy_mode_lan">Wi-Fi</string>
+    <string name="widget_proxy_lan_unavailable">Нет Wi-Fi/LAN IP</string>
+    <string name="widget_proxy_copy_ip">IP</string>
+    <string name="widget_proxy_copy_port">Порт</string>
+    <string name="widget_proxy_copy_all">IP:Порт</string>
+    <string name="widget_proxy_copy_ip_desc">Скопировать IP прокси</string>
+    <string name="widget_proxy_copy_port_desc">Скопировать порт прокси</string>
+    <string name="widget_proxy_copy_all_desc">Скопировать IP:порт прокси</string>
+    <string name="widget_proxy_config_title">Виджет прокси</string>
+    <string name="widget_proxy_config_help">Выберите, какой адрес показывать на этом виджете, и нужна ли кнопка питания.</string>
+    <string name="widget_proxy_config_mode">Режим адреса</string>
+    <string name="widget_proxy_config_local_desc">Локальный loopback-адрес для приложений на этом устройстве</string>
+    <string name="widget_proxy_config_lan_desc">Текущий Wi-Fi/LAN-адрес для других устройств в сети</string>
+    <string name="widget_proxy_config_show_power">Показывать кнопку питания</string>
+    <string name="widget_proxy_config_show_power_desc">Добавить компактную кнопку запуска/остановки рядом с обновлением</string>
 </resources>

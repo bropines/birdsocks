@@ -61,6 +61,8 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import io.github.bropines.birdsocks.R
+import io.github.bropines.birdsocks.core.GlobalSettings
+import io.github.bropines.birdsocks.core.NetAddr
 import io.github.bropines.birdsocks.core.RouteState
 import io.github.bropines.birdsocks.core.NetbirdState
 import io.github.bropines.birdsocks.core.wrapContextWithLocale
@@ -74,6 +76,7 @@ import kotlinx.coroutines.withContext
 /** A widget's Glance state: its serialized model, which only [WidgetUpdates] writes. Glance deletes it with the widget. */
 object WidgetStateKeys {
     val MODEL = stringPreferencesKey("model")
+    val CONFIG = stringPreferencesKey("config")
 }
 
 val WidgetStateDef: GlanceStateDefinition<Preferences> = PreferencesGlanceStateDefinition
@@ -81,6 +84,11 @@ val WidgetStateDef: GlanceStateDefinition<Preferences> = PreferencesGlanceStateD
 private val paramAccount = ActionParameters.Key<String>("route_account")
 private val paramExitNodeId = ActionParameters.Key<String>("exit_node_id")
 private val paramAddress = ActionParameters.Key<String>("address")
+private val paramCopyValue = ActionParameters.Key<String>("copy_value")
+private val paramCopyLabel = ActionParameters.Key<String>("copy_label")
+private val paramCopyMode = ActionParameters.Key<String>("copy_mode")
+private val paramCopyKind = ActionParameters.Key<String>("copy_kind")
+private val paramCopyExpectedIp = ActionParameters.Key<String>("copy_expected_ip")
 
 /** The widget's card: the launcher's background and corner radius on Android 12+, a rounded shape of ours below. */
 @Composable
@@ -549,6 +557,290 @@ class ExitNodeWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 // ----------------------------------------------------------------
+// Proxy info: compact 4×1 bar and larger card with quick copy chips
+// ----------------------------------------------------------------
+class ProxyInfoWidget : GlanceAppWidget() {
+
+    companion object {
+        private val COMPACT = DpSize(110.dp, 40.dp)
+        private val BAR = DpSize(180.dp, 40.dp)
+        private val CARD = DpSize(180.dp, 100.dp)
+    }
+
+    override val stateDefinition = WidgetStateDef
+    override val sizeMode = SizeMode.Responsive(setOf(COMPACT, BAR, CARD))
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        requestModelIfMissing(context, id, ::decodeProxyModel)
+        provideContent {
+            val encoded = currentState(WidgetStateKeys.MODEL)
+            val model = remember(encoded) { decodeProxyModel(encoded) }
+            GlanceTheme {
+                if (model == null) LoadingContent() else ProxyContent(model)
+            }
+        }
+    }
+
+    @Composable
+    private fun ProxyContent(model: ProxyWidgetModel) {
+        val size = LocalSize.current
+        when {
+            size.height >= CARD.height -> ProxyCard(model)
+            size.width < BAR.width -> ProxyCompact(model)
+            else -> ProxyBar(model)
+        }
+    }
+
+    @Composable
+    private fun ProxyCompact(model: ProxyWidgetModel) {
+        Row(
+            modifier = widgetSurface()
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .clickable(actionStartActivity<MainActivity>()),
+            verticalAlignment = Alignment.Vertical.CenterVertically
+        ) {
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Row(verticalAlignment = Alignment.Vertical.CenterVertically) {
+                    Text(text = "●", style = TextStyle(color = toneColor(model.status.tone), fontSize = 9.sp))
+                    Spacer(GlanceModifier.width(4.dp))
+                    ModeBadge(model.modeLabel)
+                }
+                Text(
+                    text = if (model.available) model.address else model.unavailableText,
+                    style = TextStyle(
+                        color = if (model.available) GlanceTheme.colors.onSurface else GlanceTheme.colors.outline,
+                        fontSize = 11.sp,
+                        fontFamily = if (model.available) FontFamily.Monospace else null
+                    ),
+                    maxLines = 1
+                )
+            }
+            if (model.available) {
+                Spacer(GlanceModifier.width(4.dp))
+                IconAction(
+                    icon = R.drawable.ic_widget_copy,
+                    label = model.copyAllDesc,
+                    onClick = copyAction(model, kind = "all", value = model.address, label = model.copyAllDesc),
+                    tint = GlanceTheme.colors.primary
+                )
+            }
+            if (model.showPower) {
+                Spacer(GlanceModifier.width(2.dp))
+                CompactPowerButton(model)
+            }
+        }
+    }
+
+    @Composable
+    private fun ProxyBar(model: ProxyWidgetModel) {
+        Row(
+            modifier = widgetSurface()
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .clickable(actionStartActivity<MainActivity>()),
+            verticalAlignment = Alignment.Vertical.CenterVertically
+        ) {
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Row(verticalAlignment = Alignment.Vertical.CenterVertically) {
+                    Text(text = "●", style = TextStyle(color = toneColor(model.status.tone), fontSize = 9.sp))
+                    Spacer(GlanceModifier.width(4.dp))
+                    Text(
+                        text = model.title,
+                        style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                        maxLines = 1
+                    )
+                    Spacer(GlanceModifier.width(6.dp))
+                    ModeBadge(model.modeLabel)
+                }
+                Text(
+                    text = if (model.available) model.address else model.unavailableText,
+                    style = TextStyle(
+                        color = if (model.available) GlanceTheme.colors.onSurfaceVariant else GlanceTheme.colors.outline,
+                        fontSize = 12.sp,
+                        fontFamily = if (model.available) FontFamily.Monospace else null
+                    ),
+                    maxLines = 1
+                )
+            }
+            Spacer(GlanceModifier.width(6.dp))
+            CopyChip(model.copyIpLabel, model.copyIpDesc, enabled = model.available, emphasized = false,
+                onClick = copyAction(model, kind = "ip", value = model.ip, label = model.copyIpDesc))
+            Spacer(GlanceModifier.width(4.dp))
+            CopyChip(model.copyPortLabel, model.copyPortDesc, enabled = model.available, emphasized = false,
+                onClick = copyAction(model, kind = "port", value = model.port, label = model.copyPortDesc))
+            Spacer(GlanceModifier.width(4.dp))
+            CopyChip(model.copyAllLabel, model.copyAllDesc, enabled = model.available, emphasized = true,
+                onClick = copyAction(model, kind = "all", value = model.address, label = model.copyAllDesc))
+            Spacer(GlanceModifier.width(2.dp))
+            IconAction(R.drawable.ic_widget_refresh, model.refreshLabel, actionRunCallback<RefreshWidgetsAction>(), GlanceTheme.colors.onSurfaceVariant)
+            if (model.showPower) {
+                CompactPowerButton(model)
+            }
+        }
+    }
+
+    @Composable
+    private fun ProxyCard(model: ProxyWidgetModel) {
+        Column(
+            modifier = widgetSurface()
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .clickable(actionStartActivity<MainActivity>())
+        ) {
+            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
+                Text(text = "●", style = TextStyle(color = toneColor(model.status.tone), fontSize = 10.sp))
+                Spacer(GlanceModifier.width(6.dp))
+                Text(
+                    text = model.title,
+                    style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 1
+                )
+                Spacer(GlanceModifier.width(8.dp))
+                ModeBadge(model.modeLabel)
+                Spacer(GlanceModifier.defaultWeight())
+                IconAction(R.drawable.ic_widget_refresh, model.refreshLabel, actionRunCallback<RefreshWidgetsAction>(), GlanceTheme.colors.onSurfaceVariant)
+                if (model.showPower) {
+                    Spacer(GlanceModifier.width(2.dp))
+                    CompactPowerButton(model)
+                }
+            }
+            Spacer(GlanceModifier.defaultWeight())
+            Text(
+                text = if (model.available) model.address else model.unavailableText,
+                style = TextStyle(
+                    color = if (model.available) GlanceTheme.colors.onSurface else GlanceTheme.colors.outline,
+                    fontSize = if (model.available) 18.sp else 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = if (model.available) FontFamily.Monospace else null
+                ),
+                maxLines = 1
+            )
+            if (model.statusText.isNotEmpty()) {
+                Text(
+                    text = model.statusText,
+                    style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
+                    maxLines = 1
+                )
+            }
+            Spacer(GlanceModifier.defaultWeight())
+            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Vertical.CenterVertically) {
+                CopyChip(
+                    model.copyIpLabel, model.copyIpDesc, enabled = model.available, emphasized = false,
+                    modifier = GlanceModifier.defaultWeight(), height = 34,
+                    onClick = copyAction(model, kind = "ip", value = model.ip, label = model.copyIpDesc)
+                )
+                Spacer(GlanceModifier.width(6.dp))
+                CopyChip(
+                    model.copyPortLabel, model.copyPortDesc, enabled = model.available, emphasized = false,
+                    modifier = GlanceModifier.defaultWeight(), height = 34,
+                    onClick = copyAction(model, kind = "port", value = model.port, label = model.copyPortDesc)
+                )
+                Spacer(GlanceModifier.width(6.dp))
+                CopyChip(
+                    model.copyAllLabel, model.copyAllDesc, enabled = model.available, emphasized = true,
+                    modifier = GlanceModifier.defaultWeight(), height = 34,
+                    onClick = copyAction(model, kind = "all", value = model.address, label = model.copyAllDesc)
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun ModeBadge(text: String) {
+        val mod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            GlanceModifier.background(GlanceTheme.colors.secondaryContainer).cornerRadius(6.dp)
+        } else {
+            GlanceModifier.background(ImageProvider(R.drawable.widget_row_bg), colorFilter = ColorFilter.tint(GlanceTheme.colors.secondaryContainer))
+        }
+        Box(modifier = mod.padding(horizontal = 6.dp, vertical = 1.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text = text,
+                style = TextStyle(color = GlanceTheme.colors.onSecondaryContainer, fontSize = 10.sp, fontWeight = FontWeight.Medium),
+                maxLines = 1
+            )
+        }
+    }
+
+    @Composable
+    private fun CopyChip(
+        text: String,
+        contentDescription: String,
+        enabled: Boolean,
+        emphasized: Boolean,
+        onClick: Action,
+        modifier: GlanceModifier = GlanceModifier,
+        height: Int = 28,
+    ) {
+        val fill = when {
+            !enabled -> GlanceTheme.colors.surfaceVariant
+            emphasized -> GlanceTheme.colors.primary
+            else -> GlanceTheme.colors.secondaryContainer
+        }
+        val ink = when {
+            !enabled -> GlanceTheme.colors.outline
+            emphasized -> GlanceTheme.colors.onPrimary
+            else -> GlanceTheme.colors.onSecondaryContainer
+        }
+        val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            modifier.background(fill).cornerRadius(8.dp)
+        } else {
+            modifier.background(ImageProvider(R.drawable.widget_row_bg), colorFilter = ColorFilter.tint(fill))
+        }
+        val interactive = if (enabled) base.clickable(onClick) else base
+        Box(
+            modifier = interactive.height(height.dp).padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                style = TextStyle(
+                    color = ink,
+                    fontSize = 11.sp,
+                    fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Medium
+                ),
+                maxLines = 1
+            )
+        }
+    }
+
+    @Composable
+    private fun CompactPowerButton(model: ProxyWidgetModel) {
+        val (fill, glyph) = toneFill(model.status.tone)
+        Box(
+            modifier = GlanceModifier
+                .size(28.dp)
+                .background(ImageProvider(R.drawable.widget_circle), colorFilter = ColorFilter.tint(fill))
+                .clickable(toggleAction()),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                provider = ImageProvider(R.drawable.ic_widget_power),
+                contentDescription = "${model.statusText}. ${model.toggleLabel}",
+                modifier = GlanceModifier.size(16.dp),
+                colorFilter = ColorFilter.tint(glyph)
+            )
+        }
+    }
+
+    private fun copyAction(model: ProxyWidgetModel, kind: String, value: String, label: String): Action =
+        actionRunCallback<CopyProxyValueAction>(
+            actionParametersOf(
+                paramCopyValue to value,
+                paramCopyLabel to label,
+                paramCopyMode to model.mode.name,
+                paramCopyKind to kind,
+                paramCopyExpectedIp to model.ip,
+            )
+        )
+}
+
+/** See [ServiceToggleWidgetReceiver]. */
+class ProxyInfoWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = ProxyInfoWidget()
+
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) =
+        WidgetUpdates.repaintFromSystem(this, context)
+}
+
+// ----------------------------------------------------------------
 // Action callbacks
 // ----------------------------------------------------------------
 
@@ -592,6 +884,45 @@ class CopyAddressAction : ActionCallback {
             app.getSystemService(ClipboardManager::class.java)
                 ?.setPrimaryClip(ClipData.newPlainText(res.getString(R.string.widget_copy_ip), address))
             Toast.makeText(app, res.getString(R.string.copied_to_clipboard, address), Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+/** Copies a proxy value (IP, port, or IP:port), re-checking the LAN IP when in LAN mode. */
+class CopyProxyValueAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val rawValue = parameters[paramCopyValue].orEmpty()
+        if (rawValue.isEmpty()) return
+        val app = context.applicationContext
+        val res = wrapContextWithLocale(app)
+        val label = parameters[paramCopyLabel].orEmpty().ifEmpty { res.getString(R.string.widget_copy_ip) }
+        val mode = parameters[paramCopyMode]
+        val kind = parameters[paramCopyKind]
+        val expectedIp = parameters[paramCopyExpectedIp].orEmpty()
+
+        var valueToCopy = rawValue
+        if (mode == ProxyWidgetMode.LAN.name && (kind == "ip" || kind == "all")) {
+            val currentIp = NetAddr.lanIpv4()
+            if (currentIp.isNullOrBlank()) {
+                toast(res.getString(R.string.widget_proxy_lan_unavailable), app)
+                WidgetUpdates.refresh(app, force = true)
+                return
+            }
+            if (expectedIp.isNotEmpty() && currentIp != expectedIp) {
+                toast(res.getString(R.string.proxy_lan_changed), app)
+                WidgetUpdates.refresh(app, force = true)
+                return
+            }
+            valueToCopy = if (kind == "ip") currentIp else {
+                val port = NetAddr.port(GlobalSettings.getSocksAddress(app))
+                if (port != null) "$currentIp:$port" else rawValue
+            }
+        }
+
+        withContext(Dispatchers.Main) {
+            app.getSystemService(ClipboardManager::class.java)
+                ?.setPrimaryClip(ClipData.newPlainText(label, valueToCopy))
+            Toast.makeText(app, res.getString(R.string.copied_to_clipboard, valueToCopy), Toast.LENGTH_SHORT).show()
         }
     }
 }
