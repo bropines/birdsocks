@@ -25,6 +25,10 @@ enum class MainItem(
     EXIT_NODE("exit_node", Group.BLOCK),
     /** The SOCKS5 proxy's address, to copy into an app. */
     PROXY("proxy_address", Group.BLOCK),
+    /** The local DNS proxy's address, status and upstream summary. */
+    DNS_PROXY("dns_proxy", Group.BLOCK),
+    /** Compact strip of currently exposed surfaces (LAN, mesh, internet, local). */
+    EXPOSURE("exposure", Group.BLOCK),
 
     PEERS("tile_peers", Group.SCREEN),
     NETWORKS("tile_networks", Group.SCREEN),

@@ -567,6 +567,8 @@ fun MainScreen() {
                                 if (exitShown) ExitNodeCard(networks, status, connected = true)
                                 else MainBlockPlaceholder(item, note = R.string.main_layout_exit_when)
                             MainItem.PROXY -> ProxyAddressCard()
+                            MainItem.DNS_PROXY -> DnsProxyBlock()
+                            MainItem.EXPOSURE -> ExposureBlock()
                             MainItem.VPN -> {
                                 val spec = item.spec()
                                 val stateWord = stringResource(if (vpnEnabled) R.string.main_status_state_on else R.string.main_status_state_off)

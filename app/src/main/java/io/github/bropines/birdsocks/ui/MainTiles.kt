@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SettingsEthernet
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.VpnKey
@@ -36,6 +37,8 @@ internal fun MainItem.spec(): MainItemSpec = when (this) {
     MainItem.STATUS -> MainItemSpec(R.string.main_block_status, R.string.main_block_status_desc, Icons.Default.PowerSettingsNew)
     MainItem.EXIT_NODE -> MainItemSpec(R.string.nb_exit_node, R.string.main_block_exit_node_desc, Icons.Default.Public)
     MainItem.PROXY -> MainItemSpec(R.string.nb_socks_title, R.string.main_block_proxy_desc, Icons.Default.Lan)
+    MainItem.DNS_PROXY -> MainItemSpec(R.string.main_block_dns_proxy, R.string.main_block_dns_proxy_desc, Icons.Default.Dns)
+    MainItem.EXPOSURE -> MainItemSpec(R.string.main_block_exposure, R.string.main_block_exposure_desc, Icons.Default.Shield)
 
     MainItem.PEERS -> MainItemSpec(R.string.nb_menu_peers, R.string.tile_peers_desc, Icons.Default.Devices)
     MainItem.NETWORKS -> MainItemSpec(R.string.nb_menu_networks, R.string.tile_networks_desc, Icons.Default.Hub)
