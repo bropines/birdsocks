@@ -494,6 +494,7 @@ private fun CanvasCell(
                         customActions = listOfNotNull(
                             CustomAccessibilityAction(earlier) { onStep(-1); true },
                             CustomAccessibilityAction(later) { onStep(+1); true },
+                            CustomAccessibilityAction(sizeLabel) { onSetWide(!placed.wide); true }.takeIf { item.isTile },
                             CustomAccessibilityAction(removeLabel) { onRemove(); true }.takeIf { item.removable },
                         )
                     }

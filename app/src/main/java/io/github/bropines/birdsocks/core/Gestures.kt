@@ -22,6 +22,8 @@ enum class StatusSwipe(val id: String) {
     NONE("none"),
     NEXT_ACCOUNT("next_account"),
     PREV_ACCOUNT("prev_account"),
+    EXIT_NODE_TOGGLE("exit_node_toggle"),
+    EXIT_NODE_PICKER("exit_node_picker"),
     RECONNECT("reconnect"),
     OPEN_PEERS("open_peers"),
     OPEN_LOGS("open_logs"),
@@ -38,6 +40,7 @@ enum class StatusSwipe(val id: String) {
 /** Long press on the main screen's status card. */
 enum class StatusHold(val id: String) {
     NONE("none"),
+    TUNNEL_MODE("tunnel_mode"),
     OPEN_SETTINGS("open_settings"),
     OPEN_ACCOUNTS("open_accounts");
 

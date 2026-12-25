@@ -20,6 +20,8 @@
 
     <string name="gesture_status_next_account">Next account</string>
     <string name="gesture_status_prev_account">Previous account</string>
+    <string name="gesture_status_exit_toggle">Exit node on / off</string>
+    <string name="gesture_status_exit_picker">Choose an exit node</string>
     <string name="gesture_status_reconnect">Reconnect</string>
     <string name="gesture_status_open_peers">Open peers</string>
     <string name="gesture_status_open_logs">Open logs</string>
@@ -27,4 +29,9 @@
     <string name="gesture_status_open_networks">Open networks</string>
     <string name="gesture_status_open_dns">Open DNS</string>
     <string name="gesture_status_open_diagnostics">Open diagnostics</string>
+
+    <string name="gestures_status_hold_title">Long press on the status card</string>
+    <string name="gesture_status_hold_mode">Choose a tunnel mode</string>
+    <string name="gesture_status_hold_settings">Open settings</string>
+    <string name="gesture_status_hold_accounts">Switch account</string>
 </resources>

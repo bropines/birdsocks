@@ -36,12 +36,16 @@ import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.PeerSwipe
 import io.github.bropines.birdsocks.core.SegmentedChipItem
 import io.github.bropines.birdsocks.core.SlidingSegmentedChips
+import io.github.bropines.birdsocks.core.StatusHold
 import io.github.bropines.birdsocks.core.StatusSwipe
 import io.github.bropines.birdsocks.ui.AppModalSheet
 import io.github.bropines.birdsocks.ui.MainHiddenRow
 import io.github.bropines.birdsocks.ui.MainLayoutRow
 import io.github.bropines.birdsocks.ui.ModeTile
 import io.github.bropines.birdsocks.ui.ModeTileRow
+import io.github.bropines.birdsocks.ui.PickerOption
+import io.github.bropines.birdsocks.ui.PickerSheet
+import io.github.bropines.birdsocks.ui.TunnelSection
 import io.github.bropines.birdsocks.ui.SettingsCard
 import io.github.bropines.birdsocks.ui.SettingsClickableItem
 import io.github.bropines.birdsocks.ui.SettingsSwitchItem
@@ -210,10 +214,19 @@ private fun peerSwipeLabel(s: PeerSwipe) = when (s) {
     PeerSwipe.DETAILS -> R.string.gesture_peer_details
 }
 
+internal fun statusHoldLabel(h: StatusHold): Int = when (h) {
+    StatusHold.NONE -> R.string.gesture_none
+    StatusHold.TUNNEL_MODE -> R.string.gesture_status_hold_mode
+    StatusHold.OPEN_SETTINGS -> R.string.gesture_status_hold_settings
+    StatusHold.OPEN_ACCOUNTS -> R.string.gesture_status_hold_accounts
+}
+
 private fun statusSwipeLabel(s: StatusSwipe) = when (s) {
     StatusSwipe.NONE -> R.string.gesture_none
     StatusSwipe.NEXT_ACCOUNT -> R.string.gesture_status_next_account
     StatusSwipe.PREV_ACCOUNT -> R.string.gesture_status_prev_account
+    StatusSwipe.EXIT_NODE_TOGGLE -> R.string.gesture_status_exit_toggle
+    StatusSwipe.EXIT_NODE_PICKER -> R.string.gesture_status_exit_picker
     StatusSwipe.RECONNECT -> R.string.gesture_status_reconnect
     StatusSwipe.OPEN_PEERS -> R.string.gesture_status_open_peers
     StatusSwipe.OPEN_LOGS -> R.string.gesture_status_open_logs
@@ -251,6 +264,30 @@ private fun GesturesCard() {
         ) {
             Gestures.setPredictiveBack(context, it)
             predictiveBack = it
+        }
+
+        val holdChoices = remember {
+            StatusHold.entries.filter { it != StatusHold.TUNNEL_MODE || TunnelSection.AVAILABLE }
+        }
+        var hold by remember { mutableStateOf(Gestures.statusHold(context)) }
+        var pickingHold by remember { mutableStateOf(false) }
+        SettingsClickableItem(
+            title = stringResource(R.string.gestures_status_hold_title),
+            subtitle = stringResource(statusHoldLabel(hold)),
+            icon = Icons.Default.TouchApp,
+            onClick = { pickingHold = true }
+        )
+        if (pickingHold) {
+            PickerSheet(
+                title = stringResource(R.string.gestures_status_hold_title),
+                options = holdChoices.map { PickerOption(it, stringResource(statusHoldLabel(it))) },
+                selected = hold,
+                onPick = {
+                    Gestures.set(context, Gestures.KEY_STATUS_HOLD, it.id)
+                    hold = it
+                },
+                onDismiss = { pickingHold = false },
+            )
         }
 
         val chosen = remember {

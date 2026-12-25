@@ -76,7 +76,7 @@ internal class CopyPart(
 internal fun canShareAddress(expected: String?, current: String?): Boolean =
     expected == null || (expected.isNotBlank() && expected == current)
 
-private suspend fun checkLanAddress(context: android.content.Context, expected: String?): Boolean {
+internal suspend fun checkLanAddress(context: android.content.Context, expected: String?): Boolean {
     if (expected == null) return true
     val current = withContext(Dispatchers.IO) { NetAddr.lanIpv4() }
     if (canShareAddress(expected, current)) return true
@@ -533,12 +533,34 @@ internal fun <T> ConnectionTabs(hosts: List<ModeChoice<T>>, index: Int, onSelect
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProxyQrAction(endpoint: String, user: String, password: String, local: Boolean) {
+internal fun ProxyQrAction(
+    endpoint: String,
+    user: String,
+    password: String,
+    local: Boolean,
+    compact: Boolean = false,
+) {
     var open by remember(endpoint, user, password) { mutableStateOf(false) }
-    TextButton(onClick = { open = true }) {
-        Icon(Icons.Default.QrCode, contentDescription = null)
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.proxy_qr_title))
+    val title = stringResource(R.string.proxy_qr_title)
+    if (compact) {
+        val scheme = MaterialTheme.colorScheme
+        Surface(
+            modifier = Modifier.semantics { contentDescription = title },
+            onClick = { open = true },
+            shape = CircleShape,
+            color = scheme.primary.copy(alpha = 0.11f),
+            contentColor = scheme.primary
+        ) {
+            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.QrCode, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+        }
+    } else {
+        TextButton(onClick = { open = true }) {
+            Icon(Icons.Default.QrCode, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(title)
+        }
     }
     if (!open) return
     val hasCredentials = user.isNotBlank() && password.isNotBlank()

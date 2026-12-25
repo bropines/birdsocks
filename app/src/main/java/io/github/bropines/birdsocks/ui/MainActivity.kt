@@ -15,8 +15,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,9 +40,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -53,6 +61,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.lifecycleScope
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.admin.AdminPanel
@@ -66,21 +76,28 @@ import io.github.bropines.birdsocks.core.LoginFlow
 import io.github.bropines.birdsocks.core.MainItem
 import io.github.bropines.birdsocks.core.MainLayout
 import io.github.bropines.birdsocks.core.MainLayoutStore
+import io.github.bropines.birdsocks.core.NetAddr
 import io.github.bropines.birdsocks.core.Netbird
 import io.github.bropines.birdsocks.core.NetbirdService
 import io.github.bropines.birdsocks.core.NetbirdState
+import io.github.bropines.birdsocks.core.NetworkProfiles
 import io.github.bropines.birdsocks.core.SegmentedChipItem
 import io.github.bropines.birdsocks.core.SlidingSegmentedChips
+import io.github.bropines.birdsocks.core.StatusHold
 import io.github.bropines.birdsocks.core.StatusSwipe
 import io.github.bropines.birdsocks.core.Updater
+import io.github.bropines.birdsocks.core.allowsManualExit
 import io.github.bropines.birdsocks.core.wrapContextWithLocale
 import io.github.bropines.birdsocks.models.NbConnState
 import io.github.bropines.birdsocks.core.RouteState
 import io.github.bropines.birdsocks.models.NbStatus
+import io.github.bropines.birdsocks.ui.settings.statusHoldLabel
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 import io.github.bropines.birdsocks.ui.theme.findActivity
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.put
 
 class MainActivity : ComponentActivity() {
@@ -254,9 +271,14 @@ fun MainScreen() {
     var editing by rememberSaveable(tv) { mutableStateOf(false) }
     var showPalette by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
+    var showTunnelMode by remember { mutableStateOf(false) }
+    var openExitPicker by remember { mutableStateOf(false) }
+    var confirmManualExit by remember(profile) { mutableStateOf<String?>(null) }
+    var lastExitId by remember(profile) { mutableStateOf<String?>(null) }
     var vpnEnabled by remember { mutableStateOf(GlobalSettings.isTunModeEnabled(context)) }
     var statusToEnd by remember { mutableStateOf(Gestures.statusToEnd(context)) }
     var statusToStart by remember { mutableStateOf(Gestures.statusToStart(context)) }
+    var statusHold by remember { mutableStateOf(Gestures.statusHold(context)) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -267,6 +289,7 @@ fun MainScreen() {
                 vpnEnabled = GlobalSettings.isTunModeEnabled(context)
                 statusToEnd = Gestures.statusToEnd(context)
                 statusToStart = Gestures.statusToStart(context)
+                statusHold = Gestures.statusHold(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -288,9 +311,28 @@ fun MainScreen() {
         }
     }
     val addable = layout.addable(mainItemsOffered)
+    val accountKey = status?.fullStatus?.localPeerState?.pubKey.orEmpty()
+    val exitNodes = remember(networks) { networks.filter { it.isExitNode } }
+    val selectedExit = exitNodes.firstOrNull { it.selected }
+    LaunchedEffect(selectedExit?.id) {
+        selectedExit?.id?.let { lastExitId = it }
+    }
     // The exit-node row is there only with an exit node to pick; arranging, it stands in by name.
-    val exitShown = card == CardState.Connected && networks.any { it.isExitNode }
+    val exitShown = card == CardState.Connected && exitNodes.isNotEmpty()
     val cells = layout.shown(mainItemsOffered).filter { editing || it.item != MainItem.EXIT_NODE || exitShown }
+
+    fun changeExit(id: String, confirmed: Boolean = false) {
+        if (accountKey.isEmpty()) return
+        scope.launch {
+            runCatching { RouteState.select(context, accountKey, id, confirmed) }.onFailure { toast(context, it) }
+        }
+    }
+
+    fun requestExitChange(id: String) {
+        if (accountKey.isEmpty() || id == selectedExit?.id.orEmpty()) return
+        if (NetworkProfiles.load(context, accountKey).allowsManualExit(confirmed = false)) changeExit(id)
+        else confirmManualExit = id
+    }
 
     fun open(item: MainItem) {
         when (item) {
@@ -313,6 +355,8 @@ fun MainScreen() {
 
     val nextAccountLabel = stringResource(R.string.gesture_status_next_account)
     val prevAccountLabel = stringResource(R.string.gesture_status_prev_account)
+    val exitToggleLabel = stringResource(R.string.gesture_status_exit_toggle)
+    val exitPickerLabel = stringResource(R.string.gesture_status_exit_picker)
     val reconnectLabel = stringResource(R.string.gesture_status_reconnect)
     val openPeersLabel = stringResource(R.string.gesture_status_open_peers)
     val openLogsLabel = stringResource(R.string.gesture_status_open_logs)
@@ -328,6 +372,20 @@ fun MainScreen() {
         )
         StatusSwipe.PREV_ACCOUNT -> if (accounts.size < 2) null else SwipeAction(
             prevAccountLabel, Icons.Default.SwitchAccount, onAction = { stepAccount(-1) }
+        )
+        StatusSwipe.EXIT_NODE_TOGGLE -> if (!exitShown || accountKey.isEmpty()) null else SwipeAction(
+            exitToggleLabel,
+            if (selectedExit != null) Icons.Default.PublicOff else Icons.Default.Public,
+            onAction = {
+                val target = if (selectedExit != null) ""
+                else lastExitId?.takeIf { id -> exitNodes.any { it.id == id } } ?: exitNodes.first().id
+                requestExitChange(target)
+            }
+        )
+        StatusSwipe.EXIT_NODE_PICKER -> if (!exitShown || accountKey.isEmpty()) null else SwipeAction(
+            exitPickerLabel,
+            Icons.Default.VpnLock,
+            onAction = { openExitPicker = true }
         )
         StatusSwipe.RECONNECT -> if (!running) null else SwipeAction(
             reconnectLabel, Icons.Default.Refresh, onAction = {
@@ -447,31 +505,63 @@ fun MainScreen() {
                             }
                         ),
                         title = { stringResource(it.spec().title) },
-                        // A long press anywhere on the screen turns it into its own editor.
-                        onLongPress = { if (!tv) editing = true; !tv },
+                        // A long press on any cell other than the status card opens the layout editor;
+                        // the status card handles its own configurable long-press action.
+                        onLongPress = { item ->
+                            if (tv || item == MainItem.STATUS) false
+                            else { editing = true; true }
+                        },
                         onMove = { item, target -> edit { it.move(item, target) } },
                         onStep = { item, by -> edit { it.step(item, by, mainItemsOffered) } },
                         onRemove = { item -> edit { it.remove(item) } },
                         onSetWide = { item, wide -> edit { it.setWide(item, wide) } },
                     ) { placed ->
                         when (val item = placed.item) {
-                            MainItem.STATUS -> SwipeActionBox(
-                                toEnd = if (editing || tv) null else statusSwipeAction(statusToEnd),
-                                toStart = if (editing || tv) null else statusSwipeAction(statusToStart),
-                                shape = MaterialTheme.shapes.extraLarge,
-                            ) {
-                                StatusCard(
-                                    state = card,
-                                    status = status,
-                                    onToggle = {
-                                        when {
-                                            card == CardState.Stopped -> NetbirdService.start(context)
-                                            tv -> confirmStop = true
-                                            else -> NetbirdService.stop(context)
-                                        }
-                                    },
-                                    onConnect = { scope.launch { runCatching { Netbird.up() }.onFailure { toast(context, it) } } }
-                                )
+                            MainItem.STATUS -> {
+                                val toEnd = if (editing || tv) null else statusSwipeAction(statusToEnd)
+                                val toStart = if (editing || tv) null else statusSwipeAction(statusToStart)
+                                val swiped = toEnd != null || toStart != null
+                                val holdActive = !editing && statusHold != StatusHold.NONE &&
+                                    (statusHold != StatusHold.TUNNEL_MODE || TunnelSection.AVAILABLE)
+                                val holdLabel = if (holdActive) stringResource(statusHoldLabel(statusHold)) else null
+                                val cardContent: @Composable () -> Unit = {
+                                    StatusCard(
+                                        state = card,
+                                        status = status,
+                                        longPressLabel = holdLabel,
+                                        onLongPress = {
+                                            if (editing || card == CardState.Stopping) return@StatusCard
+                                            when (statusHold) {
+                                                StatusHold.TUNNEL_MODE -> if (TunnelSection.AVAILABLE) showTunnelMode = true
+                                                StatusHold.OPEN_SETTINGS -> open(MainItem.SETTINGS)
+                                                StatusHold.OPEN_ACCOUNTS -> showAccounts = true
+                                                StatusHold.NONE -> Unit
+                                            }
+                                        },
+                                        onToggle = {
+                                            when {
+                                                card == CardState.Stopped -> NetbirdService.start(context)
+                                                tv -> confirmStop = true
+                                                else -> NetbirdService.stop(context)
+                                            }
+                                        },
+                                        onConnect = { scope.launch { runCatching { Netbird.up() }.onFailure { toast(context, it) } } }
+                                    )
+                                }
+                                // One card wherever it stands: a swipe becoming available moves it into
+                                // the swipe box without restarting its animations.
+                                val placeCard = remember { movableContentOf<@Composable () -> Unit> { draw -> draw() } }
+                                if (swiped) {
+                                    SwipeActionBox(
+                                        toEnd = toEnd,
+                                        toStart = toStart,
+                                        shape = MaterialTheme.shapes.extraLarge,
+                                    ) {
+                                        placeCard(cardContent)
+                                    }
+                                } else {
+                                    placeCard(cardContent)
+                                }
                             }
                             MainItem.EXIT_NODE ->
                                 if (exitShown) ExitNodeCard(networks, status, connected = true)
@@ -549,29 +639,180 @@ fun MainScreen() {
     }
     if (showAccounts) AccountSheet(onDismiss = { showAccounts = false })
     if (showAbout) AboutDialog(onDismiss = { showAbout = false })
+    if (showTunnelMode && TunnelSection.AVAILABLE) {
+        MainTunnelModeSheet(
+            onChanged = { vpnEnabled = it },
+            onDismiss = { showTunnelMode = false },
+        )
+    }
+    if (openExitPicker && exitShown) {
+        ExitNodePicker(
+            exitNodes = exitNodes,
+            status = status,
+            onPick = ::requestExitChange,
+            onDismiss = { openExitPicker = false },
+        )
+    }
+    confirmManualExit?.let { id ->
+        AppAlertDialog(
+            onDismissRequest = { confirmManualExit = null },
+            title = { Text(stringResource(R.string.np_manual_title)) },
+            text = { Text(stringResource(R.string.np_manual_desc)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmManualExit = null
+                    changeExit(id, confirmed = true)
+                }) { Text(stringResource(R.string.np_manual_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmManualExit = null }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
 }
 
-/** The SOCKS5 proxy's address, as apps are to be set: a tap copies it. */
+/** The SOCKS5 proxy's address: compact Local / Wi-Fi toggle, 1-tap copy for IP, port and IP:port, plus SagerNet link and QR. */
 @Composable
 private fun ProxyAddressCard() {
     val context = LocalContext.current
-    val clipboard = androidx.compose.ui.platform.LocalClipboard.current
     val scope = rememberCoroutineScope()
-    val address = remember { GlobalSettings.getSocksAddress(context) }
-    val copied = stringResource(R.string.settings_lan_copied, address)
-    Card(
-        onClick = {
-            clipboard.copyText(scope, address)
-            Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
-        },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-    ) {
-        ListItem(
-            leadingContent = { Icon(Icons.Default.Lan, null, tint = MaterialTheme.colorScheme.primary) },
-            overlineContent = { Text(stringResource(R.string.nb_socks_title)) },
-            trailingContent = { Icon(Icons.Default.ContentCopy, stringResource(R.string.main_proxy_copy_cd)) },
-            colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
-        ) { Text(address, fontFamily = FontFamily.Monospace) }
+    var address by remember { mutableStateOf(GlobalSettings.getSocksAddress(context)) }
+    var user by remember { mutableStateOf(GlobalSettings.getSocksUser(context)) }
+    var password by remember { mutableStateOf(GlobalSettings.getSocksPass(context)) }
+    var lanShared by remember { mutableStateOf(GlobalSettings.isSocksLanShared(context)) }
+    var lanIp by remember { mutableStateOf<String?>(null) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+
+    fun refresh() {
+        address = GlobalSettings.getSocksAddress(context)
+        user = GlobalSettings.getSocksUser(context)
+        password = GlobalSettings.getSocksPass(context)
+        val shared = GlobalSettings.isSocksLanShared(context)
+        lanShared = shared
+        if (shared) {
+            scope.launch { lanIp = withContext(Dispatchers.IO) { NetAddr.lanIpv4() } }
+        } else {
+            lanIp = null
+        }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
+
+    val endpoint = localEndpoint(address)
+    if (endpoint == null) {
+        val clipboard = androidx.compose.ui.platform.LocalClipboard.current
+        val copied = stringResource(R.string.settings_lan_copied, address)
+        Card(
+            onClick = {
+                clipboard.copyText(scope, address)
+                Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
+            },
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        ) {
+            ListItem(
+                leadingContent = { Icon(Icons.Default.Lan, null, tint = MaterialTheme.colorScheme.primary) },
+                overlineContent = { Text(stringResource(R.string.nb_socks_title)) },
+                trailingContent = { Icon(Icons.Default.ContentCopy, stringResource(R.string.main_proxy_copy_cd)) },
+                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+            ) { Text(address, fontFamily = FontFamily.Monospace) }
+        }
+        return
+    }
+
+    val localHost = NetAddr.host(endpoint)
+    val port = NetAddr.port(endpoint)?.toString() ?: return
+    val currentLan = lanIp?.takeIf { lanShared && it.isNotBlank() }
+    val showToggle = currentLan != null
+    val tabIndex = if (showToggle && selectedTab == 1) 1 else 0
+    if (selectedTab != tabIndex) SideEffect { selectedTab = tabIndex }
+    val host = if (tabIndex == 1 && currentLan != null) currentLan else localHost
+    val lanHost = currentLan.takeIf { tabIndex == 1 }
+    val target = "${copyUriHost(host)}:$port"
+    val hostLabel = stringResource(R.string.copy_ip_address)
+    val portLabel = stringResource(R.string.settings_control_proxy_port)
+    val endpointLabel = stringResource(R.string.copy_endpoint)
+    val hasCredentials = user.isNotBlank() && password.isNotBlank()
+
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.Lan, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Text(
+                    stringResource(R.string.nb_socks_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (showToggle) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val localLabel = stringResource(R.string.settings_sagernet_copy_local)
+                        val scheme = MaterialTheme.colorScheme
+                        listOf(localLabel to 0, "Wi-Fi" to 1).forEach { (label, idx) ->
+                            val active = tabIndex == idx
+                            Surface(
+                                selected = active,
+                                onClick = { selectedTab = idx },
+                                shape = MaterialTheme.shapes.small,
+                                color = if (active) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                                contentColor = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                            ) {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val scale = LocalDensity.current.fontScale
+                if (host.length > 15 || maxWidth.value < 290 * scale) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        EndpointField("SOCKS5", hostLabel, host, Modifier.fillMaxWidth(), edit = null, lanHost = lanHost)
+                        EndpointField("SOCKS5", portLabel, port, Modifier.fillMaxWidth(), edit = null)
+                    }
+                } else {
+                    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        EndpointField("SOCKS5", hostLabel, host, Modifier.weight(1.45f).fillMaxHeight(), edit = null, lanHost = lanHost)
+                        EndpointField("SOCKS5", portLabel, port, Modifier.weight(1f).fillMaxHeight(), edit = null)
+                    }
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CopyAction(
+                    part = CopyPart(endpointLabel, target, lanHost = lanHost),
+                    scope = "SOCKS5",
+                    modifier = Modifier.weight(1f),
+                    caption = target,
+                )
+                CopyAction(
+                    part = CopyPart("SagerNet", sagerLink(target, user, password), sensitive = hasCredentials, link = true, lanHost = lanHost),
+                    scope = "SOCKS5",
+                    leading = Icons.Default.Link,
+                )
+                ProxyQrAction(target, user, password, local = tabIndex == 0, compact = true)
+            }
+        }
     }
 }
 
@@ -600,6 +841,8 @@ fun StatusCard(
     state: CardState,
     status: NbStatus?,
     modifier: Modifier = Modifier,
+    longPressLabel: String? = null,
+    onLongPress: () -> Unit = {},
     onToggle: () -> Unit,
     onConnect: () -> Unit
 ) {
@@ -627,12 +870,20 @@ fun StatusCard(
     val stateWord = stringResource(if (on) R.string.main_status_state_on else R.string.main_status_state_off)
     val actionWord = stringResource(if (on) R.string.main_status_action_stop else R.string.main_status_action_start)
     val busy = state == CardState.Starting || state == CardState.Connecting || state == CardState.Stopping
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "status_press"
+    )
 
     Surface(
         shape = shape,
         color = background,
         tonalElevation = 4.dp,
         modifier = modifier
+            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .fillMaxWidth()
             .heightIn(min = 130.dp)
             .tvEntryPoint(rememberWindowEntry())
@@ -640,12 +891,18 @@ fun StatusCard(
             .clip(shape)
             .semantics { role = Role.Switch; stateDescription = stateWord }
             .combinedClickable(
+                interactionSource = interactions,
+                indication = LocalIndication.current,
                 enabled = state != CardState.Stopping,
                 onClickLabel = actionWord,
                 onClick = {
                     haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
                     onToggle()
-                }
+                },
+                // Consume even an unassigned hold so releasing it cannot toggle the VPN.
+                onLongClickLabel = longPressLabel,
+                hapticFeedbackEnabled = longPressLabel != null,
+                onLongClick = onLongPress,
             )
     ) {
         Column(

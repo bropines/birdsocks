@@ -20,6 +20,8 @@
 
     <string name="gesture_status_next_account">Следующий аккаунт</string>
     <string name="gesture_status_prev_account">Предыдущий аккаунт</string>
+    <string name="gesture_status_exit_toggle">Выходной узел вкл / выкл</string>
+    <string name="gesture_status_exit_picker">Выбрать выходной узел</string>
     <string name="gesture_status_reconnect">Переподключить</string>
     <string name="gesture_status_open_peers">Открыть узлы</string>
     <string name="gesture_status_open_logs">Открыть логи</string>
@@ -27,4 +29,9 @@
     <string name="gesture_status_open_networks">Открыть сети</string>
     <string name="gesture_status_open_dns">Открыть DNS</string>
     <string name="gesture_status_open_diagnostics">Открыть диагностику</string>
+
+    <string name="gestures_status_hold_title">Долгое нажатие на карточку статуса</string>
+    <string name="gesture_status_hold_mode">Выбрать режим туннелирования</string>
+    <string name="gesture_status_hold_settings">Открыть настройки</string>
+    <string name="gesture_status_hold_accounts">Сменить аккаунт</string>
 </resources>
