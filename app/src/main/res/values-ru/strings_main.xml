@@ -95,4 +95,18 @@
     <string name="main_cd_admin_panel">Панель администратора</string>
     <string name="tile_admin">Панель администратора</string>
     <string name="tile_admin_desc">Узлы, ключи установки и группы этой сети</string>
+
+    <!-- Pull-down unified quick search (ui/MainSearchSheet.kt) -->
+    <string name="main_search_hint">Поиск блоков, функций и настроек</string>
+    <string name="main_search_clear">Очистить поиск</string>
+    <string name="main_search_pull_keep">Потяните для поиска</string>
+    <string name="main_search_pull_hint">Отпустите для поиска</string>
+    <string name="main_search_section_hidden">Скрытые блоки и плитки</string>
+    <string name="main_search_section_blocks">Блоки и функции</string>
+    <string name="main_search_section_settings">Настройки</string>
+    <string name="main_search_hidden_hint">Нажмите +, чтобы вернуть, или зажмите, чтобы разместить</string>
+    <string name="main_search_add">Добавить</string>
+    <string name="main_search_added_toast">Добавлено: %1$s</string>
+    <string name="main_search_empty">Ничего не найдено по запросу «%1$s»</string>
+    <string name="main_search_on_screen">На главном экране</string>
 </resources>

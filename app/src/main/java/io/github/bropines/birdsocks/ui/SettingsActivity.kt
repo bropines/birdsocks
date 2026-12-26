@@ -80,6 +80,8 @@ class SettingsActivity : ComponentActivity() {
         const val EXTRA_OPEN_SECTION = "open_section"
         /** Open on the hub with this typed into the settings search (birdsocks://settings?q=). */
         const val EXTRA_SEARCH = "search"
+        /** Open straight to this [SettingsCatalog] entry and highlight its row. */
+        const val EXTRA_OPEN_SETTING = "open_setting"
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -90,6 +92,7 @@ class SettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val initialSection = intent?.getStringExtra(EXTRA_OPEN_SECTION)
         val initialSearch = intent?.getStringExtra(EXTRA_SEARCH)
+        val initialSetting = intent?.getStringExtra(EXTRA_OPEN_SETTING)
         setContent {
             val context = LocalContext.current
             var appTheme by remember { mutableStateOf(GlobalSettings.getAppTheme(context)) }
@@ -101,6 +104,7 @@ class SettingsActivity : ComponentActivity() {
                     onBack = { finish() },
                     initialSection = initialSection,
                     initialSearch = initialSearch,
+                    initialSetting = initialSetting,
                     appearance = Appearance(
                         theme = appTheme, onTheme = { appTheme = it; GlobalSettings.setAppTheme(context, it) },
                         preset = themePreset, onPreset = { themePreset = it; GlobalSettings.setThemePreset(context, it) },
@@ -130,7 +134,13 @@ private class ScrollAnchor(var index: Int = 0, var offset: Int = 0)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, appearance: Appearance, initialSection: String? = null, initialSearch: String? = null) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    appearance: Appearance,
+    initialSection: String? = null,
+    initialSearch: String? = null,
+    initialSetting: String? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // A preview hands in the daemon's side; see LocalDemo.
@@ -157,6 +167,13 @@ fun SettingsScreen(onBack: () -> Unit, appearance: Appearance, initialSection: S
     // a result opens a section on its row.
     val search = rememberSettingsSearch(initialSearch) { id ->
         if (settingsCategories.any { it.id == id }) openSection = id
+    }
+    var initialSettingHandled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(initialSetting) {
+        if (!initialSettingHandled && !initialSetting.isNullOrBlank()) {
+            initialSettingHandled = true
+            search.open(initialSetting, counted = false)
+        }
     }
 
     // App settings the daemon reads when it starts: changing one while it runs

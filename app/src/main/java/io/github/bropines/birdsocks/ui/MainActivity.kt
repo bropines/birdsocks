@@ -23,6 +23,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -48,10 +49,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
@@ -82,6 +87,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -121,6 +127,7 @@ import io.github.bropines.birdsocks.ui.settings.statusHoldLabel
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 import io.github.bropines.birdsocks.ui.theme.findActivity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -292,12 +299,12 @@ fun MainScreen() {
     // The arrangement (core/MainLayout.kt), read again on every return: Settings may have put
     // something back on the screen, a restore may have brought another arrangement.
     var layout by remember { mutableStateOf(MainLayoutStore.load(context)) }
-    var gapDp by remember { mutableStateOf(GlobalSettings.getMainBlockGap(context)) }
     var spacerHeight by remember { mutableStateOf(GlobalSettings.getMainSpacerHeight(context)) }
     val tv = isTv
     var confirmStop by remember { mutableStateOf(false) }
     var editing by rememberSaveable(tv) { mutableStateOf(false) }
     var showPalette by remember { mutableStateOf(false) }
+    var showMainSearch by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     var showTunnelMode by remember { mutableStateOf(false) }
     var openExitPicker by remember { mutableStateOf(false) }
@@ -314,7 +321,6 @@ fun MainScreen() {
                 // Android may reveal a Wi-Fi name again only after returning to the app.
                 io.github.bropines.birdsocks.core.ExitNodeGuard.refresh()
                 layout = MainLayoutStore.load(context)
-                gapDp = GlobalSettings.getMainBlockGap(context)
                 spacerHeight = GlobalSettings.getMainSpacerHeight(context)
                 vpnEnabled = GlobalSettings.isTunModeEnabled(context)
                 statusToEnd = Gestures.statusToEnd(context)
@@ -441,45 +447,110 @@ fun MainScreen() {
     val sideways = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
         configuration.screenHeightDp < 480
     val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val pullThresholdPx = with(density) { 68.dp.toPx() }
+    val pullMaxPx = with(density) { 108.dp.toPx() }
+    var pullPx by remember { mutableFloatStateOf(0f) }
+    var pullThresholdHit by remember { mutableStateOf(false) }
+    var pullResetJob by remember { mutableStateOf<Job?>(null) }
 
-    Scaffold(
-        topBar = {
-            if (editing) {
-                AppTopBar(title = stringResource(R.string.main_layout_title), onBack = { editing = false })
-            } else AppTopBar(
-                title = stringResource(R.string.app_name),
-                subtitle = accountLabel,
-                // Stopped too: the sheet starts the daemon for what it does.
-                onTitleClick = { showAccounts = true },
-                actions = {
-                    // The admin panel shows its own token setup until the account has one.
-                    IconButton(onClick = { AdminPanel.open(context) }) {
-                        Icon(Icons.Default.AdminPanelSettings, contentDescription = stringResource(R.string.main_cd_admin_panel))
+    fun resetPull() {
+        pullThresholdHit = false
+        val start = pullPx
+        if (start <= 0f) return
+        pullResetJob?.cancel()
+        pullResetJob = scope.launch {
+            animate(
+                initialValue = start,
+                targetValue = 0f,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            ) { value, _ -> pullPx = value }
+        }
+    }
+
+    LaunchedEffect(editing, showMainSearch) {
+        if (editing || showMainSearch) {
+            pullResetJob?.cancel()
+            pullPx = 0f
+            pullThresholdHit = false
+        }
+    }
+
+    val pullNestedScroll = remember(editing, showMainSearch, pullThresholdPx, pullMaxPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (editing || showMainSearch || source != NestedScrollSource.UserInput) return Offset.Zero
+                if (available.y < 0f && pullPx > 0f) {
+                    pullResetJob?.cancel()
+                    val consumeY = maxOf(available.y, -pullPx)
+                    pullPx = (pullPx + consumeY).coerceAtLeast(0f)
+                    if (pullPx < pullThresholdPx) pullThresholdHit = false
+                    return Offset(0f, consumeY)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (editing || showMainSearch || source != NestedScrollSource.UserInput) return Offset.Zero
+                if (available.y > 0f && scroll.value == 0) {
+                    pullResetJob?.cancel()
+                    val next = (pullPx + available.y * 0.55f).coerceIn(0f, pullMaxPx)
+                    pullPx = next
+                    if (!pullThresholdHit && next >= pullThresholdPx) {
+                        pullThresholdHit = true
+                        haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                     }
-                    IconButton(onClick = { showAbout = true }) {
-                        BadgedBox(badge = { if (updateWaiting) Badge() }) {
-                            Icon(
-                                Icons.Default.Info,
-                                contentDescription = stringResource(if (updateWaiting) R.string.about_cd_update else R.string.about_open)
-                            )
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (pullPx > 0f) {
+                    val trigger = !editing && !showMainSearch && pullPx >= pullThresholdPx
+                    resetPull()
+                    if (trigger) showMainSearch = true
+                    return Velocity(0f, available.y)
+                }
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (pullPx > 0f) resetPull()
+                return Velocity.Zero
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().nestedScroll(pullNestedScroll)) {
+        Scaffold(
+            topBar = {
+                if (editing) {
+                    AppTopBar(title = stringResource(R.string.main_layout_title), onBack = { editing = false })
+                } else AppTopBar(
+                    title = stringResource(R.string.app_name),
+                    subtitle = accountLabel,
+                    // Stopped too: the sheet starts the daemon for what it does.
+                    onTitleClick = { showAccounts = true },
+                    actions = {
+                        // The admin panel shows its own token setup until the account has one.
+                        IconButton(onClick = { AdminPanel.open(context) }) {
+                            Icon(Icons.Default.AdminPanelSettings, contentDescription = stringResource(R.string.main_cd_admin_panel))
+                        }
+                        IconButton(onClick = { showAbout = true }) {
+                            BadgedBox(badge = { if (updateWaiting) Badge() }) {
+                                Icon(
+                                    Icons.Default.Info,
+                                    contentDescription = stringResource(if (updateWaiting) R.string.about_cd_update else R.string.about_open)
+                                )
+                            }
                         }
                     }
-                }
-            )
-        },
-        bottomBar = {
-            if (editing && !sideways) MainEditBar(
-                columns = layout.columns,
-                onColumns = { c -> edit { it.withColumns(c) } },
-                gapDp = gapDp,
-                onGap = { g -> gapDp = g; GlobalSettings.setMainBlockGap(context, g) },
-                canAdd = addable.isNotEmpty(),
-                onAdd = { showPalette = true },
-                onReset = { confirmReset = true },
-                onDone = { editing = false },
-            )
-        }
-    ) { padding ->
+                )
+            },
+            bottomBar = {}
+        ) { padding ->
         val window = rememberWindowLayout()
         val split = !editing && card == CardState.Connected && cells.any { it.item == MainItem.PEERS } &&
             (window.listDetail || window.fold is Fold.Horizontal)
@@ -520,7 +591,6 @@ fun MainScreen() {
                         cardHeight = 96.dp,
                         editing = editing,
                         scroll = scroll,
-                        gapDp = gapDp,
                         inserts = listOf(
                             // The banners stand under the status card, wherever it is: only when something needs the user.
                             MainCanvasInsert(MainItem.STATUS) {
@@ -637,12 +707,11 @@ fun MainScreen() {
                         Spacer(Modifier.height(MainTileGap))
                         MainAddCell(onClick = { showPalette = true })
                     }
+                    Spacer(Modifier.height(if (editing && !sideways) 136.dp else 0.dp))
                 }
                 if (editing && sideways) MainEditRail(
                     columns = layout.columns,
                     onColumns = { c -> edit { it.withColumns(c) } },
-                    gapDp = gapDp,
-                    onGap = { g -> gapDp = g; GlobalSettings.setMainBlockGap(context, g) },
                     canAdd = addable.isNotEmpty(),
                     onAdd = { showPalette = true },
                     onReset = { confirmReset = true },
@@ -650,6 +719,64 @@ fun MainScreen() {
                 )
             }
         }
+        }
+        if (pullPx > 2f && !editing) {
+            val progress = (pullPx / pullThresholdPx).coerceIn(0f, 1f)
+            val ready = pullPx >= pullThresholdPx
+            val pillColor by animateColorAsState(
+                if (ready) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                label = "pullSearchPill",
+            )
+            val pillContent by animateColorAsState(
+                if (ready) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                label = "pullSearchContent",
+            )
+            Surface(
+                shape = androidx.compose.foundation.shape.CircleShape,
+                color = pillColor,
+                contentColor = pillContent,
+                tonalElevation = 4.dp,
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 60.dp)
+                    .graphicsLayer {
+                        alpha = (progress * 1.4f).coerceIn(0f, 1f)
+                        translationY = (pullPx * 0.45f) - 16.dp.toPx() * (1f - progress)
+                        val scale = 0.85f + 0.15f * progress
+                        scaleX = scale
+                        scaleY = scale
+                    },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(if (ready) R.string.main_search_pull_hint else R.string.main_search_pull_keep),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        if (editing && !sideways) MainEditBar(
+            columns = layout.columns,
+            onColumns = { c -> edit { it.withColumns(c) } },
+            canAdd = addable.isNotEmpty(),
+            onAdd = { showPalette = true },
+            onReset = { confirmReset = true },
+            onDone = { editing = false },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 
     if (tv && confirmStop) {
@@ -669,6 +796,23 @@ fun MainScreen() {
         )
     }
     if (showPalette) MainPaletteSheet(addable, onAdd = { item -> edit { it.add(item) } }, onDismiss = { showPalette = false })
+    if (showMainSearch) {
+        MainSearchSheet(
+            layout = layout,
+            onOpenItem = ::open,
+            onAddItem = { item ->
+                edit { it.add(item) }
+                val label = context.getString(item.spec().title)
+                Toast.makeText(context, context.getString(R.string.main_search_added_toast, label), Toast.LENGTH_SHORT).show()
+            },
+            onAddAndEdit = { item ->
+                edit { it.add(item) }
+                showMainSearch = false
+                if (!tv) editing = true
+            },
+            onDismiss = { showMainSearch = false },
+        )
+    }
     if (confirmReset) {
         // Resolved here: a dialog is a window of its own, outside the app's language.
         val resetTitle = stringResource(R.string.main_layout_reset_title)
@@ -684,8 +828,7 @@ fun MainScreen() {
                     confirmReset = false
                     MainLayoutStore.reset(context)
                     layout = MainLayoutStore.load(context)
-                gapDp = GlobalSettings.getMainBlockGap(context)
-                spacerHeight = GlobalSettings.getMainSpacerHeight(context)
+                    spacerHeight = GlobalSettings.getMainSpacerHeight(context)
                 }) { Text(resetLabel) }
             },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(cancelLabel) } }
