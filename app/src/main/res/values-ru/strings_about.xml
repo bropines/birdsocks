@@ -11,6 +11,7 @@
     <string name="about_releases">Релизы</string>
     <string name="about_docs">Документация NetBird</string>
     <string name="about_donate">Поддержать проект</string>
+    <string name="about_support">Поддержать проект</string>
     <string name="about_credits">Благодарности</string>
     <string name="about_components">Компоненты</string>
     <string name="about_credit_claude">Claude от Anthropic</string>

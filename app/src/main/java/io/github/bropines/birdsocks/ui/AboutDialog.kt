@@ -101,10 +101,24 @@ fun AboutDialog(onDismiss: () -> Unit) {
 
             Credits()
 
-            FilledTonalButton(onClick = { openUrl(context, Updater.DONATE_URL) }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.Favorite, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(context.getString(R.string.about_donate))
+            Surface(
+                onClick = { openUrl(context, Updater.DONATE_URL) },
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth().semantics { role = Role.Button }
+            ) {
+                Row(
+                    modifier = Modifier.heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AboutTileIcon(Icons.Default.Favorite)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(context.getString(R.string.about_support), style = MaterialTheme.typography.titleSmall)
+                        Text("boosty.to/pinus", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                }
             }
 
             Surface(

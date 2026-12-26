@@ -36,11 +36,9 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +58,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.bropines.birdsocks.R
-import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.MainItem
 import io.github.bropines.birdsocks.core.MainLayout
 
@@ -81,8 +78,6 @@ import io.github.bropines.birdsocks.core.MainLayout
 internal fun MainEditBar(
     columns: Int,
     onColumns: (Int) -> Unit,
-    gapDp: Int = 16,
-    onGap: (Int) -> Unit = {},
     canAdd: Boolean,
     onAdd: () -> Unit,
     onReset: () -> Unit,
@@ -112,29 +107,6 @@ internal fun MainEditBar(
                         modifier = Modifier.semantics { contentDescription = spoken },
                     )
                 }
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    stringResource(R.string.main_layout_gap_label, gapDp),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-                Slider(
-                    value = gapDp.toFloat(),
-                    onValueChange = { raw ->
-                        val snapped = ((raw / 2f).roundToInt() * 2)
-                            .coerceIn(GlobalSettings.MAIN_BLOCK_GAP_MIN, GlobalSettings.MAIN_BLOCK_GAP_MAX)
-                        if (snapped != gapDp) onGap(snapped)
-                    },
-                    valueRange = GlobalSettings.MAIN_BLOCK_GAP_MIN.toFloat()..GlobalSettings.MAIN_BLOCK_GAP_MAX.toFloat(),
-                    steps = 11,
-                    modifier = Modifier.weight(1f),
-                )
             }
             Spacer(Modifier.height(4.dp))
             // Three labelled buttons with icons need about 345dp in Russian; a 360dp phone has
@@ -174,8 +146,6 @@ internal fun MainEditBar(
 internal fun MainEditRail(
     columns: Int,
     onColumns: (Int) -> Unit,
-    gapDp: Int = 16,
-    onGap: (Int) -> Unit = {},
     canAdd: Boolean,
     onAdd: () -> Unit,
     onReset: () -> Unit,
@@ -215,23 +185,6 @@ internal fun MainEditRail(
                     )
                 }
             }
-            Text(
-                stringResource(R.string.main_layout_gap_label, gapDp),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-            Slider(
-                value = gapDp.toFloat(),
-                onValueChange = { raw ->
-                    val snapped = ((raw / 2f).roundToInt() * 2)
-                        .coerceIn(GlobalSettings.MAIN_BLOCK_GAP_MIN, GlobalSettings.MAIN_BLOCK_GAP_MAX)
-                    if (snapped != gapDp) onGap(snapped)
-                },
-                valueRange = GlobalSettings.MAIN_BLOCK_GAP_MIN.toFloat()..GlobalSettings.MAIN_BLOCK_GAP_MAX.toFloat(),
-                steps = 11,
-                modifier = Modifier.fillMaxWidth(),
-            )
             TextButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))

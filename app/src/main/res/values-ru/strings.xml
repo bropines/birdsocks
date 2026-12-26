@@ -58,6 +58,7 @@
     <string name="settings_theme_light">Светлая</string>
     <string name="settings_theme_dark">Темная</string>
     <string name="settings_theme_amoled">AMOLED</string>
+    <string name="settings_theme_contrast">Контраст</string>
     <string name="settings_theme_title">Тема оформления</string>
     <string name="settings_lang_title">Язык приложения</string>
     <string name="settings_lang_sys">Системный</string>

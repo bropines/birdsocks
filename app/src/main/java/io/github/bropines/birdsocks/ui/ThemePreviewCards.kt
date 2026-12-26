@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -57,7 +59,7 @@ internal data class AccentCardItem(
     val isDynamic: Boolean = false,
 )
 
-/** Horizontal scrollable row of mini-UI surface/theme preview cards. */
+/** Full-width row of mini-UI surface/theme preview cards. */
 @Composable
 internal fun ThemeModePreviewRow(
     items: List<ThemeModeCardItem>,
@@ -72,9 +74,8 @@ internal fun ThemeModePreviewRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
             .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items.forEach { item ->
             val selected = item.id == selectedId
@@ -82,7 +83,7 @@ internal fun ThemeModePreviewRow(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .width(72.dp)
+                    .weight(1f)
                     .tvFocusRing(source, RoundedCornerShape(18.dp))
                     .clip(RoundedCornerShape(18.dp))
                     .selectable(
@@ -97,7 +98,8 @@ internal fun ThemeModePreviewRow(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(68.dp)
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
                         .clip(cardShape)
                         .border(
                             width = if (selected) 2.5.dp else 1.dp,
@@ -139,6 +141,7 @@ internal fun ThemeModePreviewRow(
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (selected) activeBorder else MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

@@ -62,6 +62,7 @@ import io.github.bropines.birdsocks.ui.ThemeModePreviewRow
 import io.github.bropines.birdsocks.ui.WidgetScaleSettingsCard
 import io.github.bropines.birdsocks.ui.theme.presetColorScheme
 import io.github.bropines.birdsocks.ui.theme.toAmoled
+import io.github.bropines.birdsocks.ui.theme.toHighContrast
 import io.github.bropines.birdsocks.ui.theme.findActivity
 import androidx.compose.ui.platform.LocalContext
 
@@ -82,16 +83,21 @@ internal fun AppearanceSection(a: Appearance) {
     val systemDark = isSystemInDarkTheme()
     val effectiveDark = when (a.theme) {
         "light" -> false
-        "dark" -> true
+        "dark", "contrast" -> true
         else -> systemDark
     }
     val dynamicSupported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
     val baseLight = if (a.dynamicColor && dynamicSupported) dynamicLightColorScheme(context) else presetColorScheme(a.preset, isDark = false)
     val baseDark = if (a.dynamicColor && dynamicSupported) dynamicDarkColorScheme(context) else presetColorScheme(a.preset, isDark = true)
     val amoledDark = baseDark.toAmoled()
+    val contrastDark = baseDark.toHighContrast()
 
     SettingsCard(stringResource(R.string.settings_sect_personalization)) {
-        val selectedModeId = if (a.theme == "dark" && a.amoled) "amoled" else a.theme
+        val selectedModeId = when {
+            a.theme == "contrast" -> "contrast"
+            a.theme == "dark" && a.amoled -> "amoled"
+            else -> a.theme
+        }
         val modeItems = listOf(
             ThemeModeCardItem(
                 id = "system",
@@ -114,6 +120,11 @@ internal fun AppearanceSection(a: Appearance) {
                 label = stringResource(R.string.settings_theme_amoled),
                 scheme = amoledDark,
             ),
+            ThemeModeCardItem(
+                id = "contrast",
+                label = stringResource(R.string.settings_theme_contrast),
+                scheme = contrastDark,
+            ),
         )
         Column(Modifier.settingAnchor(stringResource(R.string.settings_theme_title), outset = 6.dp)) {
             Text(stringResource(R.string.settings_theme_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -132,6 +143,10 @@ internal fun AppearanceSection(a: Appearance) {
                         "amoled" -> {
                             a.onTheme("dark")
                             if (!a.amoled) a.onAmoled(true)
+                        }
+                        "contrast" -> {
+                            a.onTheme("contrast")
+                            if (a.amoled) a.onAmoled(false)
                         }
                     }
                 },
@@ -164,7 +179,11 @@ internal fun AppearanceSection(a: Appearance) {
             )
             presets.forEach { (id, labelRes) ->
                 val scheme = presetColorScheme(id, effectiveDark).let {
-                    if (effectiveDark && a.amoled) it.toAmoled() else it
+                    when {
+                        a.theme == "contrast" -> it.toHighContrast()
+                        effectiveDark && a.amoled -> it.toAmoled()
+                        else -> it
+                    }
                 }
                 add(
                     AccentCardItem(

@@ -59,6 +59,7 @@
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_amoled">AMOLED</string>
+    <string name="settings_theme_contrast">Contrast</string>
     <string name="settings_theme_title">Interface Theme</string>
     <string name="settings_lang_title">App Language</string>
     <string name="settings_lang_sys">System</string>

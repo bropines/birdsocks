@@ -11,6 +11,7 @@
     <string name="about_releases">Releases</string>
     <string name="about_docs">NetBird docs</string>
     <string name="about_donate">Support the project</string>
+    <string name="about_support">Support the project</string>
     <string name="about_credits">Credits</string>
     <string name="about_components">Components</string>
     <string name="about_credit_claude">Claude by Anthropic</string>

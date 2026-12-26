@@ -291,6 +291,25 @@ fun ColorScheme.toAmoled(): ColorScheme {
     )
 }
 
+// High-contrast pure black transformation
+fun ColorScheme.toHighContrast(): ColorScheme = this.copy(
+    background = Color(0xFF000000),
+    onBackground = Color(0xFFFFFFFF),
+    surface = Color(0xFF000000),
+    onSurface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFF1E1E1E),
+    onSurfaceVariant = Color(0xFFE6E6E6),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF0A0A0A),
+    surfaceContainer = Color(0xFF121212),
+    surfaceContainerHigh = Color(0xFF1E1E1E),
+    surfaceContainerHighest = Color(0xFF282828),
+    outline = Color(0xFFC4C4C4),
+    outlineVariant = Color(0xFF707070),
+    primary = if (primary.luminance() < 0.55f) Color(0xFFFFFFFF) else primary,
+    onPrimary = Color(0xFF000000),
+)
+
 @Composable
 fun BirdSocksTheme(
     appTheme: String? = null,
@@ -341,7 +360,7 @@ fun BirdSocksTheme(
     val systemDark = isSystemInDarkTheme()
     val isDark = when (actualAppTheme) {
         "light" -> false
-        "dark" -> true
+        "dark", "contrast" -> true
         else -> systemDark
     }
 
@@ -353,8 +372,10 @@ fun BirdSocksTheme(
         else -> presetColorScheme(actualPreset, isDark)
     }
 
-    // Apply Amoled pure black adjustments if enabled and dark mode is active
-    if (actualAmoled && isDark) {
+    // Apply High Contrast or AMOLED pure black adjustments
+    if (actualAppTheme == "contrast") {
+        colorScheme = colorScheme.toHighContrast()
+    } else if (actualAmoled && isDark) {
         colorScheme = colorScheme.toAmoled()
     }
 
