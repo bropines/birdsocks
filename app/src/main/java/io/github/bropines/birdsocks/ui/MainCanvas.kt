@@ -167,9 +167,9 @@ private class MainCanvasState {
         return if (item.isTile) atEnd || (atStart && item.removable) else atEnd && item.removable
     }
 
-    /** Whether [point] is on the bottom resize handle strip of [MainItem.SPACER]. */
+    /** Whether [point] is on the bottom resize handle strip of a spacer block. */
     fun onSpacerHandle(item: MainItem, point: Offset, handleHeightPx: Int): Boolean {
-        if (item != MainItem.SPACER) return false
+        if (!item.isSpacer) return false
         val slot = slots[item] ?: return false
         val p = point.round()
         return p.y >= slot.bottom - handleHeightPx
@@ -495,7 +495,7 @@ private fun CanvasCell(
             propagateMinConstraints = true,
         ) { content() }
         if (editing) {
-            val isSpacer = item == MainItem.SPACER
+            val isSpacer = item.isSpacer
             Box(
                 Modifier
                     .matchParentSize()

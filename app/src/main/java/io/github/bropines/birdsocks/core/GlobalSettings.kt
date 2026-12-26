@@ -376,10 +376,12 @@ object GlobalSettings {
     const val MAIN_SPACER_HEIGHT_MIN = 8
     const val MAIN_SPACER_HEIGHT_MAX = 120
     val MAIN_SPACER_HEIGHTS = listOf(8, 16, 24, 40, 64, 96, 120)
-    fun getMainSpacerHeight(context: Context): Int =
-        prefs(context).getInt("main_spacer_height", 24).coerceIn(MAIN_SPACER_HEIGHT_MIN, MAIN_SPACER_HEIGHT_MAX)
-    fun setMainSpacerHeight(context: Context, dp: Int) =
-        prefs(context).edit().putInt("main_spacer_height", dp.coerceIn(MAIN_SPACER_HEIGHT_MIN, MAIN_SPACER_HEIGHT_MAX)).apply()
+    private fun spacerHeightKey(id: String): String =
+        if (id == "spacer") "main_spacer_height" else "main_spacer_height_$id"
+    fun getMainSpacerHeight(context: Context, id: String = "spacer"): Int =
+        prefs(context).getInt(spacerHeightKey(id), 24).coerceIn(MAIN_SPACER_HEIGHT_MIN, MAIN_SPACER_HEIGHT_MAX)
+    fun setMainSpacerHeight(context: Context, dp: Int, id: String = "spacer") =
+        prefs(context).edit().putInt(spacerHeightKey(id), dp.coerceIn(MAIN_SPACER_HEIGHT_MIN, MAIN_SPACER_HEIGHT_MAX)).apply()
 
     // --- Launcher widgets ---
     const val WIDGET_SCALE_MIN = 80

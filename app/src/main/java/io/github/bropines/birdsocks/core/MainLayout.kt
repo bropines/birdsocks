@@ -31,6 +31,13 @@ enum class MainItem(
     EXPOSURE("exposure", Group.BLOCK),
     /** Empty vertical spacer block whose height cycles in edit mode. */
     SPACER("spacer", Group.BLOCK),
+    SPACER_2("spacer_2", Group.BLOCK),
+    SPACER_3("spacer_3", Group.BLOCK),
+    SPACER_4("spacer_4", Group.BLOCK),
+    SPACER_5("spacer_5", Group.BLOCK),
+    SPACER_6("spacer_6", Group.BLOCK),
+    SPACER_7("spacer_7", Group.BLOCK),
+    SPACER_8("spacer_8", Group.BLOCK),
 
     PEERS("tile_peers", Group.SCREEN),
     NETWORKS("tile_networks", Group.SCREEN),
@@ -56,6 +63,7 @@ enum class MainItem(
     enum class Group { BLOCK, SCREEN, SHORTCUT, SETTING }
 
     val isTile: Boolean get() = group != Group.BLOCK
+    val isSpacer: Boolean get() = this == SPACER || id.startsWith("spacer_")
 
     companion object {
         fun byId(id: String): MainItem? = entries.firstOrNull { it.id == id }
@@ -90,8 +98,21 @@ data class MainLayout(val items: List<Placed>, val columns: Int = AUTO) {
     /** What of it [offered] leaves this build, in order. */
     fun shown(offered: (MainItem) -> Boolean): List<Placed> = items.filter { offered(it.item) }
 
-    /** What is not on the screen and could be, in the order the items are declared. */
-    fun addable(offered: (MainItem) -> Boolean): List<MainItem> = MainItem.entries.filter { it !in this && offered(it) }
+    /**
+     * What is not on the screen and could be, in the order the items are declared.
+     * Unused spacer slots are collapsed to at most one entry (the first unused slot).
+     */
+    fun addable(offered: (MainItem) -> Boolean): List<MainItem> {
+        var spacerIncluded = false
+        return MainItem.entries.filter { item ->
+            if (item in this || !offered(item)) return@filter false
+            if (item.isSpacer) {
+                if (spacerIncluded) return@filter false
+                spacerIncluded = true
+            }
+            true
+        }
+    }
 
     /**
      * [item] at the end of the tiles, or — a block — under the last block there is: beside the

@@ -131,16 +131,22 @@ internal fun MainSearchSheet(
             }
     }
 
-    val hiddenEntries = remember(mainEntries, layout) {
-        mainEntries.filter { it.item !in layout }
+    val visibleMainEntries = remember(mainEntries, layout) {
+        val firstUnusedSpacer = MainItem.entries.firstOrNull { it.isSpacer && it !in layout && mainItemsOffered(it) }
+        val shownSpacer = firstUnusedSpacer ?: MainItem.entries.firstOrNull { it.isSpacer && mainItemsOffered(it) }
+        mainEntries.filter { !it.item.isSpacer || it.item == shownSpacer }
     }
 
-    val matchingMainEntries = remember(mainEntries, layout, trimmed) {
+    val hiddenEntries = remember(visibleMainEntries, layout) {
+        visibleMainEntries.filter { it.item !in layout }
+    }
+
+    val matchingMainEntries = remember(visibleMainEntries, hiddenEntries, layout, trimmed) {
         if (trimmed.isEmpty()) {
             hiddenEntries
         } else {
             val tokens = trimmed.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-            mainEntries
+            visibleMainEntries
                 .filter { entry -> tokens.all { token -> token in entry.haystack } }
                 .sortedWith(
                     compareByDescending<MainSearchItemEntry> { entry ->
