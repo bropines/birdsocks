@@ -386,7 +386,10 @@ internal fun MainCanvas(
         var above: MainItem? = null
         for (row in MainLayout.rows(cells, count)) {
             val first = row.first().item
-            if (above != null && !above.isSpacer && !first.isSpacer) y += gap
+            if (above != null) {
+                if (editing && above.isSpacer && first.isSpacer) y += 20.dp.roundToPx()
+                else if (!above.isSpacer && !first.isSpacer) y += gap
+            }
             if (row.size == 1 && row[0].full) {
                 val placeable = byId[first]?.measure(Constraints.fixedWidth(width)) ?: continue
                 laid += Laid(first, placeable, 0, y)
