@@ -110,7 +110,7 @@ internal fun DiagnosticsSection(env: SettingsEnv) {
         }
 
         if (showExposure) {
-            val items = remember { Exposure.read(context) }
+            val items = io.github.bropines.birdsocks.ui.rememberExposure()
             val title = stringResource(R.string.nb_settings_exposure)
             AppModalSheet(onDismissRequest = { showExposure = false }) {
                 SheetHeader(title = title, onClose = { showExposure = false })

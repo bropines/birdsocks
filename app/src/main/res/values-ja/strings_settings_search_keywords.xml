@@ -30,7 +30,7 @@
     <string name="search_kw_about">バージョン, アップデート, ライセンス, クレジット, 変更履歴, 新機能</string>
 
     <!-- Appearance & language -->
-    <string name="search_kw_theme_mode">ダークモード, ライトモード, ナイトモード, ダークテーマ, システムに合わせる</string>
+    <string name="search_kw_theme_mode">ダークモード, ライトモード, ナイトモード, ダークテーマ, 高コントラスト, システムに合わせる</string>
     <string name="search_kw_language">ロケール, 言語, 英語, ロシア語, 日本語, 翻訳, 表示言語</string>
     <string name="search_kw_palette">アクセント, 色, カラー, 配色, プリセット, tokyo night</string>
     <string name="search_kw_dynamic_color">material you, monet, 壁紙の色, android 12</string>
@@ -146,4 +146,6 @@
     <string name="search_kw_exit_failover">フェイルオーバー, 待機中の出口, 予備の出口, 切り戻し, 復旧</string>
     <string name="search_kw_exit_decisions">選択ログ, 出口の履歴, 出口の変更, 切り替え履歴</string>
     <string name="search_kw_exit_kill_switch">キルスイッチ, ロックダウン, 出口ノード, 直接通信をブロック, 漏えい</string>
+    <string name="search_kw_widget_scale">ウィジェット, ランチャー, ホーム画面, 表示倍率, サイズ, 大きさ, 拡大, 縮小</string>
+    <string name="search_kw_gesture_status_hold">長押し, 押し続ける, ジェスチャー, ステータスカード, 状態カード, トンネルモード, vpn</string>
 </resources>

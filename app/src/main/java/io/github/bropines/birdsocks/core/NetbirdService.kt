@@ -244,8 +244,17 @@ class NetbirdService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    // A restart is required after editing the login. Never retain a copy of the password.
+    private val proxySettingsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == "socks_user" || key == "socks_pass") {
+            NetbirdState.socksCredentialsChangedFlow.value = true
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        getSharedPreferences("global_settings", MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(proxySettingsListener)
         connectivity = getSystemService(ConnectivityManager::class.java)
         // The default network as this app sees it: possibly another app's VPN,
         // whose DNS is what the device uses then, and so the daemon too. Its
@@ -329,12 +338,25 @@ class NetbirdService : Service() {
         NetbirdState.daemonFlow.value = NetbirdState.Daemon.Starting
         try {
             connectivity.activeNetwork?.let { if (isOwnVpn(it)) networkUnder(it) else it }?.let { connectivity.getLinkProperties(it) }?.let(::writeDnsServers)
-            Appctr.start(startOptions())
+            NetbirdState.socksCredentialsChangedFlow.value = false
+            val options = startOptions()
+            Appctr.start(options)
             Appctr.waitReady(15_000)
             if (!commands.current(ticket)) return
             val profile = runCatching { kotlinx.coroutines.runBlocking { Netbird.activeProfile() } }.getOrNull()
             if (!commands.current(ticket)) return
             NetbirdState.profileFlow.value = profile
+            NetbirdState.startupFlow.value = with(options) {
+                Exposure.Startup(
+                    socksAddress = "$socksHost:$socksPort",
+                    socksAuth = socksUser.isNotEmpty() && socksPass.isNotEmpty(),
+                    inbound = inboundAccess,
+                    dnsAddress = dnsProxy,
+                    upstream = dnsUpstream,
+                    noFallback = dnsNoFallback,
+                    keepOrder = dnsKeepOrder,
+                )
+            }
             NetbirdState.daemonFlow.value = NetbirdState.Daemon.Running
             followStatus()
             followEvents()
@@ -525,6 +547,7 @@ class NetbirdService : Service() {
         eventsSub = null
         ExposeFlow.stop()
         runCatching { Appctr.stop() }
+        NetbirdState.startupFlow.value = null
         NetbirdState.statusFlow.value = null
     }
 
@@ -550,6 +573,7 @@ class NetbirdService : Service() {
 
     private fun onDaemonExit(err: String, ticket: Int) {
         if (stopping) return
+        NetbirdState.startupFlow.value = null
         // Not asked for: a crash, or the system killing the process.
         Appctr.logAndroid("ERROR", "CORE", "The NetBird daemon exited: ${err.ifEmpty { "no error" }}")
         // Its SOCKS port is gone: the VPN goes until the daemon is back, so
@@ -576,6 +600,7 @@ class NetbirdService : Service() {
     }
 
     private fun finish(ticket: Int, startId: Int) {
+        NetbirdState.startupFlow.value = null
         statusSub?.cancel()
         statusSub = null
         NetbirdState.statusFlow.value = null
@@ -588,6 +613,10 @@ class NetbirdService : Service() {
     }
 
     override fun onDestroy() {
+        getSharedPreferences("global_settings", MODE_PRIVATE)
+            .unregisterOnSharedPreferenceChangeListener(proxySettingsListener)
+        NetbirdState.socksCredentialsChangedFlow.value = false
+        NetbirdState.startupFlow.value = null
         NetbirdState.interfaceName.value = null
         TunVpnService.stop(waitMs = 0)
         SleepMode.releaseAll(this)

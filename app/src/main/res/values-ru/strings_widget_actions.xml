@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_confirm_account">Запустить BirdSocks и перейти на профиль %1$s? При запуске предыдущий профиль может ненадолго подключиться.</string>
+    <string name="widget_data_changed">Данные изменились. Повторите после обновления виджета.</string>
+</resources>

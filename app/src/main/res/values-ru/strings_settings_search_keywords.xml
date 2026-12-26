@@ -18,7 +18,7 @@
     <string name="search_kw_about">версия, обновление, лицензия, благодарности, что нового</string>
 
     <!-- Оформление и язык -->
-    <string name="search_kw_theme_mode">тема, тёмная тема, темная тема, светлая тема, ночной режим, как в системе</string>
+    <string name="search_kw_theme_mode">тема, тёмная тема, темная тема, светлая тема, ночной режим, как в системе, высокий контраст, высокая контрастность</string>
     <string name="search_kw_language">язык, локаль, английский, русский, перевод, язык интерфейса</string>
     <string name="search_kw_palette">акцент, цвета, цветовая схема, пресет, палитра</string>
     <string name="search_kw_dynamic_color">material you, монет, цвета обоев, android 12, динамические</string>

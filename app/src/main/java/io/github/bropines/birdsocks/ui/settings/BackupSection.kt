@@ -49,6 +49,7 @@ import io.github.bropines.birdsocks.ui.SettingsClickableItem
 import io.github.bropines.birdsocks.ui.SheetActionRow
 import io.github.bropines.birdsocks.ui.SheetHeader
 import io.github.bropines.birdsocks.ui.SheetScrollBody
+import io.github.bropines.birdsocks.ui.WidgetUpdates
 import io.github.bropines.birdsocks.ui.rememberGuardedSheetState
 import io.github.bropines.birdsocks.ui.theme.findActivity
 import kotlinx.coroutines.launch
@@ -359,8 +360,13 @@ internal fun rememberBackupActions(env: SettingsEnv): BackupActions {
                 TextButton(onClick = { full = null }) { Text(strCancel) }
                 Button(onClick = {
                     full = null
-                    if (everything) restore(banner = false) { Backup.restoreEverything(context, backup) }
-                    else restore(banner = true) { Backup.restoreSettings(context, backup.prefs, secrets = true) }
+                    if (everything) {
+                        restore(banner = false) {
+                            Backup.restoreEverything(context, backup).also { WidgetUpdates.profilesChanged(context) }
+                        }
+                    } else {
+                        restore(banner = true) { Backup.restoreSettings(context, backup.prefs, secrets = true) }
+                    }
                 }) { Text(strRestore) }
             }
         }

@@ -144,7 +144,9 @@ data class MainLayout(val items: List<Placed>, val columns: Int = AUTO) {
     /** [item] one place earlier ([by] -1) or later (+1) among what [offered] leaves on screen. */
     fun step(item: MainItem, by: Int, offered: (MainItem) -> Boolean): MainLayout {
         val visible = shown(offered)
-        val target = visible.getOrNull(visible.indexOfFirst { it.item == item } + by) ?: return this
+        val from = visible.indexOfFirst { it.item == item }
+        if (from < 0) return this
+        val target = visible.getOrNull(from + by) ?: return this
         return move(item, target.item)
     }
 

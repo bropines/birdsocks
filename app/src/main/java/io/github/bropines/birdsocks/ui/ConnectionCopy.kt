@@ -79,9 +79,33 @@ internal fun canShareAddress(expected: String?, current: String?): Boolean =
 internal suspend fun checkLanAddress(context: android.content.Context, expected: String?): Boolean {
     if (expected == null) return true
     val current = withContext(Dispatchers.IO) { NetAddr.lanIpv4() }
-    if (canShareAddress(expected, current)) return true
+    if (GlobalSettings.isSocksLanShared(context) && canShareAddress(expected, current)) return true
     android.widget.Toast.makeText(context, R.string.proxy_lan_changed, android.widget.Toast.LENGTH_SHORT).show()
     return false
+}
+
+@Composable
+internal fun CopyIconButton(
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    copied: Boolean = false,
+    icon: ImageVector = Icons.Default.ContentCopy,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = if (enabled) scheme.primary.copy(alpha = 0.11f) else scheme.onSurface.copy(alpha = 0.06f),
+        contentColor = if (enabled) scheme.primary else scheme.onSurface.copy(alpha = 0.38f),
+    ) {
+        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+            Icon(if (copied) Icons.Default.Check else icon, description, Modifier.size(18.dp))
+        }
+    }
 }
 
 @Composable
@@ -114,31 +138,31 @@ internal fun CopyAction(
     }
     val icon = if (tick == 0) leading ?: Icons.Default.ContentCopy else Icons.Default.Check
     val scheme = MaterialTheme.colorScheme
-    val shape = if (caption == null) CircleShape else MaterialTheme.shapes.medium
+    if (caption == null) {
+        CopyIconButton(description, copy, modifier, icon = icon)
+        return
+    }
     Surface(
         modifier = modifier.semantics { contentDescription = description },
         onClick = copy,
-        shape = shape,
+        shape = MaterialTheme.shapes.medium,
         color = scheme.primary.copy(alpha = 0.11f),
         contentColor = scheme.primary
     ) {
         Row(
-            Modifier.then(
-                if (caption == null) Modifier.size(36.dp)
-                else Modifier.heightIn(min = 42.dp).padding(horizontal = 10.dp, vertical = 6.dp)
-            ),
+            Modifier.heightIn(min = 42.dp).padding(horizontal = 10.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (caption == null || leading != null) Icon(icon, null, Modifier.size(18.dp))
-            if (caption != null) Text(
+            if (leading != null) Icon(icon, null, Modifier.size(18.dp))
+            Text(
                 caption,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = if (leading == null) 1 else Int.MAX_VALUE,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
             )
-            if (caption != null && leading == null) Icon(icon, null, Modifier.size(17.dp))
+            if (leading == null) Icon(icon, null, Modifier.size(17.dp))
         }
     }
 }

@@ -1,6 +1,5 @@
 package io.github.bropines.birdsocks.ui
 
-import android.content.res.Configuration
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -28,8 +27,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -45,14 +42,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,7 +54,6 @@ import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.MainItem
 import io.github.bropines.birdsocks.core.MainLayout
 import kotlinx.coroutines.delay
-import java.util.Locale
 
 /**
  * Unified pull-down quick search sheet for the main screen:
@@ -72,7 +65,6 @@ import java.util.Locale
 internal fun MainSearchSheet(
     layout: MainLayout,
     onOpenItem: (MainItem) -> Unit,
-    onAddItem: (MainItem) -> Unit,
     onAddAndEdit: (MainItem) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -97,38 +89,19 @@ internal fun MainSearchSheet(
     val query = settingsSearch.query
     val trimmed = query.trim()
 
-    // Prepare localized lookup texts for MainItems so both EN and RU queries work regardless of UI language.
-    val mainEntries = remember(context) {
-        val enRes = runCatching {
-            val cfg = Configuration(context.resources.configuration).apply { setLocale(Locale.forLanguageTag("en")) }
-            context.createConfigurationContext(cfg).resources
-        }.getOrNull() ?: context.resources
-        val ruRes = runCatching {
-            val cfg = Configuration(context.resources.configuration).apply { setLocale(Locale.forLanguageTag("ru")) }
-            context.createConfigurationContext(cfg).resources
-        }.getOrNull() ?: context.resources
-
-        MainItem.entries
-            .filter(mainItemsOffered)
-            .map { item ->
-                val spec = item.spec()
-                val title = context.getString(spec.title)
-                val desc = context.getString(spec.desc)
-                val haystack = buildString {
-                    append(title.lowercase())
-                    append(' ')
-                    append(desc.lowercase())
-                    append(' ')
-                    append(enRes.getString(spec.title).lowercase())
-                    append(' ')
-                    append(enRes.getString(spec.desc).lowercase())
-                    append(' ')
-                    append(ruRes.getString(spec.title).lowercase())
-                    append(' ')
-                    append(ruRes.getString(spec.desc).lowercase())
-                }
-                MainSearchItemEntry(item = item, spec = spec, title = title, desc = desc, haystack = haystack)
-            }
+    val resources = LocalResources.current
+    val mainEntries = remember(settingsSearch, resources) {
+        val english = settingsSearch.strings("en")
+        val russian = settingsSearch.strings("ru")
+        MainItem.entries.filter(mainItemsOffered).map { item ->
+            val spec = item.spec()
+            val title = resources.getString(spec.title)
+            val desc = resources.getString(spec.desc)
+            val haystack = listOf(
+                title, desc, english(spec.title), english(spec.desc), russian(spec.title), russian(spec.desc),
+            ).joinToString(" ").lowercase()
+            MainSearchItemEntry(item, spec, title, desc, haystack)
+        }
     }
 
     val visibleMainEntries = remember(mainEntries, layout) {
@@ -158,7 +131,8 @@ internal fun MainSearchSheet(
         }
     }
 
-    val settingsResults = settingsSearch.results
+    // The settings index runs in the background. Never offer a row for the previous query.
+    val settingsResults = settingsSearch.results?.takeIf { it.query == query }
     val settingsRows = remember(settingsResults, trimmed) {
         val groups = settingsResults?.groups.orEmpty()
         if (trimmed.isEmpty()) {
@@ -214,13 +188,14 @@ internal fun MainSearchSheet(
             Spacer(Modifier.height(8.dp))
 
             LazyColumn(
+                state = settingsSearch.listFor(query),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (trimmed.isNotEmpty() && !hasAnyResults) {
+                if (settingsResults != null && trimmed.isNotEmpty() && !hasAnyResults) {
                     item(key = "empty") {
                         Text(
                             text = stringResource(R.string.main_search_empty, trimmed),
@@ -270,7 +245,7 @@ internal fun MainSearchSheet(
                                     onDismiss()
                                     onOpenItem(entry.item)
                                 } else {
-                                    onAddItem(entry.item)
+                                    onAddAndEdit(entry.item)
                                 }
                             },
                             onLongClick = if (!onScreen) {
@@ -279,7 +254,7 @@ internal fun MainSearchSheet(
                                     onAddAndEdit(entry.item)
                                 }
                             } else null,
-                            onAddClick = { onAddItem(entry.item) },
+                            onAddClick = { onAddAndEdit(entry.item) },
                         )
                     }
                 }
@@ -301,7 +276,7 @@ internal fun MainSearchSheet(
                     }
 
                     items(settingsRows, key = { "setting:${it.id}" }) { row ->
-                        MainSearchSettingRow(row = row) {
+                        SettingsSearchResult(row = row) {
                             pendingSettingId = row.id
                             settingsSearch.open(row.id)
                         }
@@ -407,68 +382,5 @@ private fun MainSearchBlockRow(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MainSearchSettingRow(
-    row: SettingsSearchRow,
-    onClick: () -> Unit,
-) {
-    val shape = MaterialTheme.shapes.medium
-    val mark = SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-    Surface(
-        onClick = onClick,
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp),
-    ) {
-        ListItem(
-            overlineContent = {
-                Text(
-                    text = buildAnnotatedString {
-                        append(highlightText(row.trail, row.trailMarks, mark))
-                        if (row.matched != null) {
-                            append(" · ")
-                            append(highlightText(row.matched, row.matchedMarks, mark))
-                        }
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            supportingContent = {
-                Text(
-                    text = highlightText(row.summary, row.summaryMarks, mark),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            leadingContent = {
-                Icon(
-                    imageVector = row.icon,
-                    contentDescription = null,
-                    tint = if (row.unavailable) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary,
-                )
-            },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            headlineContent = {
-                Text(
-                    text = highlightText(row.title, row.titleMarks, mark),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-        )
-    }
-}
-
-private fun highlightText(text: String, marks: List<IntRange>, style: SpanStyle): AnnotatedString = buildAnnotatedString {
-    append(text)
-    for (range in marks) {
-        addStyle(style, range.first.coerceIn(0, text.length), (range.last + 1).coerceIn(0, text.length))
     }
 }

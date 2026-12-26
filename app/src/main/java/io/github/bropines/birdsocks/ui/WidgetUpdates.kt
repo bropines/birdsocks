@@ -1,6 +1,8 @@
 package io.github.bropines.birdsocks.ui
 
+import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
@@ -31,6 +33,26 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** The host can delete an instance between getAppWidgetIds and Glance validating its ID. */
+internal fun <T> resolveWidgetIds(ids: IntArray, resolve: (Int) -> T): List<T> = buildList {
+    for (id in ids) {
+        try {
+            add(resolve(id))
+        } catch (_: IllegalArgumentException) {
+            // Glance rejects an ID whose AppWidgetProviderInfo has already gone away.
+        }
+    }
+}
+
+internal fun widgetListenAddress(context: Context): String = appliedWidgetAddress(
+    GlobalSettings.getSocksAddress(context),
+    GlobalSettings.isSocksLanShared(context),
+    GlobalSettings.getSocksUser(context).isNotEmpty() && GlobalSettings.getSocksPass(context).isNotEmpty(),
+    NetbirdState.daemon.value,
+    NetbirdState.startup.value,
+    NetbirdState.socksCredentialsChanged.value,
+)
+
 /**
  * Keeps the home-screen widgets in step with the app — the only code that writes their state.
  *
@@ -58,8 +80,25 @@ object WidgetUpdates {
     // Guarded by [lock]. Empty after a process start, so the first pass repaints every instance.
     private val painted = HashMap<Int, String>()
 
-    @Volatile
+    // Guarded by lock.
     private var cachedProfiles: List<NbProfile> = emptyList()
+
+    /** A mutation may race an ongoing ListProfiles call. Invalidate after that pass, even if
+     * the daemon was stopped in the meantime, so deleted profiles never return on a cold start. */
+    internal fun profilesChanged(context: Context) {
+        val app = context.applicationContext
+        scope.launch {
+            lock.withLock {
+                cachedProfiles = emptyList()
+                app.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
+                    .edit().remove(KEY_CACHED_PROFILES).apply()
+            }
+            request(app)
+        }
+    }
+
+    internal fun hasCachedProfile(context: Context, name: String): Boolean =
+        knownWidgetAccount(name, loadCachedProfiles(context))
 
     private fun saveCachedProfiles(context: Context, profiles: List<NbProfile>) {
         val raw = profiles.map { it.name }.filter { it.isNotBlank() }.distinct().joinToString("\n")
@@ -98,7 +137,7 @@ object WidgetUpdates {
                     s?.fullStatus?.localPeerState,
                     s?.fullStatus?.managementState?.connected,
                     s?.fullStatus?.signalState?.connected,
-                    s?.fullStatus?.peers?.map { Triple(it.pubKey, it.connected, it.relayed) }
+                    s?.fullStatus?.peers?.map { widgetPeerRow(it) to it.networks }
                 )
             }
                 .distinctUntilChanged()
@@ -106,6 +145,8 @@ object WidgetUpdates {
                 .collect { request(app) }
         }
         scope.launch { RouteState.snapshot.collect { request(app) } }
+        scope.launch { NetbirdState.socksCredentialsChanged.collect { request(app) } }
+        scope.launch { NetbirdState.startup.collect { request(app) } }
         // The app's own language, picked in Settings, and SOCKS5 proxy settings.
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when {
@@ -134,6 +175,8 @@ object WidgetUpdates {
             if (reread.getAndSet(false) || rereadNetworks) RouteState.refresh()
             try {
                 pass(context.applicationContext, forced)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "widget refresh failed", e)
             }
@@ -191,15 +234,21 @@ object WidgetUpdates {
 
     private suspend fun pass(context: Context, force: Boolean) {
         val manager = GlanceAppWidgetManager(context)
-        val serviceIds = manager.getGlanceIds(ServiceToggleWidget::class.java)
-        val exitIds = manager.getGlanceIds(ExitNodeWidget::class.java)
-        val proxyIds = manager.getGlanceIds(ProxyInfoWidget::class.java)
-        val pulseIds = manager.getGlanceIds(MeshPulseWidget::class.java)
-        val accountIds = manager.getGlanceIds(AccountSwitcherWidget::class.java)
-        val pinnedIds = manager.getGlanceIds(PinnedPeersWidget::class.java)
-        if (serviceIds.isEmpty() && exitIds.isEmpty() && proxyIds.isEmpty() &&
-            pulseIds.isEmpty() && accountIds.isEmpty() && pinnedIds.isEmpty()
-        ) return
+        // Android knows the currently bound receivers even after an APK upgrade. Glance's
+        // persisted widget-class mapping can still contain only the old providers.
+        val system = AppWidgetManager.getInstance(context)
+        fun instances(receiver: Class<out BirdSocksWidgetReceiver>): List<GlanceId> =
+            resolveWidgetIds(system.getAppWidgetIds(ComponentName(context, receiver)), manager::getGlanceIdBy)
+
+        val serviceIds = instances(ServiceToggleWidgetReceiver::class.java)
+        val exitIds = instances(ExitNodeWidgetReceiver::class.java)
+        val proxyIds = instances(ProxyInfoWidgetReceiver::class.java)
+        val pulseIds = instances(MeshPulseWidgetReceiver::class.java)
+        val accountIds = instances(AccountSwitcherWidgetReceiver::class.java)
+        val pinnedIds = instances(PinnedPeersWidgetReceiver::class.java)
+        val bound = listOf(serviceIds, exitIds, proxyIds, pulseIds, accountIds, pinnedIds)
+        painted.keys.retainAll(bound.flatten().mapTo(mutableSetOf(), manager::getAppWidgetId))
+        if (bound.all { it.isEmpty() }) return
 
         val res = wrapContextWithLocale(context)
         val locale = res.resources.configuration.locales[0].toLanguageTag()
@@ -225,6 +274,14 @@ object WidgetUpdates {
                 on = on,
                 status = widgetStatus,
                 statusText = res.getString(statusRes(widgetStatus, TunVpnService.running.value, context)),
+                shortStatus = when (widgetStatus) {
+                    WidgetStatus.CONNECTED -> res.getString(R.string.nb_on)
+                    WidgetStatus.STOPPED -> res.getString(R.string.nb_off)
+                    WidgetStatus.NEEDS_LOGIN -> res.getString(R.string.nb_events_cat_auth)
+                    WidgetStatus.OFFLINE -> res.getString(R.string.nb_status_offline)
+                    WidgetStatus.IDLE -> "—"
+                    else -> "•••"
+                },
                 name = local?.fqdn?.substringBefore('.')?.takeIf { it.isNotEmpty() } ?: profile,
                 exitLabel = exitLabel,
                 address = if (widgetStatus == WidgetStatus.CONNECTED) local?.address.orEmpty() else "",
@@ -268,7 +325,7 @@ object WidgetUpdates {
             val widgetStatus = widgetStatus(daemon, state, NetbirdState.network.value)
             val on = daemon == NetbirdState.Daemon.Starting || daemon == NetbirdState.Daemon.Running
             val statusText = res.getString(statusRes(widgetStatus, TunVpnService.running.value, context))
-            val listenAddress = GlobalSettings.getSocksAddress(context)
+            val listenAddress = widgetListenAddress(context)
             val lanIp = if (GlobalSettings.isSocksLanShared(context)) NetAddr.lanIpv4() else null
             val widget = ProxyInfoWidget()
             proxyIds.forEach { id ->
@@ -289,9 +346,11 @@ object WidgetUpdates {
                     ),
                     ip = ip,
                     port = port,
-                    address = if (available) "$ip:$port" else "",
+                    address = if (available) "${copyUriHost(ip)}:$port" else "",
                     available = available,
-                    unavailableText = res.getString(R.string.widget_proxy_lan_unavailable),
+                    unavailableText = res.getString(
+                        if (listenAddress.isEmpty()) R.string.settings_note_restart else R.string.widget_proxy_lan_unavailable
+                    ),
                     copyIpLabel = res.getString(R.string.widget_proxy_copy_ip),
                     copyPortLabel = res.getString(R.string.widget_proxy_copy_port),
                     copyAllLabel = res.getString(R.string.widget_proxy_copy_all),
@@ -414,17 +473,27 @@ object WidgetUpdates {
         val key = manager.getAppWidgetId(id)
         val shown = painted[key]
         if (!force && shown == encoded) return
-        var repaint = force || shown == null
-        updateAppWidgetState(context, WidgetStateDef, id) { prefs: Preferences ->
-            // Handing back the same preferences writes nothing.
-            if (prefs[WidgetStateKeys.MODEL] == encoded) prefs
-            else {
-                repaint = true
-                prefs.toMutablePreferences().apply { this[WidgetStateKeys.MODEL] = encoded }
+        try {
+            var repaint = force || shown == null
+            updateAppWidgetState(context, WidgetStateDef, id) { prefs: Preferences ->
+                // Handing back the same preferences writes nothing.
+                if (prefs[WidgetStateKeys.MODEL] == encoded) prefs
+                else {
+                    repaint = true
+                    prefs.toMutablePreferences().apply { this[WidgetStateKeys.MODEL] = encoded }
+                }
+            }
+            if (repaint) widget.update(context, id)
+            painted[key] = encoded
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A removal during delivery must not prevent the remaining receivers from updating.
+            painted.remove(key)
+            if (AppWidgetManager.getInstance(context).getAppWidgetInfo(key) != null) {
+                Log.w(TAG, "Widget update failed for ${widget.javaClass.simpleName}", e)
             }
         }
-        if (repaint) widget.update(context, id)
-        painted[key] = encoded
     }
 
     private fun statusRes(status: WidgetStatus, vpn: Boolean, context: Context): Int = when (status) {

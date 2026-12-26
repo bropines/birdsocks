@@ -237,7 +237,7 @@ class SettingsCatalogTest {
     // ─── Where an entry is now ───────────────────────────────────────────────────────────
 
     private val everything = SettingsFacts { true }
-    private val freshInstall = SettingsFacts { it == Need.STATIC_COLORS || it == Need.ANDROID_12 || it == Need.SELF_UPDATE }
+    private val freshInstall = SettingsFacts { it == Need.ANDROID_12 || it == Need.SELF_UPDATE }
 
     private fun place(id: String, facts: SettingsFacts = everything): SettingPlace? =
         SettingsCatalog.place(SettingsCatalog.byId(id)!!, facts)
@@ -295,8 +295,13 @@ class SettingsCatalogTest {
         // Not this build, not this Android: nothing to send the user to.
         assertNull(place("update_now", SettingsFacts { it != Need.SELF_UPDATE }))
         assertNull(place("dynamic_color", SettingsFacts { false }))
-        // Without Material You the palette is always there.
-        assertEquals(0, place("palette", SettingsFacts { it == Need.STATIC_COLORS })!!.reason)
+        // The palette picker itself now offers dynamic colors next to the fixed presets.
+        for (dynamicSupported in listOf(false, true)) {
+            val palette = place("palette", SettingsFacts { dynamicSupported && it == Need.ANDROID_12 })!!
+            assertEquals(0, palette.reason)
+            assertEquals(R.string.settings_palette_title, palette.anchor)
+        }
+        assertEquals(listOf("settings_cat_appearance", "widget_scale_section"), trail(place("widget_scale")!!))
     }
 
     // ─── What was found before ───────────────────────────────────────────────────────────

@@ -16,7 +16,7 @@
     <string name="widget_exit_format">Exit: %1$s</string>
     <string name="widget_exit_direct">Direct</string>
     <string name="widget_exit_none">No exit nodes in this network</string>
-    <string name="widget_exit_stopped">Start BirdSocks to choose an exit node</string>
+    <string name="widget_exit_stopped">Start BirdSocks</string>
     <string name="widget_offline">not connected</string>
     <string name="widget_toast_exit_off">Exit node turned off</string>
     <string name="widget_toast_exit_on">Exit through %1$s</string>

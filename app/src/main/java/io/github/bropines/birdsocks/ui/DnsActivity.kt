@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.ExpandLess
@@ -468,9 +467,7 @@ private fun DnsContent(onBack: () -> Unit) {
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    IconButton(onClick = { clipboard.copyText(scope, proxyAddress) }) {
-                                        Icon(Icons.Default.ContentCopy, stringResource(R.string.action_copy), modifier = Modifier.size(18.dp))
-                                    }
+                                    CopyIconButton(stringResource(R.string.action_copy), { clipboard.copyText(scope, proxyAddress) })
                                     TestButton(busy = proxyTesting, onClick = ::testProxy)
                                 }
                                 HelpText(stringResource(R.string.dns_proxy_test_desc))
@@ -518,9 +515,7 @@ private fun DnsContent(onBack: () -> Unit) {
                             if (fqdn.isNotEmpty()) {
                                 InfoRow(stringResource(R.string.dns_device_name)) {
                                     Text(fqdn, fontFamily = FontFamily.Monospace, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                                    IconButton(onClick = { clipboard.copyText(scope, fqdn) }, modifier = Modifier.size(32.dp)) {
-                                        Icon(Icons.Default.ContentCopy, stringResource(R.string.action_copy), modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.outline)
-                                    }
+                                    CopyIconButton(stringResource(R.string.action_copy), { clipboard.copyText(scope, fqdn) })
                                 }
                                 fqdn.substringAfter('.', "").takeIf { it.isNotEmpty() }?.let { domain ->
                                     InfoRow(stringResource(R.string.dns_domain)) { Text(domain, fontFamily = FontFamily.Monospace, fontSize = 13.sp) }
@@ -854,9 +849,7 @@ private fun NameserverGroup(
                         Text(server, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
                         results[key]?.let { DnsResultLine(it) }
                     }
-                    IconButton(onClick = { onCopy(splitServer(server).first) }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.ContentCopy, stringResource(R.string.action_copy), modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.outline)
-                    }
+                    CopyIconButton(stringResource(R.string.action_copy), { onCopy(splitServer(server).first) })
                     IconButton(onClick = { onTest(key, server, name) }, enabled = key !in testing, modifier = Modifier.size(32.dp)) {
                         if (key in testing) ButtonBusyIndicator(16.dp)
                         else Icon(Icons.Default.PlayArrow, stringResource(R.string.dns_cd_test_server), tint = MaterialTheme.colorScheme.primary)

@@ -191,7 +191,7 @@ internal fun SettingsSearchResults(state: SettingsSearchState, modifier: Modifie
 
 /** One result: where it lives, what it is called, one line of what it does. The whole of it is one button. */
 @Composable
-private fun SettingsSearchResult(row: SettingsSearchRow, onClick: () -> Unit) {
+internal fun SettingsSearchResult(row: SettingsSearchRow, onClick: () -> Unit) {
     val shape = MaterialTheme.shapes.medium
     val source = remember { MutableInteractionSource() }
     val mark = SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)

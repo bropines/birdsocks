@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_confirm_account">Start BirdSocks and switch to %1$s? The previous profile may connect briefly during startup.</string>
+    <string name="widget_data_changed">Widget data changed. Try again after the widget refreshes.</string>
+</resources>

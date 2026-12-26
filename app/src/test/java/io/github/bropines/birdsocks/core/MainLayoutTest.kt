@@ -150,6 +150,25 @@ class MainLayoutTest {
     }
 
     @Test
+    fun spacerSlotsAreOfferedOneByOneAndSurviveReorderAndRestore() {
+        var layout = MainLayout.DEFAULT
+        val spacers = MainItem.entries.filter { it.isSpacer }
+        assertEquals(8, spacers.size)
+        for (spacer in spacers) {
+            assertEquals(listOf(spacer), layout.addable(everything).filter { it.isSpacer })
+            layout = layout.add(spacer)
+        }
+        assertFalse(layout.addable(everything).any { it.isSpacer })
+        val moved = layout.move(SPACER_8, SPACER).remove(SPACER_3)
+        val restored = MainLayout.decode(moved.encode())!!
+        assertEquals(moved, restored)
+        assertEquals(listOf(SPACER_3), restored.addable(everything).filter { it.isSpacer })
+        assertEquals(listOf(SPACER_8, SPACER, SPACER_2), ids(restored).filter { it.isSpacer }.take(3))
+        val rows = MainLayout.rows(restored.items, columns = 4)
+        assertEquals(7, rows.count { it.singleOrNull()?.item?.isSpacer == true })
+    }
+
+    @Test
     fun aNewBlockJoinsTheBlocks() {
         val layout = MainLayout.DEFAULT.add(PROXY)
         assertEquals(listOf(STATUS, EXIT_NODE, PROXY, PEERS), ids(layout).take(4))
@@ -177,6 +196,7 @@ class MainLayoutTest {
         assertEquals(listOf(PEERS, STATUS, VPN, DNS, SETTINGS), ids(layout.step(PEERS, -1, noVpn)))
         assertSame(layout, layout.step(STATUS, -1, noVpn))
         assertSame(layout, layout.step(SETTINGS, +1, noVpn))
+        assertSame(layout, layout.step(VPN, +1, noVpn))
     }
 
     @Test

@@ -215,9 +215,9 @@ internal fun AppearanceSection(a: Appearance) {
         Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.settings_lang_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
-        LanguagePicker()
+        LanguagePicker(Modifier.settingAnchor(stringResource(R.string.settings_lang_title), outset = 6.dp))
 
-        var currentScale by remember { mutableStateOf(GlobalSettings.getUiScale(context)) }
+        var currentScale by remember { mutableIntStateOf(GlobalSettings.getUiScale(context)) }
         Spacer(Modifier.height(12.dp))
         Column(Modifier.settingAnchor(stringResource(R.string.settings_ui_scale_title), outset = 6.dp)) {
             Text(stringResource(R.string.settings_ui_scale_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)

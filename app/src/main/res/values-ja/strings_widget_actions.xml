@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_confirm_account">BirdSocks を起動して %1$s に切り替えますか？起動時に以前のプロファイルで一時的に接続されることがあります。</string>
+    <string name="widget_data_changed">データが変更されました。ウィジェットの更新後にもう一度お試しください。</string>
+</resources>

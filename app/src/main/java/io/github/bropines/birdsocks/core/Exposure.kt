@@ -20,18 +20,30 @@ object Exposure {
         val settingsSection: String = "",
     )
 
-    fun read(context: Context): List<Item> {
-        val lanShared = GlobalSettings.isSocksLanShared(context)
-        val socksUser = GlobalSettings.getSocksUser(context)
-        val socksPass = GlobalSettings.getSocksPass(context)
-        val socksAuth = socksUser.isNotEmpty() && socksPass.isNotEmpty()
-        val socksPort = GlobalSettings.getSocksPort(context)
-        val dnsOn = GlobalSettings.isDnsProxyEnabled(context)
-        val dnsAddr = GlobalSettings.getDnsProxyAddress(context)
-        val inbound = GlobalSettings.isInboundAccess(context)
-        val automation = Automation.isEnabled(context) && Automation.isTokenUsable(Automation.token(context))
-        val exposeState = ExposeFlow.state.value
-        val publishActive = exposeState is ExposeFlow.State.Live
+    /** Only non-secret facts passed to the daemon. Preferences can change before restart. */
+    data class Startup(
+        val socksAddress: String,
+        val socksAuth: Boolean,
+        val inbound: Boolean,
+        val dnsAddress: String,
+        val upstream: String,
+        val noFallback: Boolean,
+        val keepOrder: Boolean,
+    )
+
+    fun read(context: Context): List<Item> = surfaces(
+        NetbirdState.startup.value,
+        Automation.isEnabled(context) && Automation.isTokenUsable(Automation.token(context)),
+        (ExposeFlow.state.value as? ExposeFlow.State.Live)?.ready?.serviceUrl,
+    )
+
+    internal fun surfaces(startup: Startup?, automation: Boolean, publishedUrl: String?): List<Item> {
+        val lanShared = startup != null && NetAddr.isWildcard(startup.socksAddress)
+        val socksAuth = startup?.socksAuth == true
+        val dnsAddr = startup?.dnsAddress.orEmpty()
+        val dnsOn = dnsAddr.isNotBlank()
+        val inbound = startup?.inbound == true
+        val publishActive = publishedUrl != null
 
         return listOf(
             Item(
@@ -39,7 +51,7 @@ object Exposure {
                 scope = Scope.INTERNET,
                 active = publishActive,
                 label = "Publish (reverse proxy)",
-                detail = if (publishActive) (exposeState as ExposeFlow.State.Live).ready.serviceUrl else "No port exposed",
+                detail = publishedUrl ?: "No port exposed",
                 authenticated = false,
                 settingsSection = "",
             ),
@@ -57,16 +69,21 @@ object Exposure {
                 scope = Scope.LAN,
                 active = lanShared,
                 label = "SOCKS5 on LAN",
-                detail = if (lanShared) "0.0.0.0:$socksPort" + if (socksAuth) " (authenticated)" else " (NO PASSWORD)" else "Loopback only",
+                detail = when {
+                    startup == null -> "Off"
+                    !lanShared -> "Loopback only"
+                    socksAuth -> "${startup.socksAddress} (authenticated)"
+                    else -> "${startup.socksAddress} (NO PASSWORD)"
+                },
                 authenticated = socksAuth,
                 settingsSection = "proxies",
             ),
             Item(
                 id = "socks_local",
                 scope = Scope.DEVICE,
-                active = true,
+                active = startup != null,
                 label = "Local SOCKS5 proxy",
-                detail = "${GlobalSettings.getSocksAddress(context)}" + if (socksAuth) " (authenticated)" else "",
+                detail = startup?.let { NetAddr.dialable(it.socksAddress) + if (socksAuth) " (authenticated)" else "" } ?: "Off",
                 authenticated = socksAuth,
                 settingsSection = "proxies",
             ),

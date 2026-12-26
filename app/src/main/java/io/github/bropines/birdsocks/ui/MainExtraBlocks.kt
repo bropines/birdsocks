@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Shield
@@ -40,8 +39,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,22 +61,24 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.Exposure
+import io.github.bropines.birdsocks.core.ExposeFlow
+import io.github.bropines.birdsocks.core.NetbirdState
 import io.github.bropines.birdsocks.core.GlobalSettings
 
 /** Compact full-width card showing the local DNS proxy status, address, upstream summary, and copy button. */
@@ -87,25 +88,18 @@ internal fun DnsProxyBlock() {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
 
-    var enabled by remember { mutableStateOf(GlobalSettings.isDnsProxyEnabled(context)) }
-    var address by remember { mutableStateOf(GlobalSettings.getDnsProxyAddress(context)) }
-    var upstream by remember { mutableStateOf(GlobalSettings.getDnsUpstream(context)) }
-    var noFallback by remember { mutableStateOf(GlobalSettings.isDnsNoFallback(context)) }
-    var keepOrder by remember { mutableStateOf(GlobalSettings.isDnsKeepOrder(context)) }
-
-    fun refresh() {
-        enabled = GlobalSettings.isDnsProxyEnabled(context)
-        address = GlobalSettings.getDnsProxyAddress(context)
-        upstream = GlobalSettings.getDnsUpstream(context)
-        noFallback = GlobalSettings.isDnsNoFallback(context)
-        keepOrder = GlobalSettings.isDnsKeepOrder(context)
-    }
-
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
+    val startup by NetbirdState.startup.collectAsState()
+    val enabled = !startup?.dnsAddress.isNullOrBlank()
+    var configured by remember { mutableStateOf(GlobalSettings.getDnsProxyAddress(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { configured = GlobalSettings.getDnsProxyAddress(context) }
+    val address = startup?.dnsAddress?.takeIf { it.isNotBlank() } ?: configured
+    val upstream = startup?.upstream.orEmpty()
+    val noFallback = startup?.noFallback == true
+    val keepOrder = startup?.keepOrder == true
 
     val noFallbackLabel = stringResource(R.string.main_dns_proxy_no_fallback)
     val keepOrderLabel = stringResource(R.string.main_dns_proxy_keep_order)
-    val summary = remember(upstream, noFallback, keepOrder, noFallbackLabel, keepOrderLabel) {
+    val summary = if (!enabled) "" else remember(upstream, noFallback, keepOrder, noFallbackLabel, keepOrderLabel) {
         buildList {
             if (upstream.isNotBlank()) add(upstream)
             if (noFallback) add(noFallbackLabel)
@@ -114,7 +108,7 @@ internal fun DnsProxyBlock() {
     }
 
     val stateWord = stringResource(
-        if (enabled) R.string.main_status_state_on else R.string.main_status_state_off
+        if (enabled) R.string.main_dns_configured else R.string.main_status_state_off
     )
     val dotColor = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
     val copied = stringResource(R.string.settings_lan_copied, address)
@@ -168,19 +162,25 @@ internal fun DnsProxyBlock() {
                 }
             },
             trailingContent = {
-                IconButton(onClick = {
+                CopyIconButton(stringResource(R.string.main_proxy_copy_cd), {
                     clipboard.copyText(scope, address)
                     Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
-                }) {
-                    Icon(
-                        Icons.Default.ContentCopy,
-                        contentDescription = stringResource(R.string.main_proxy_copy_cd),
-                    )
-                }
+                })
             },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         )
     }
+}
+
+/** Follow both service restarts and publish changes while the screen stays open. */
+@Composable
+internal fun rememberExposure(): List<Exposure.Item> {
+    val context = LocalContext.current
+    val startup by NetbirdState.startup.collectAsState()
+    val publish by ExposeFlow.state.collectAsState()
+    var items by remember(startup, publish) { mutableStateOf(Exposure.read(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { items = Exposure.read(context) }
+    return items
 }
 
 /** Compact full-width security surface strip built from [Exposure.read]. */
@@ -188,11 +188,7 @@ internal fun DnsProxyBlock() {
 @Composable
 internal fun ExposureBlock() {
     val context = LocalContext.current
-    var items by remember { mutableStateOf(Exposure.read(context)) }
-
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        items = Exposure.read(context)
-    }
+    val items = rememberExposure()
 
     // Exclude always-on loopback SOCKS5 so the strip focuses on active exposure surfaces.
     val active = items.filter { it.active && it.id != "socks_local" }
@@ -320,7 +316,25 @@ private fun ExposureChip(
     }
 }
 
-/** Empty vertical spacer block; in edit mode shows a tappable pill and a bottom drag handle to resize smoothly. */
+/** A tap cycles presets. Once a drag starts, returning to the origin never turns it back into a tap. */
+internal class SpacerResizeGesture(
+    private val startDp: Int,
+    private val density: Float,
+    private val touchSlop: Float,
+) {
+    private var distance = 0f
+    var previewDp: Int? = null
+        private set
+
+    fun moveBy(dy: Float) {
+        distance += dy
+        if (previewDp == null && kotlin.math.abs(distance) <= touchSlop) return
+        previewDp = (startDp + distance / density).roundToInt()
+            .coerceIn(GlobalSettings.MAIN_SPACER_HEIGHT_MIN, GlobalSettings.MAIN_SPACER_HEIGHT_MAX)
+    }
+}
+
+/** In edit mode the hatched stripe previews the exact gap, with a separate resize handle. */
 @Composable
 internal fun SpacerBlock(
     heightDp: Int,
@@ -332,70 +346,59 @@ internal fun SpacerBlock(
         Spacer(Modifier.fillMaxWidth().height(heightDp.dp))
         return
     }
-    val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val currentHeight by rememberUpdatedState(heightDp)
     val currentOnHeightChange by rememberUpdatedState(onHeightChange)
-    var dragging by remember { mutableStateOf(false) }
-    var dragStartHeight by remember { mutableStateOf(heightDp) }
-    var dragAccumPx by remember { mutableFloatStateOf(0f) }
-
-    val shownHeight = if (dragging) {
-        (dragStartHeight + with(density) { dragAccumPx.toDp().value })
-            .roundToInt()
-            .coerceIn(GlobalSettings.MAIN_SPACER_HEIGHT_MIN, GlobalSettings.MAIN_SPACER_HEIGHT_MAX)
-    } else {
-        heightDp.coerceIn(GlobalSettings.MAIN_SPACER_HEIGHT_MIN, GlobalSettings.MAIN_SPACER_HEIGHT_MAX)
-    }
-
+    val currentOnCycleHeight by rememberUpdatedState(onCycleHeight)
+    var preview by remember { mutableStateOf<Int?>(null) }
+    val dragging = preview != null
+    val shownHeight = preview ?: heightDp
+    val label = stringResource(R.string.main_block_spacer_label, shownHeight)
     val colors = MaterialTheme.colorScheme
     val fillColor = if (dragging) colors.primaryContainer.copy(alpha = 0.24f) else colors.surfaceContainerHighest.copy(alpha = 0.25f)
     val hatchColor = if (dragging) colors.primary.copy(alpha = 0.24f) else colors.outlineVariant.copy(alpha = 0.35f)
     val borderColor = if (dragging) colors.primary else colors.outlineVariant.copy(alpha = 0.85f)
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(shownHeight.dp)
-            .drawBehind {
-                val radiusPx = minOf(12.dp.toPx(), size.height / 2f)
-                val corner = CornerRadius(radiusPx, radiusPx)
-                val rectPath = Path().apply {
-                    addRoundRect(RoundRect(Rect(Offset.Zero, size), corner))
-                }
-                drawRoundRect(color = fillColor, cornerRadius = corner)
-                clipPath(rectPath) {
-                    val step = 10.dp.toPx()
-                    val stroke = 1.dp.toPx()
-                    var x = -size.height
-                    while (x < size.width + size.height) {
-                        drawLine(
-                            color = hatchColor,
-                            start = Offset(x, size.height),
-                            end = Offset(x + size.height, 0f),
-                            strokeWidth = stroke,
-                        )
-                        x += step
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Spacer(
+            Modifier.fillMaxWidth()
+                .height(shownHeight.dp)
+                .drawBehind {
+                    val radiusPx = minOf(12.dp.toPx(), size.height / 2f)
+                    val corner = CornerRadius(radiusPx, radiusPx)
+                    val rectPath = Path().apply {
+                        addRoundRect(RoundRect(Rect(Offset.Zero, size), corner))
                     }
-                }
-                drawRoundRect(
-                    color = borderColor,
-                    cornerRadius = corner,
-                    style = Stroke(
-                        width = (if (dragging) 1.5.dp else 1.dp).toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
-                    ),
-                )
-                if (dragging) {
-                    val guideStroke = 1.5.dp.toPx()
-                    drawLine(colors.primary, Offset(radiusPx, 0f), Offset(size.width - radiusPx, 0f), guideStroke)
-                    drawLine(colors.primary, Offset(radiusPx, size.height), Offset(size.width - radiusPx, size.height), guideStroke)
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        // Floating M3 capsule centered on the spacer; zero layout height so the spacer
-        // keeps its exact WYSIWYG height down to 8 dp.
+                    drawRoundRect(color = fillColor, cornerRadius = corner)
+                    clipPath(rectPath) {
+                        val step = 10.dp.toPx()
+                        val stroke = 1.dp.toPx()
+                        var x = -size.height
+                        while (x < size.width + size.height) {
+                            drawLine(
+                                color = hatchColor,
+                                start = Offset(x, size.height),
+                                end = Offset(x + size.height, 0f),
+                                strokeWidth = stroke,
+                            )
+                            x += step
+                        }
+                    }
+                    drawRoundRect(
+                        color = borderColor,
+                        cornerRadius = corner,
+                        style = Stroke(
+                            width = (if (dragging) 1.5.dp else 1.dp).toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+                        ),
+                    )
+                    if (dragging) {
+                        val guideStroke = 1.5.dp.toPx()
+                        drawLine(colors.primary, Offset(radiusPx, 0f), Offset(size.width - radiusPx, 0f), guideStroke)
+                        drawLine(colors.primary, Offset(radiusPx, size.height), Offset(size.width - radiusPx, size.height), guideStroke)
+                    }
+                },
+        )
         Surface(
             shape = CircleShape,
             color = colors.surfaceContainerHigh,
@@ -404,10 +407,8 @@ internal fun SpacerBlock(
                 width = 1.dp,
                 color = if (dragging) colors.primary else colors.outlineVariant.copy(alpha = 0.75f),
             ),
-            modifier = Modifier.layout { measurable, constraints ->
-                val p = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity))
-                layout(p.width, 0) { p.placeRelative(0, -p.height / 2) }
-            },
+            // Keep the handle clear of the remove button, including at large font scales.
+            modifier = Modifier.padding(horizontal = EditBadgeTarget),
         ) {
             Row(
                 modifier = Modifier.padding(start = 10.dp, end = 3.dp, top = 2.dp, bottom = 2.dp),
@@ -422,6 +423,7 @@ internal fun SpacerBlock(
                 )
                 Text(
                     text = "$shownHeight dp",
+                    modifier = Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.labelMedium,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Medium,
@@ -434,44 +436,43 @@ internal fun SpacerBlock(
                     contentColor = if (dragging) colors.onPrimary else colors.onPrimaryContainer,
                     modifier = Modifier
                         .size(width = 34.dp, height = 24.dp)
+                        .semantics {
+                            contentDescription = label
+                            onClick { currentOnCycleHeight(); true }
+                        }
                         .pointerInput(Unit) {
                             awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val down = awaitFirstDown()
                                 down.consume()
-                                dragStartHeight = currentHeight
-                                dragAccumPx = 0f
-                                dragging = true
-                                var moved = false
-                                var lastSent = currentHeight
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
+                                val gesture = SpacerResizeGesture(currentHeight, density, viewConfiguration.touchSlop)
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.singleOrNull { it.id == down.id } ?: break
+                                        if (change.isConsumed || event.changes.size > 1) break
                                         change.consume()
-                                        break
-                                    }
-                                    val dy = change.position.y - change.previousPosition.y
-                                    dragAccumPx += dy
-                                    if (kotlin.math.abs(dragAccumPx) > viewConfiguration.touchSlop) moved = true
-                                    change.consume()
-                                    val next = (dragStartHeight + dragAccumPx / density.density)
-                                        .roundToInt()
-                                        .coerceIn(
-                                            GlobalSettings.MAIN_SPACER_HEIGHT_MIN,
-                                            GlobalSettings.MAIN_SPACER_HEIGHT_MAX,
-                                        )
-                                    if (next != lastSent) {
-                                        lastSent = next
-                                        if (next % 8 == 0) {
+                                        if (gesture.previewDp == null &&
+                                            kotlin.math.abs(change.position.x - down.position.x) > viewConfiguration.touchSlop
+                                        ) break
+                                        gesture.moveBy(change.position.y - change.previousPosition.y)
+                                        val next = gesture.previewDp
+                                        if (!change.pressed) {
+                                            if (next == null) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                currentOnCycleHeight()
+                                            } else if (next != currentHeight) {
+                                                // Save once on release. Cancelled gestures discard their preview.
+                                                currentOnHeightChange(next)
+                                            }
+                                            break
+                                        }
+                                        if (next != null && next != preview && next % 8 == 0) {
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         }
-                                        currentOnHeightChange(next)
+                                        preview = next
                                     }
-                                }
-                                dragging = false
-                                if (!moved) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onCycleHeight()
+                                } finally {
+                                    preview = null
                                 }
                             }
                         },

@@ -69,8 +69,6 @@ enum class Need(@param:StringRes val reason: Int = 0, val broughtBy: String? = n
     CONTROL_PROXY(R.string.search_need_control_proxy, "control_mode"),
     CONTROL_BYEDPI(R.string.search_need_control_byedpi, "control_mode"),
     AUTOMATION(R.string.search_need_automation, "automation_enable"),
-    /** The palette, which Material You's colours replace. */
-    STATIC_COLORS(R.string.search_need_static_colors, "dynamic_color"),
     /** Material You: Android 12 and later. */
     ANDROID_12,
     /** A build that updates itself from GitHub. */
@@ -149,8 +147,8 @@ object SettingsCatalog {
         row("theme_mode", SettingsPage.APPEARANCE, R.string.settings_theme_title, R.string.search_sum_theme, R.string.search_kw_theme_mode, look)
         row("language", SettingsPage.APPEARANCE, R.string.settings_lang_title, R.string.search_sum_language, R.string.search_kw_language, look, suggested = true)
         row("ui_scale", SettingsPage.APPEARANCE, R.string.settings_ui_scale_title, R.string.settings_ui_scale_desc, R.string.search_kw_ui_scale, look)
-        row("widget_scale", SettingsPage.APPEARANCE, R.string.widget_scale_title, R.string.widget_scale_desc, R.string.search_kw_widget_scale, R.string.widget_scale_title)
-        row("palette", SettingsPage.APPEARANCE, R.string.settings_palette_title, R.string.search_sum_palette, R.string.search_kw_palette, look, needs = Need.STATIC_COLORS)
+        row("widget_scale", SettingsPage.APPEARANCE, R.string.widget_scale_title, R.string.widget_scale_desc, R.string.search_kw_widget_scale, R.string.widget_scale_section)
+        row("palette", SettingsPage.APPEARANCE, R.string.settings_palette_title, R.string.search_sum_palette, R.string.search_kw_palette, look)
         row("dynamic_color", SettingsPage.APPEARANCE, R.string.settings_dynamic_color_title, R.string.settings_dynamic_color_desc, R.string.search_kw_dynamic_color, look, needs = Need.ANDROID_12)
         row("amoled", SettingsPage.APPEARANCE, R.string.settings_amoled_black_title, R.string.settings_amoled_black_desc, R.string.search_kw_amoled, look)
         row("main_layout", SettingsPage.APPEARANCE, R.string.settings_main_layout_title, R.string.settings_main_layout_desc, R.string.search_kw_main_layout, R.string.settings_main_screen)

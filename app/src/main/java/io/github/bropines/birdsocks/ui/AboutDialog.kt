@@ -59,13 +59,13 @@ fun AboutDialog(onDismiss: () -> Unit) {
         ) {
             Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(12.dp))
-            Text(context.getString(R.string.app_name), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             FilledTonalButton(
                 onClick = onDismiss,
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 modifier = Modifier.heightIn(min = 36.dp).height(36.dp)
-            ) { Text(context.getString(R.string.action_close)) }
+            ) { Text(stringResource(R.string.action_close)) }
         }
         SheetScrollBody(
             modifier = Modifier.weight(1f, fill = false),
@@ -78,8 +78,8 @@ fun AboutDialog(onDismiss: () -> Unit) {
                         AppIconImage(remember { AppIcons.current(context) }, 56.dp)
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text(context.getString(R.string.about_version, "${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH})"), style = MaterialTheme.typography.bodyMedium)
-                            Text(context.getString(R.string.about_core_version, core), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.about_version, "${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH})"), style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.about_core_version, core), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     // A copy a store keeps up to date has no GitHub check to offer.
@@ -91,12 +91,12 @@ fun AboutDialog(onDismiss: () -> Unit) {
             }
 
             ButtonPair(
-                Triple(context.getString(R.string.about_whats_new), Icons.Default.NewReleases) { showChangelog = true },
-                Triple(context.getString(R.string.about_releases), Icons.AutoMirrored.Filled.OpenInNew) { openUrl(context, Updater.RELEASES_URL) }
+                Triple(stringResource(R.string.about_whats_new), Icons.Default.NewReleases) { showChangelog = true },
+                Triple(stringResource(R.string.about_releases), Icons.AutoMirrored.Filled.OpenInNew) { openUrl(context, Updater.RELEASES_URL) }
             )
             ButtonPair(
-                Triple(context.getString(R.string.nb_about_source), Icons.Default.Code) { openUrl(context, Updater.REPO_URL) },
-                Triple(context.getString(R.string.about_docs), Icons.AutoMirrored.Filled.MenuBook) { openUrl(context, "https://docs.netbird.io/") }
+                Triple(stringResource(R.string.nb_about_source), Icons.Default.Code) { openUrl(context, Updater.REPO_URL) },
+                Triple(stringResource(R.string.about_docs), Icons.AutoMirrored.Filled.MenuBook) { openUrl(context, "https://docs.netbird.io/") }
             )
 
             Credits()
@@ -114,7 +114,7 @@ fun AboutDialog(onDismiss: () -> Unit) {
                 ) {
                     AboutTileIcon(Icons.Default.Favorite)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(context.getString(R.string.about_support), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.about_support), style = MaterialTheme.typography.titleSmall)
                         Text("boosty.to/pinus", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
@@ -133,11 +133,11 @@ fun AboutDialog(onDismiss: () -> Unit) {
                 ) {
                     AboutTileIcon(Icons.Default.Gavel)
                     Spacer(Modifier.width(12.dp))
-                    Text(context.getString(R.string.nb_about_licenses), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.nb_about_licenses), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text(context.getString(R.string.about_license_line), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.about_license_line), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         SheetFooterSpacer()
     }

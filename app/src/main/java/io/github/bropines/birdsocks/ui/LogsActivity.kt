@@ -565,12 +565,7 @@ internal fun LogsScreen(onBack: () -> Unit, initialCategory: String = "ALL", exp
                         title = stringResource(R.string.logs_title),
                         onBack = onBack,
                         actions = {
-                            IconButton(onClick = { action = ExportAction.COPY }) {
-                                PopSwap(copiedAck, label = "logsCopyAck") { done ->
-                                    if (done) Icon(Icons.Default.Check, stringResource(R.string.logs_copied), tint = MaterialTheme.colorScheme.primary)
-                                    else Icon(Icons.Default.ContentCopy, stringResource(R.string.action_copy))
-                                }
-                            }
+                            CopyIconButton(if (copiedAck) stringResource(R.string.logs_copied) else stringResource(R.string.action_copy), { action = ExportAction.COPY }, copied = copiedAck)
                             IconButton(onClick = { action = ExportAction.SAVE }) {
                                 Icon(Icons.Default.Save, stringResource(R.string.action_save))
                             }

@@ -188,7 +188,6 @@ internal fun WidgetScaleSettingsCard() {
                     onClick = {
                         scalePct = GlobalSettings.WIDGET_SCALE_DEFAULT
                         GlobalSettings.setWidgetScale(context, scalePct)
-                        WidgetUpdates.request(context, force = true)
                     },
                     enabled = scalePct != GlobalSettings.WIDGET_SCALE_DEFAULT,
                 ) {
@@ -201,13 +200,11 @@ internal fun WidgetScaleSettingsCard() {
                 onValueChange = { raw ->
                     val snapped = ((raw / 5f).roundToInt() * 5)
                         .coerceIn(GlobalSettings.WIDGET_SCALE_MIN, GlobalSettings.WIDGET_SCALE_MAX)
-                    if (snapped != scalePct) {
-                        scalePct = snapped
-                        GlobalSettings.setWidgetScale(context, snapped)
-                    }
+                    scalePct = snapped
                 },
                 onValueChangeFinished = {
-                    WidgetUpdates.request(context, force = true)
+                    // WidgetUpdates watches this preference. Publish only the settled size.
+                    GlobalSettings.setWidgetScale(context, scalePct)
                 },
                 valueRange = GlobalSettings.WIDGET_SCALE_MIN.toFloat()..GlobalSettings.WIDGET_SCALE_MAX.toFloat(),
                 steps = 8,

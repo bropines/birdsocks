@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import io.github.bropines.birdsocks.R
@@ -105,7 +106,6 @@ internal class StoredSettingsFacts(private val context: Context) : SettingsFacts
             Need.TUN_SOCKS -> vpnTabEngine(engine, GlobalSettings.getString(context, VPN_TAB_ENGINE, "")) ==
                 GlobalSettings.TUN_ENGINE_SOCKS
             Need.AUTOMATION -> Automation.isEnabled(context)
-            Need.STATIC_COLORS -> Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !GlobalSettings.isDynamicColorEnabled(context)
             Need.ANDROID_12 -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             Need.SELF_UPDATE -> UpdateChannel.selfUpdate(context)
         }
@@ -207,7 +207,7 @@ class SettingsSearchState internal constructor(
     private fun history(): List<Pair<String, Int>> =
         SettingsSearchHistory.parse(GlobalSettings.getString(context, SettingsSearchHistory.KEY, ""))
 
-    private fun strings(tag: String): Strings {
+    internal fun strings(tag: String): Strings {
         val config = Configuration(context.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }
         // A renderer that cannot make such a context searches in the interface's language alone.
         val resources = runCatching { context.createConfigurationContext(config).resources }.getOrNull() ?: context.resources
@@ -303,9 +303,9 @@ fun rememberSettingsSearch(initialQuery: String?, open: (String) -> Unit): Setti
     val context = LocalContext.current
     val inspected = LocalInspectionMode.current
     val typed = rememberSaveable { mutableStateOf(initialQuery ?: "") }
-    val state = remember(context) {
+    val state = remember(context, LocalConfiguration.current) {
         // A renderer has no stored settings to ask: its sections are those of a fresh install.
-        val facts = if (inspected) SettingsFacts { it == Need.STATIC_COLORS || it == Need.ANDROID_12 } else StoredSettingsFacts(context)
+        val facts = if (inspected) SettingsFacts { it == Need.ANDROID_12 } else StoredSettingsFacts(context)
         SettingsSearchState(context, facts, typed)
     }
     SideEffect { state.onOpen = open }

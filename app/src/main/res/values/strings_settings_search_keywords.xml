@@ -30,7 +30,7 @@
     <string name="search_kw_about">version, update, license, credits, changelog, what\'s new</string>
 
     <!-- Appearance & language -->
-    <string name="search_kw_theme_mode">dark mode, light mode, night mode, dark theme, follow system</string>
+    <string name="search_kw_theme_mode">dark mode, light mode, night mode, dark theme, follow system, high contrast</string>
     <string name="search_kw_language">locale, english, russian, translation, interface language</string>
     <string name="search_kw_palette">accent, colors, colours, color scheme, preset, tokyo night</string>
     <string name="search_kw_dynamic_color">material you, monet, wallpaper colors, android 12</string>

@@ -57,18 +57,64 @@ fun rememberAccounts(key: Any?): State<List<Account>> {
     return accounts
 }
 
+internal const val EXTRA_WIDGET_ACCOUNT = "widget_account"
+
+/** MainActivity is exported. A launcher extra can ask to show this prompt, never start the daemon. */
+@Composable
+internal fun WidgetAccountConfirmation(name: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val daemon by NetbirdState.daemon.collectAsState()
+    val known = remember(name) { WidgetUpdates.hasCachedProfile(context, name) }
+    if (!known || daemon != NetbirdState.Daemon.Stopped) {
+        LaunchedEffect(name) {
+            val reason = if (known) R.string.widget_accounts_switch_open_app else R.string.widget_data_changed
+            Toast.makeText(context, reason, Toast.LENGTH_SHORT).show()
+            WidgetUpdates.request(context, force = true)
+            onDismiss()
+        }
+        return
+    }
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.widget_accounts_title)) },
+        text = { Text(stringResource(R.string.widget_confirm_account, name)) },
+        confirmButton = {
+            Button(onClick = {
+                onDismiss()
+                switchAccount(context, name, fromWidget = true)
+            }) { Text(stringResource(R.string.main_status_action_start)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
 /**
  * Makes [name] the active account, in the app's scope: the status card shows
  * the reconnect, and a profile not signed in yet its sign-in card. [add]
  * creates it first; a new account with its [server] signs in right after the
  * switch instead of connecting. The account sheet and invite links use it.
  */
-fun switchAccount(context: Context, name: String, add: Boolean = false, server: String? = null, setupKey: String? = null) {
+fun switchAccount(
+    context: Context, name: String, add: Boolean = false, server: String? = null, setupKey: String? = null,
+    fromWidget: Boolean = false,
+) {
     val app = context.applicationContext
     BirdSocksApp.scope.launch {
         runCatching {
+            if (fromWidget) {
+                check(NetbirdState.daemon.value == NetbirdState.Daemon.Stopped && WidgetUpdates.hasCachedProfile(app, name)) {
+                    app.getString(R.string.widget_data_changed)
+                }
+            }
             if (!NetbirdService.awaitRunning(app)) error(app.getString(R.string.nb_error_not_running))
-            if (add) Netbird.addProfile(name)
+            if (fromWidget && !knownWidgetAccount(name, Netbird.profiles())) {
+                WidgetUpdates.profilesChanged(app)
+                error(app.getString(R.string.widget_data_changed))
+            }
+            if (add) {
+                Netbird.addProfile(name)
+                WidgetUpdates.profilesChanged(app)
+            }
             Netbird.switchProfile(name, connect = server == null)
             if (server != null) LoginFlow.start(app, server, setupKey, name)
         }.onFailure { Toast.makeText(app, it.message, Toast.LENGTH_LONG).show() }
@@ -216,6 +262,7 @@ fun AccountSheet(onDismiss: () -> Unit) {
             renaming = null
             act {
                 Netbird.renameProfile(a.profile.name, name)
+                WidgetUpdates.profilesChanged(context)
                 GlobalSettings.renameProfileKeys(context, a.profile.name, name)
                 if (NetbirdState.profile.value == a.profile.name) NetbirdState.profileFlow.value = name
             }
@@ -232,7 +279,11 @@ fun AccountSheet(onDismiss: () -> Unit) {
                 Button(
                     onClick = {
                         removing = null
-                        act { Netbird.removeProfile(a.profile.name); GlobalSettings.removeProfileKeys(context, a.profile.name) }
+                        act {
+                            Netbird.removeProfile(a.profile.name)
+                            WidgetUpdates.profilesChanged(context)
+                            GlobalSettings.removeProfileKeys(context, a.profile.name)
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
                 ) { Text(strRemove) }

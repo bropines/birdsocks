@@ -1,6 +1,7 @@
 package io.github.bropines.birdsocks.ui
 
 import io.github.bropines.birdsocks.core.AppJson
+import io.github.bropines.birdsocks.core.Exposure
 import io.github.bropines.birdsocks.core.NetAddr
 import io.github.bropines.birdsocks.core.NetbirdState
 import io.github.bropines.birdsocks.models.NbFullStatus
@@ -82,6 +83,7 @@ data class ServiceWidgetModel(
     val on: Boolean = false,
     val status: WidgetStatus = WidgetStatus.STOPPED,
     val statusText: String = "",
+    val shortStatus: String = "",
     /** This device's NetBird name, or the account, when known; otherwise "". */
     val name: String = "",
     /** "Exit: <name>" while an exit node is selected, otherwise "". */
@@ -139,12 +141,43 @@ internal fun decodeProxyConfig(encoded: String?): ProxyWidgetConfig =
 
 /** Resolves the displayable (ip, port) pair for [ProxyInfoWidget] in [mode]. */
 internal fun resolveProxyInfo(listenAddress: String, mode: ProxyWidgetMode, lanIp: String?): Pair<String, String> {
-    val port = NetAddr.port(listenAddress)?.toString().orEmpty()
+    val port = NetAddr.port(listenAddress)?.takeIf { it in 1..65535 }?.toString().orEmpty()
     val ip = when (mode) {
         ProxyWidgetMode.LOCAL -> NetAddr.dialableHost(listenAddress)
         ProxyWidgetMode.LAN -> lanIp?.takeIf { it.isNotBlank() }.orEmpty()
     }
     return ip to port
+}
+
+/** Only a stopped service can advertise the configuration for the next start. */
+internal fun appliedWidgetAddress(
+    address: String,
+    lanShared: Boolean,
+    authenticated: Boolean,
+    daemon: NetbirdState.Daemon,
+    startup: Exposure.Startup?,
+    credentialsChanged: Boolean = false,
+): String {
+    val endpoint = localEndpoint(address) ?: return ""
+    if (daemon == NetbirdState.Daemon.Stopped) return endpoint
+    if (daemon != NetbirdState.Daemon.Running || startup == null) return ""
+    if (credentialsChanged || startup.socksAuth != authenticated) return ""
+    val bind = if (lanShared) "${NetAddr.WILDCARD_V4}:${NetAddr.port(endpoint)}" else address
+    return if (startup.socksAddress == bind) endpoint else ""
+}
+
+/** A pending widget tap must never silently select a new endpoint or share an obsolete one. */
+internal fun verifiedWidgetEndpoint(
+    expectedIp: String?,
+    expectedPort: String?,
+    listenAddress: String,
+    mode: ProxyWidgetMode,
+    lanIp: String?,
+): String? {
+    val endpoint = localEndpoint(listenAddress) ?: return null
+    val (ip, port) = resolveProxyInfo(endpoint, mode, lanIp)
+    if (ip.isBlank() || port.isEmpty() || ip != expectedIp || port != expectedPort) return null
+    return "${copyUriHost(ip)}:$port"
 }
 
 /** The proxy info widget, everything it draws. */
@@ -265,6 +298,10 @@ internal fun shortProfileName(name: String): String {
     return trimmed
 }
 
+/** Never pass arbitrary extras from the exported launcher activity to the daemon. */
+internal fun knownWidgetAccount(name: String, profiles: List<NbProfile>): Boolean =
+    name.isNotBlank() && profiles.any { it.name == name }
+
 /** Builds ordered widget rows from daemon [profiles], marking [activeName] (or `isActive`). */
 internal fun accountRows(profiles: List<NbProfile>, activeName: String?): List<AccountWidgetRow> =
     profiles.filter { it.name.isNotBlank() }
@@ -329,6 +366,20 @@ data class PinnedPeerRow(
     val latencyMs: Int? = null,
 )
 
+/** Used by both the status observer and widget renderer. Ignore traffic counters and sub-ms RTT noise. */
+internal fun widgetPeerRow(peer: NbPeer) = PinnedPeerRow(
+    id = peer.pubKey.ifEmpty { peer.shortName },
+    name = peer.shortName,
+    ip = peer.address,
+    online = peer.connected,
+    relayed = peer.connected && peer.relayed,
+    latencyMs = if (peer.connected) peer.latencyMs?.roundToInt() else null,
+)
+
+internal fun currentWidgetAddress(full: NbFullStatus?, peerId: String?): String? =
+    if (peerId == null) full?.localPeerState?.address
+    else full?.peers?.firstOrNull { it.pubKey.ifEmpty { it.shortName } == peerId }?.address
+
 /**
  * Selects peers for [PinnedPeersWidget]. When [pinnedIds] is non-empty, keeps matching peers
  * (by `pubKey` or `shortName`, in online-first order); otherwise picks top online peers up to [limit].
@@ -346,16 +397,7 @@ internal fun pinnedPeerRows(
     }
     return filtered
         .distinctBy { it.pubKey.ifEmpty { it.shortName.ifEmpty { it.address } } }
-        .map { p ->
-            PinnedPeerRow(
-                id = p.pubKey.ifEmpty { p.shortName.ifEmpty { p.address } },
-                name = p.shortName,
-                ip = p.address,
-                online = p.connected,
-                relayed = p.connected && p.relayed,
-                latencyMs = if (p.connected) p.latencyMs?.roundToInt() else null,
-            )
-        }
+        .map(::widgetPeerRow)
         .sortedWith(compareByDescending<PinnedPeerRow> { it.online }.thenBy { it.name.lowercase() })
         .take(limit)
 }

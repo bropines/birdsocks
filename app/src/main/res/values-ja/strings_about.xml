@@ -58,4 +58,5 @@
     <string name="about_credit_hev_role">VPN モード</string>
     <string name="about_credit_byedpi_role">サーバーへの接続制限を回避</string>
     <string name="about_credit_anet_role">Android 11 以降のネットワークインターフェース</string>
+    <string name="about_support">プロジェクトを支援する</string>
 </resources>

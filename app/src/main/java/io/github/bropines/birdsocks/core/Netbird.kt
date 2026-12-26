@@ -329,6 +329,11 @@ object NetbirdState {
     internal val daemonFlow = MutableStateFlow(Daemon.Stopped)
     val daemon: StateFlow<Daemon> = daemonFlow.asStateFlow()
 
+    internal val socksCredentialsChangedFlow = MutableStateFlow(false)
+    val socksCredentialsChanged: StateFlow<Boolean> = socksCredentialsChangedFlow.asStateFlow()
+    internal val startupFlow = MutableStateFlow<Exposure.Startup?>(null)
+    val startup: StateFlow<Exposure.Startup?> = startupFlow.asStateFlow()
+
     internal val statusFlow = MutableStateFlow<NbStatus?>(null)
     /** The last status the daemon streamed, null while it is not running. */
     val status: StateFlow<NbStatus?> = statusFlow.asStateFlow()

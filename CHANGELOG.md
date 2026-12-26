@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.7.5] - 2026-12-27
+
+### Added
+- Copy buttons for addresses and reports now share one design.
+- Copy the proxy IP, port or full address from an optional main screen block. Add DNS and exposure summaries or search for settings and hidden blocks. Adding a block from search opens the editor.
+- Add and resize up to eight spacers, adjust grid spacing and restore these settings from a backup.
+- Add launcher widgets for proxy details, mesh status, accounts and pinned peers. Tap a profile while stopped to confirm switching.
+- Choose a high-contrast palette and adjust launcher widget scale. Japanese translations cover the new controls.
+
+### Fixed
+- Widget actions check addresses again before copying or sharing a QR code. The exposure summary follows the running configuration and live publications.
+- Widgets recover from a stuck loading screen after an update, and labels adapt to narrow layouts.
+- Holding a tile near the edge no longer scrolls the editor until you drag it.
+
 ## [0.7.1] - 2026-12-21
 
 ### Added

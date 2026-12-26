@@ -59,7 +59,7 @@ private data class SettingsCategory(
 
 /** The hub, in order. Tunnel mode sits after the account, as in TailSocks, once it exists. */
 private val settingsCategories = listOfNotNull(
-    SettingsCategory(SettingsSections.APPEARANCE, R.string.settings_cat_appearance, R.string.settings_cat_appearance_desc, Icons.Default.Palette, cards = 3),
+    SettingsCategory(SettingsSections.APPEARANCE, R.string.settings_cat_appearance, R.string.settings_cat_appearance_desc, Icons.Default.Palette, cards = 4),
     SettingsCategory(SettingsSections.ACCOUNT, R.string.settings_cat_account, R.string.settings_cat_account_desc, Icons.Default.AccountCircle, cards = 2),
     SettingsCategory(SettingsSections.TUNNEL, R.string.settings_cat_tunnel, R.string.settings_cat_tunnel_desc, Icons.Default.VpnLock)
         .takeIf { TunnelSection.AVAILABLE },
@@ -191,12 +191,12 @@ fun SettingsScreen(
         if (demo != null) return@LaunchedEffect
         config = if (running && profile != null) runCatching { Netbird.config(profile) }.getOrNull() else null
     }
+    val accountChanged = stringResource(R.string.route_account_changed)
     val setConfig: (JsonObjectBuilder.() -> Unit) -> Unit = { fields ->
         scope.launch {
             runCatching {
-                val changed = context.getString(R.string.route_account_changed)
-                Netbird.updateConfig(checkNotNull(profile) { changed },
-                    status?.fullStatus?.localPeerState?.pubKey, changed, fields) { config = it }
+                Netbird.updateConfig(checkNotNull(profile) { accountChanged },
+                    status?.fullStatus?.localPeerState?.pubKey, accountChanged, fields) { config = it }
             }.onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
         }
     }

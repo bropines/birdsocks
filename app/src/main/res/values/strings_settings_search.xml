@@ -16,7 +16,6 @@
     <string name="search_need_control_proxy">Shown when the server connection goes through a proxy</string>
     <string name="search_need_control_byedpi">Shown when the server connection goes through ByeDPI</string>
     <string name="search_need_automation">Shown once automation is allowed</string>
-    <string name="search_need_static_colors">Shown while dynamic colors are off</string>
 
     <!-- A result's title, for a block whose own title says too little out of its section -->
     <string name="search_title_tunnel_mode">Proxy, VPN or Root</string>

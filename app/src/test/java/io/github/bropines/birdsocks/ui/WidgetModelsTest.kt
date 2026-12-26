@@ -1,7 +1,9 @@
 package io.github.bropines.birdsocks.ui
 
+import io.github.bropines.birdsocks.core.Exposure
 import io.github.bropines.birdsocks.core.NetbirdState
 import io.github.bropines.birdsocks.models.NbFullStatus
+import io.github.bropines.birdsocks.models.NbLocalPeer
 import io.github.bropines.birdsocks.models.NbNetwork
 import io.github.bropines.birdsocks.models.NbPeer
 import io.github.bropines.birdsocks.models.NbProfile
@@ -87,6 +89,66 @@ class WidgetModelsTest {
         assertEquals("192.168.1.10" to "48125", resolveProxyInfo("0.0.0.0:48125", ProxyWidgetMode.LAN, "192.168.1.10"))
         assertEquals("" to "48125", resolveProxyInfo("127.0.0.1:48125", ProxyWidgetMode.LAN, null))
         assertEquals("" to "48125", resolveProxyInfo("127.0.0.1:48125", ProxyWidgetMode.LAN, "  "))
+    }
+
+    @Test
+    fun pendingRestartDoesNotAdvertiseUnappliedSocksSettings() {
+        val startup = Exposure.Startup("0.0.0.0:48125", true, false, "", "", false, false)
+        val address = "127.42.0.1:48125"
+        val running = NetbirdState.Daemon.Running
+        assertEquals(address, appliedWidgetAddress(address, true, true, running, startup))
+        assertEquals("", appliedWidgetAddress(address, true, true, running, startup, credentialsChanged = true))
+        assertEquals("", appliedWidgetAddress(address, false, true, running, startup))
+        assertEquals("", appliedWidgetAddress(address, true, false, running, startup))
+        assertEquals("", appliedWidgetAddress("127.42.0.1:8000", true, true, running, startup))
+        assertEquals("", appliedWidgetAddress(address, true, true, running, null))
+        assertEquals("", appliedWidgetAddress(address, true, true, NetbirdState.Daemon.Starting, null))
+        assertEquals(address, appliedWidgetAddress(address, false, false, NetbirdState.Daemon.Stopped, null))
+    }
+
+    @Test
+    fun copyRequiresTheSameLiveEndpointForEveryButton() {
+        val lan = ProxyWidgetMode.LAN
+        val local = ProxyWidgetMode.LOCAL
+        val listen = "0.0.0.0:48125"
+        val ip = "192.168.1.10"
+        assertEquals("$ip:48125", verifiedWidgetEndpoint(ip, "48125", listen, lan, ip))
+        assertNull(verifiedWidgetEndpoint(ip, "48125", listen, lan, null))
+        assertNull(verifiedWidgetEndpoint(ip, "48125", listen, lan, "192.168.1.11"))
+        assertNull(verifiedWidgetEndpoint(ip, "1080", listen, lan, ip))
+        assertNull(verifiedWidgetEndpoint("127.0.0.2", "48125", listen, local, null))
+        assertNull(verifiedWidgetEndpoint("127.0.0.1", "1080", listen, local, null))
+        assertNull(verifiedWidgetEndpoint("127.0.0.1", null, listen, local, null))
+        assertNull(verifiedWidgetEndpoint("127.0.0.1", "1080", "1080", local, null))
+        assertNull(verifiedWidgetEndpoint("127.0.0.1", "0", "127.0.0.1:0", local, null))
+        assertEquals("[::1]:1080", verifiedWidgetEndpoint("::1", "1080", "[::]:1080", local, null))
+    }
+
+    @Test
+    fun peerUpdatesIncludeDisplayDataAndExcludeTrafficCounters() {
+        val peer = NbPeer(ip = "100.64.1.2/16", pubKey = "p", fqdn = "pc.example", connStatus = "Connected", latency = "0.010s")
+        val row = widgetPeerRow(peer)
+        assertEquals(row, widgetPeerRow(peer.copy(bytesTx = 1200, latency = "0.0102s")))
+        assertFalse(row == widgetPeerRow(peer.copy(latency = "0.018s")))
+        assertFalse(row == widgetPeerRow(peer.copy(ip = "100.64.1.3/16")))
+        assertFalse(row == widgetPeerRow(peer.copy(fqdn = "new.example")))
+        val full = NbFullStatus(localPeerState = NbLocalPeer(ip = "100.64.1.1/16"), peers = listOf(peer))
+        assertEquals("100.64.1.1", currentWidgetAddress(full, null))
+        assertEquals("100.64.1.2", currentWidgetAddress(full, "p"))
+        assertNull(currentWidgetAddress(full, "pc"))
+        assertNull(currentWidgetAddress(full.copy(peers = emptyList()), "p"))
+        assertNull(currentWidgetAddress(null, "p"))
+    }
+
+    @Test
+    fun accountSwitchRequiresExactNameInBothCachedAndLiveProfiles() {
+        val cached = listOf(NbProfile(name = "work@example.com"))
+        val renamed = listOf(NbProfile(name = "new"))
+        assertTrue(knownWidgetAccount("work@example.com", cached))
+        assertFalse(knownWidgetAccount("work@example.com", renamed))
+        assertFalse(knownWidgetAccount("work@example.com", emptyList()))
+        assertFalse(knownWidgetAccount("work@example", cached))
+        assertFalse(knownWidgetAccount("", listOf(NbProfile())))
     }
 
     @Test

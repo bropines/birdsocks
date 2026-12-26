@@ -115,4 +115,9 @@
     <string name="logs_warning">ログにアドレスや名前などの個人情報が含まれる場合があります。共有する前に内容を確認してください。</string>
     <string name="logs_filtered">絞り込み結果（%1$d 件）</string>
     <string name="logs_everything">すべて（%1$d 件）</string>
+    <string name="settings_theme_amoled">AMOLED</string>
+    <string name="settings_theme_contrast">高コントラスト</string>
+    <string name="settings_preset_dynamic">ダイナミック</string>
+    <string name="settings_preset_teal">ティール</string>
+    <string name="settings_preset_coral">コーラル</string>
 </resources>

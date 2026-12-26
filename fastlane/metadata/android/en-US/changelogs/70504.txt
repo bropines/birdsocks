@@ -1,0 +1,3 @@
+Pull down to find settings and hidden blocks. Add proxy, DNS and exposure details or resize up to eight spacers.
+Four new launcher widgets show proxy details, network status, accounts and pinned peers. Adjust their scale or try the high-contrast theme.
+Fixed stuck widgets and clipped labels. Proxy actions check the address again before copying or showing a QR code.

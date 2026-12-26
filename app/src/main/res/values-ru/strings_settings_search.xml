@@ -14,7 +14,6 @@
     <string name="search_need_control_proxy">Видно, когда подключение к серверу идёт через прокси</string>
     <string name="search_need_control_byedpi">Видно, когда подключение к серверу идёт через ByeDPI</string>
     <string name="search_need_automation">Видно, когда автоматизация разрешена</string>
-    <string name="search_need_static_colors">Видно, пока динамические цвета выключены</string>
 
     <string name="search_title_tunnel_mode">Прокси, VPN или Root</string>
 

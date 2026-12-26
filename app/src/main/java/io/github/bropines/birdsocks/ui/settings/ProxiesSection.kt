@@ -345,7 +345,7 @@ private fun ProxyRulesEditor(initial: ProxyRules, primary: Int, onDismiss: () ->
 
 /** Watch physical networks too when a VPN is the default network. */
 @Composable
-private fun rememberLanAddress(): String? {
+internal fun rememberLanAddress(): String? {
     val context = LocalContext.current
     var ip by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()

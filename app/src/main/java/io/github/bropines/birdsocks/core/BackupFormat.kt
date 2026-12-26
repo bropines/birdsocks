@@ -171,7 +171,13 @@ object BackupFormat {
         add(Scope.SETTING, Type.STRING, "app_theme", "theme_preset", "app_locale", "app_icon")
         add(Scope.SETTING, Type.BOOLEAN, "dynamic_color", "amoled_mode")
         // The main screen's arrangement (MainLayoutStore), as its JSON string
-        add(Scope.SETTING, Type.STRING, MainLayoutStore.KEY)
+        add(Scope.SETTING, Type.STRING, MainLayoutStore.KEY, "ui_scale")
+        add(Scope.SETTING, Type.INT, "main_block_gap", "widget_scale_pct")
+        MainItem.entries.filter { it.isSpacer }.forEach {
+            add(Scope.SETTING, Type.INT, GlobalSettings.spacerHeightKey(it.id))
+        }
+        add(Scope.SETTING, Type.BOOLEAN, Gestures.KEY_PREDICTIVE_BACK)
+        add(Scope.SETTING, Type.STRING, *Gestures.KEYS.filterNot { it == Gestures.KEY_PREDICTIVE_BACK }.toTypedArray())
         // The SOCKS5 proxy; before addresses there was only a port
         add(Scope.SETTING, Type.STRING, "socks_address")
         add(Scope.SETTING, Type.STRING, ProxyRules.HTTP_PORT)
@@ -207,7 +213,7 @@ object BackupFormat {
     }
 
     /** Keys a restore that changes appearance or language has to redraw for. */
-    val APPEARANCE_KEYS = setOf("app_theme", "theme_preset", "dynamic_color", "amoled_mode", "app_locale")
+    val APPEARANCE_KEYS = setOf("app_theme", "theme_preset", "dynamic_color", "amoled_mode", "app_locale", "ui_scale")
 
     /** Per-profile keys, the profile's name after the prefix; they come and go with NetBird's profiles. */
     private val PROFILE_PREFIXES = listOf("account_email_", "dns_labels_", "tun_overlay_", "tun_self_", "network_profiles_")

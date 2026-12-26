@@ -23,4 +23,10 @@
     <string name="gesture_status_open_networks">ネットワークを開く</string>
     <string name="gesture_status_open_dns">DNS を開く</string>
     <string name="gesture_status_open_diagnostics">診断を開く</string>
+    <string name="gesture_status_exit_toggle">出口ノードのオン・オフ</string>
+    <string name="gesture_status_exit_picker">出口ノードを選択</string>
+    <string name="gestures_status_hold_title">ステータスカードの長押し</string>
+    <string name="gesture_status_hold_mode">トンネルモードを選択</string>
+    <string name="gesture_status_hold_settings">設定を開く</string>
+    <string name="gesture_status_hold_accounts">アカウントを切り替える</string>
 </resources>

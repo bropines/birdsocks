@@ -55,6 +55,8 @@ internal fun MainTunnelModeSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val vpnDenied = stringResource(R.string.nb_tun_denied)
+    val rootDenied = stringResource(R.string.nb_tun_root_denied)
     val scope = rememberCoroutineScope()
     val tunOn = GlobalSettings.isTunModeEnabled(context)
     val engine = GlobalSettings.getTunEngine(context)
@@ -103,7 +105,7 @@ internal fun MainTunnelModeSheet(
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         busy = false
         if (result.resultCode == Activity.RESULT_OK) enableVpn()
-        else Toast.makeText(context, context.getString(R.string.nb_tun_denied), Toast.LENGTH_SHORT).show()
+        else Toast.makeText(context, vpnDenied, Toast.LENGTH_SHORT).show()
     }
 
     val choice = modes[target]
@@ -151,7 +153,7 @@ internal fun MainTunnelModeSheet(
                                 busy = true
                                 runCatching { consent.launch(ask) }.onFailure {
                                     busy = false
-                                    Toast.makeText(context, context.getString(R.string.nb_tun_denied), Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, vpnDenied, Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
@@ -167,7 +169,7 @@ internal fun MainTunnelModeSheet(
                                     onChanged(true)
                                     onDismiss()
                                 } else {
-                                    Toast.makeText(context, context.getString(R.string.nb_tun_root_denied), Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, rootDenied, Toast.LENGTH_LONG).show()
                                 }
                             } finally {
                                 busy = false

@@ -30,11 +30,28 @@ class SettingsSearchQueriesTest {
     }
 
     @Test
+    fun japaneseMainScreenAndWidgetStringsKeepTheirFormatArguments() {
+        val japanese = stringsOf("values-ja")
+        val arguments = Regex("""%[0-9]+[$][sd]|%%""")
+        fun format(text: String) = arguments.findAll(text).map { it.value }.sorted().toList()
+        val prefixes = listOf("widget_", "main_", "gesture_", "gestures_", "settings_theme_", "settings_preset_")
+        for ((key, text) in englishStrings) {
+            if (prefixes.none { key.startsWith(it) }) continue
+            val translated = japanese[key]
+            assertTrue(key, !translated.isNullOrBlank())
+            assertEquals(key, format(text), format(translated!!))
+        }
+    }
+
+    @Test
     fun japaneseSearchUsesTheCurrentLocaleAlongsideEnglishAndRussian() {
         val localized = languages + language(stringsOf("values-ja"))
         val search = SearchEngine(searchEntries(SettingsCatalog.entries, localized), searchStopWords(localized))
         for ((query, id) in listOf(
             "ダークモード" to "theme_mode",
+            "高コントラスト" to "theme_mode",
+            "ウィジェットの表示倍率" to "widget_scale",
+            "ステータスカードの長押し" to "gesture_status_hold",
             "ネットワークプロファイル" to "network_profiles",
             "フェイルオーバー" to "exit_failover",
             "鍵の確認" to "rosenpass_guard",
@@ -55,6 +72,8 @@ class SettingsSearchQueriesTest {
     @Test
     fun aSettingIsFoundByItsNameInEitherLanguage() = assertFinds(
         1,
+        "high contrast" to "theme_mode", "высокий контраст" to "theme_mode",
+        "widget scale" to "widget_scale", "масштаб виджетов" to "widget_scale",
         "tunnel mode" to "tunnel", "режим туннеля" to "tunnel",
         "server connection" to "control_mode", "подключение к серверу" to "control_mode",
         "logs" to "logs", "логи" to "logs",

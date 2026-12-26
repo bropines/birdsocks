@@ -51,6 +51,7 @@ class ProxyQrActivity : ComponentActivity() {
     companion object {
         const val EXTRA_MODE = "proxy_qr_mode"
         const val EXTRA_EXPECTED_IP = "proxy_qr_expected_ip"
+        const val EXTRA_EXPECTED_PORT = "proxy_qr_expected_port"
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -65,11 +66,13 @@ class ProxyQrActivity : ComponentActivity() {
         val mode = runCatching { ProxyWidgetMode.valueOf(modeName.orEmpty()) }.getOrDefault(ProxyWidgetMode.LOCAL)
         val expectedIp = intent?.getStringExtra(EXTRA_EXPECTED_IP).orEmpty()
 
+        val expectedPort = intent?.getStringExtra(EXTRA_EXPECTED_PORT).orEmpty()
         setContent {
             BirdSocksTheme {
                 ProxyQrScreen(
                     mode = mode,
                     expectedIp = expectedIp,
+                    expectedPort = expectedPort,
                     onClose = { finish() }
                 )
             }
@@ -81,44 +84,34 @@ class ProxyQrActivity : ComponentActivity() {
 private fun ProxyQrScreen(
     mode: ProxyWidgetMode,
     expectedIp: String,
+    expectedPort: String,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
-    val listenAddress = remember { GlobalSettings.getSocksAddress(context) }
     val user = remember { GlobalSettings.getSocksUser(context) }
     val password = remember { GlobalSettings.getSocksPass(context) }
     val hasCredentials = user.isNotBlank() && password.isNotBlank()
     val local = mode == ProxyWidgetMode.LOCAL
 
     var revealed by remember { mutableStateOf(!hasCredentials) }
-    var verifiedEndpoint by remember { mutableStateOf<String?>(null) }
+    // Confirmation must invalidate the previous endpoint before composition can draw a QR.
+    var verifiedEndpoint by remember(mode, expectedIp, expectedPort, revealed) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(mode, expectedIp, revealed) {
-        if (!local && !GlobalSettings.isSocksLanShared(context)) {
-            Toast.makeText(context, R.string.widget_proxy_lan_unavailable, Toast.LENGTH_SHORT).show()
+    LaunchedEffect(mode, expectedIp, expectedPort, revealed) {
+        val lan = if (local) null else withContext(Dispatchers.IO) { NetAddr.lanIpv4() }
+        val checked = verifiedWidgetEndpoint(
+            expectedIp, expectedPort, widgetListenAddress(context), mode,
+            lan?.takeIf { GlobalSettings.isSocksLanShared(context) },
+        )
+        if (checked == null || user != GlobalSettings.getSocksUser(context) ||
+            password != GlobalSettings.getSocksPass(context)
+        ) {
+            Toast.makeText(context, R.string.widget_data_changed, Toast.LENGTH_SHORT).show()
+            WidgetUpdates.request(context, force = true)
             onClose()
             return@LaunchedEffect
         }
-        val currentLan = if (local) null else withContext(Dispatchers.IO) { NetAddr.lanIpv4() }
-        if (!local) {
-            if (currentLan.isNullOrBlank()) {
-                Toast.makeText(context, R.string.widget_proxy_lan_unavailable, Toast.LENGTH_SHORT).show()
-                onClose()
-                return@LaunchedEffect
-            }
-            if (expectedIp.isNotEmpty() && currentLan != expectedIp) {
-                Toast.makeText(context, R.string.proxy_lan_changed, Toast.LENGTH_SHORT).show()
-                onClose()
-                return@LaunchedEffect
-            }
-        }
-        val (ip, port) = resolveProxyInfo(listenAddress, mode, currentLan)
-        if (ip.isEmpty() || port.isEmpty()) {
-            Toast.makeText(context, R.string.widget_proxy_lan_unavailable, Toast.LENGTH_SHORT).show()
-            onClose()
-            return@LaunchedEffect
-        }
-        verifiedEndpoint = "${copyUriHost(ip)}:$port"
+        verifiedEndpoint = checked
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { onClose() }

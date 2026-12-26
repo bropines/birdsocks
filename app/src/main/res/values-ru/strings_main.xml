@@ -104,9 +104,9 @@
     <string name="main_search_section_hidden">Скрытые блоки и плитки</string>
     <string name="main_search_section_blocks">Блоки и функции</string>
     <string name="main_search_section_settings">Настройки</string>
-    <string name="main_search_hidden_hint">Нажмите +, чтобы вернуть, или зажмите, чтобы разместить</string>
+    <string name="main_search_hidden_hint">Нажмите + или удерживайте блок, чтобы добавить его и открыть редактор</string>
     <string name="main_search_add">Добавить</string>
-    <string name="main_search_added_toast">Добавлено: %1$s</string>
     <string name="main_search_empty">Ничего не найдено по запросу «%1$s»</string>
     <string name="main_search_on_screen">На главном экране</string>
+    <string name="main_dns_configured">Настроен</string>
 </resources>

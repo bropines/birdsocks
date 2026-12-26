@@ -16,7 +16,6 @@
     <string name="search_need_control_proxy">サーバー接続がプロキシ経由のときに表示</string>
     <string name="search_need_control_byedpi">サーバー接続が ByeDPI 経由のときに表示</string>
     <string name="search_need_automation">自動化を許可すると表示</string>
-    <string name="search_need_static_colors">ダイナミックカラーがオフのときに表示</string>
 
     <!-- A result's title, for a block whose own title says too little out of its section -->
     <string name="search_title_tunnel_mode">プロキシ、VPN、Root</string>

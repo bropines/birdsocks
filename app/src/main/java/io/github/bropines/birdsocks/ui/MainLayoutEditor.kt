@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.bropines.birdsocks.R
+import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.MainItem
 import io.github.bropines.birdsocks.core.MainLayout
 
@@ -78,6 +79,8 @@ import io.github.bropines.birdsocks.core.MainLayout
 internal fun MainEditBar(
     columns: Int,
     onColumns: (Int) -> Unit,
+    gapDp: Int,
+    onGap: (Int) -> Unit,
     canAdd: Boolean,
     onAdd: () -> Unit,
     onReset: () -> Unit,
@@ -107,6 +110,7 @@ internal fun MainEditBar(
                         modifier = Modifier.semantics { contentDescription = spoken },
                     )
                 }
+                GapPicker(gapDp, onGap)
             }
             Spacer(Modifier.height(4.dp))
             // Three labelled buttons with icons need about 345dp in Russian; a 360dp phone has
@@ -146,6 +150,8 @@ internal fun MainEditBar(
 internal fun MainEditRail(
     columns: Int,
     onColumns: (Int) -> Unit,
+    gapDp: Int,
+    onGap: (Int) -> Unit,
     canAdd: Boolean,
     onAdd: () -> Unit,
     onReset: () -> Unit,
@@ -185,12 +191,21 @@ internal fun MainEditRail(
                     )
                 }
             }
+            GapPicker(gapDp, onGap)
             TextButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.main_layout_reset), maxLines = 1)
             }
         }
+    }
+}
+
+@Composable
+private fun GapPicker(gapDp: Int, onGap: (Int) -> Unit) {
+    val steps = GlobalSettings.MAIN_BLOCK_GAPS
+    TextButton(onClick = { onGap(steps.firstOrNull { it > gapDp } ?: steps.first()) }) {
+        Text(stringResource(R.string.main_layout_gap_label, gapDp), maxLines = 1)
     }
 }
 

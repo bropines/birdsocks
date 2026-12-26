@@ -123,6 +123,7 @@ import io.github.bropines.birdsocks.core.wrapContextWithLocale
 import io.github.bropines.birdsocks.models.NbConnState
 import io.github.bropines.birdsocks.core.RouteState
 import io.github.bropines.birdsocks.models.NbStatus
+import io.github.bropines.birdsocks.ui.settings.rememberLanAddress
 import io.github.bropines.birdsocks.ui.settings.statusHoldLabel
 import io.github.bropines.birdsocks.ui.theme.BirdSocksTheme
 import io.github.bropines.birdsocks.ui.theme.findActivity
@@ -151,6 +152,7 @@ class MainActivity : ComponentActivity() {
 
     /** "What's new" for this launch: once after an update (see [checkWhatsNew]). */
     private val showChangelog = mutableStateOf(false)
+    private var widgetAccount by mutableStateOf<String?>(null)
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(wrapContextWithLocale(newBase))
@@ -166,7 +168,8 @@ class MainActivity : ComponentActivity() {
         // On but not running: an update or a task killer took it down, never
         // the user — a manual stop clears the flag first. An activity in the
         // foreground may always start a foreground service.
-        if (savedInstanceState == null && GlobalSettings.wasRunning(this) &&
+        // An account widget must reach its confirmation before starting the previous profile.
+        if (savedInstanceState == null && !intent.hasExtra(EXTRA_WIDGET_ACCOUNT) && GlobalSettings.wasRunning(this) &&
             NetbirdState.daemon.value == NetbirdState.Daemon.Stopped
         ) {
             NetbirdService.start(this)
@@ -191,6 +194,9 @@ class MainActivity : ComponentActivity() {
             BirdSocksTheme {
                 MainScreen()
                 ActionLinkDialogs()
+                widgetAccount?.let { name ->
+                    key(name) { WidgetAccountConfirmation(name) { widgetAccount = null } }
+                }
                 if (showChangelog.value) ChangelogDialog(onDismiss = {
                     showChangelog.value = false
                     GlobalSettings.setLastSeenChangelogVersion(this, Changelog.currentVersion())
@@ -226,6 +232,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_WIDGET_ACCOUNT)?.let {
+            intent.removeExtra(EXTRA_WIDGET_ACCOUNT)
+            widgetAccount = it
+        }
         if (intent?.getBooleanExtra(EXTRA_EXTEND, false) == true) {
             intent.removeExtra(EXTRA_EXTEND)
             io.github.bropines.birdsocks.core.ExtendFlow.start(this)
@@ -301,6 +311,11 @@ fun MainScreen() {
     var layout by remember { mutableStateOf(MainLayoutStore.load(context)) }
     fun loadSpacerHeights(): Map<String, Int> =
         MainItem.entries.filter { it.isSpacer }.associate { it.id to GlobalSettings.getMainSpacerHeight(context, it.id) }
+    var blockGap by remember { mutableIntStateOf(GlobalSettings.getMainBlockGap(context)) }
+    val setBlockGap: (Int) -> Unit = { dp ->
+        blockGap = dp
+        GlobalSettings.setMainBlockGap(context, dp)
+    }
     var spacerHeights by remember { mutableStateOf(loadSpacerHeights()) }
     val tv = isTv
     var confirmStop by remember { mutableStateOf(false) }
@@ -323,6 +338,7 @@ fun MainScreen() {
                 // Android may reveal a Wi-Fi name again only after returning to the app.
                 io.github.bropines.birdsocks.core.ExitNodeGuard.refresh()
                 layout = MainLayoutStore.load(context)
+                blockGap = GlobalSettings.getMainBlockGap(context)
                 spacerHeights = loadSpacerHeights()
                 vpnEnabled = GlobalSettings.isTunModeEnabled(context)
                 statusToEnd = Gestures.statusToEnd(context)
@@ -590,6 +606,7 @@ fun MainScreen() {
                     MainCanvas(
                         cells = cells,
                         columns = layout.effectiveColumns,
+                        gapDp = blockGap,
                         cardHeight = 96.dp,
                         editing = editing,
                         scroll = scroll,
@@ -708,12 +725,13 @@ fun MainScreen() {
                         }
                     }
                     if (editing && addable.isNotEmpty()) {
-                        Spacer(Modifier.height(MainTileGap))
+                        Spacer(Modifier.height(blockGap.dp))
                         MainAddCell(onClick = { showPalette = true })
                     }
                     Spacer(Modifier.height(if (editing && !sideways) 136.dp else 0.dp))
                 }
                 if (editing && sideways) MainEditRail(
+                    gapDp = blockGap, onGap = setBlockGap,
                     columns = layout.columns,
                     onColumns = { c -> edit { it.withColumns(c) } },
                     canAdd = addable.isNotEmpty(),
@@ -773,6 +791,7 @@ fun MainScreen() {
             }
         }
         if (editing && !sideways) MainEditBar(
+            gapDp = blockGap, onGap = setBlockGap,
             columns = layout.columns,
             onColumns = { c -> edit { it.withColumns(c) } },
             canAdd = addable.isNotEmpty(),
@@ -804,11 +823,6 @@ fun MainScreen() {
         MainSearchSheet(
             layout = layout,
             onOpenItem = ::open,
-            onAddItem = { item ->
-                edit { it.add(item) }
-                val label = context.getString(item.spec().title)
-                Toast.makeText(context, context.getString(R.string.main_search_added_toast, label), Toast.LENGTH_SHORT).show()
-            },
             onAddAndEdit = { item ->
                 edit { it.add(item) }
                 showMainSearch = false
@@ -832,6 +846,8 @@ fun MainScreen() {
                     confirmReset = false
                     MainLayoutStore.reset(context)
                     layout = MainLayoutStore.load(context)
+                    GlobalSettings.resetMainSpacing(context)
+                    blockGap = GlobalSettings.getMainBlockGap(context)
                     spacerHeights = loadSpacerHeights()
                 }) { Text(resetLabel) }
             },
@@ -876,50 +892,43 @@ fun MainScreen() {
 @Composable
 private fun ProxyAddressCard() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf(GlobalSettings.getSocksAddress(context)) }
     var user by remember { mutableStateOf(GlobalSettings.getSocksUser(context)) }
     var password by remember { mutableStateOf(GlobalSettings.getSocksPass(context)) }
     var lanShared by remember { mutableStateOf(GlobalSettings.isSocksLanShared(context)) }
-    var lanIp by remember { mutableStateOf<String?>(null) }
+    val lanIp = if (lanShared) rememberLanAddress() else null
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     fun refresh() {
         address = GlobalSettings.getSocksAddress(context)
         user = GlobalSettings.getSocksUser(context)
         password = GlobalSettings.getSocksPass(context)
-        val shared = GlobalSettings.isSocksLanShared(context)
-        lanShared = shared
-        if (shared) {
-            scope.launch { lanIp = withContext(Dispatchers.IO) { NetAddr.lanIpv4() } }
-        } else {
-            lanIp = null
-        }
+        lanShared = GlobalSettings.isSocksLanShared(context)
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
 
-    val endpoint = localEndpoint(address)
-    if (endpoint == null) {
-        val clipboard = androidx.compose.ui.platform.LocalClipboard.current
-        val copied = stringResource(R.string.settings_lan_copied, address)
-        Card(
-            onClick = {
-                clipboard.copyText(scope, address)
-                Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
-            },
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-        ) {
+    val daemon by NetbirdState.daemon.collectAsState()
+    val startup by NetbirdState.startup.collectAsState()
+    val credentialsChanged by NetbirdState.socksCredentialsChanged.collectAsState()
+    val endpoint = appliedWidgetAddress(
+        address, lanShared, user.isNotEmpty() && password.isNotEmpty(), daemon, startup, credentialsChanged,
+    )
+    if (endpoint.isEmpty()) {
+        Card(onClick = { SettingsSections.open(context, SettingsSections.PROXIES) }) {
             ListItem(
-                leadingContent = { Icon(Icons.Default.Lan, null, tint = MaterialTheme.colorScheme.primary) },
+                leadingContent = { Icon(Icons.Default.Lan, null) },
                 overlineContent = { Text(stringResource(R.string.nb_socks_title)) },
-                trailingContent = { Icon(Icons.Default.ContentCopy, stringResource(R.string.main_proxy_copy_cd)) },
-                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
-            ) { Text(address, fontFamily = FontFamily.Monospace) }
+            ) {
+                Text(stringResource(when (daemon) {
+                    NetbirdState.Daemon.Starting -> R.string.main_status_starting
+                    NetbirdState.Daemon.Stopping -> R.string.nb_status_stopping
+                    else -> R.string.nb_settings_restart_needed
+                }))
+            }
         }
         return
     }
-
     val localHost = NetAddr.host(endpoint)
     val port = NetAddr.port(endpoint)?.toString() ?: return
     val currentLan = lanIp?.takeIf { lanShared && it.isNotBlank() }
