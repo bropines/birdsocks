@@ -2,14 +2,19 @@ package io.github.bropines.birdsocks.ui
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -287,5 +292,42 @@ private fun ExposureChip(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         )
+    }
+}
+
+/** Empty vertical spacer block; in edit mode shows a tappable pill to cycle height. */
+@Composable
+internal fun SpacerBlock(
+    heightDp: Int,
+    editing: Boolean,
+    onCycleHeight: () -> Unit,
+) {
+    if (!editing) {
+        Spacer(Modifier.fillMaxWidth().height(heightDp.dp))
+        return
+    }
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 36.dp.coerceAtLeast(heightDp.dp))
+            .clickable(onClick = onCycleHeight),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(heightDp.dp.coerceAtLeast(36.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.main_block_spacer_label, heightDp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

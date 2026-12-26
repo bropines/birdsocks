@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.bropines.birdsocks.R
+import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.MainItem
 import io.github.bropines.birdsocks.core.MainLayout
 
@@ -79,6 +80,8 @@ import io.github.bropines.birdsocks.core.MainLayout
 internal fun MainEditBar(
     columns: Int,
     onColumns: (Int) -> Unit,
+    gapDp: Int = 16,
+    onGap: (Int) -> Unit = {},
     canAdd: Boolean,
     onAdd: () -> Unit,
     onReset: () -> Unit,
@@ -106,6 +109,25 @@ internal fun MainEditBar(
                         onClick = { onColumns(choice) },
                         label = { Text(if (choice == MainLayout.AUTO) stringResource(R.string.main_layout_columns_auto) else choice.toString()) },
                         modifier = Modifier.semantics { contentDescription = spoken },
+                    )
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    stringResource(R.string.main_layout_gap),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 4.dp),
+                )
+                for (choice in GlobalSettings.MAIN_BLOCK_GAPS) {
+                    FilterChip(
+                        selected = gapDp == choice,
+                        onClick = { onGap(choice) },
+                        label = { Text(choice.toString()) },
                     )
                 }
             }
@@ -147,6 +169,8 @@ internal fun MainEditBar(
 internal fun MainEditRail(
     columns: Int,
     onColumns: (Int) -> Unit,
+    gapDp: Int = 16,
+    onGap: (Int) -> Unit = {},
     canAdd: Boolean,
     onAdd: () -> Unit,
     onReset: () -> Unit,
@@ -183,6 +207,21 @@ internal fun MainEditRail(
                         onClick = { onColumns(choice) },
                         label = { Text(if (choice == MainLayout.AUTO) stringResource(R.string.main_layout_columns_auto) else choice.toString()) },
                         modifier = Modifier.semantics { contentDescription = spoken },
+                    )
+                }
+            }
+            Text(
+                stringResource(R.string.main_layout_gap),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (choice in GlobalSettings.MAIN_BLOCK_GAPS) {
+                    FilterChip(
+                        selected = gapDp == choice,
+                        onClick = { onGap(choice) },
+                        label = { Text(choice.toString()) },
                     )
                 }
             }

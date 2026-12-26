@@ -266,6 +266,8 @@ fun MainScreen() {
     // The arrangement (core/MainLayout.kt), read again on every return: Settings may have put
     // something back on the screen, a restore may have brought another arrangement.
     var layout by remember { mutableStateOf(MainLayoutStore.load(context)) }
+    var gapDp by remember { mutableStateOf(GlobalSettings.getMainBlockGap(context)) }
+    var spacerHeight by remember { mutableStateOf(GlobalSettings.getMainSpacerHeight(context)) }
     val tv = isTv
     var confirmStop by remember { mutableStateOf(false) }
     var editing by rememberSaveable(tv) { mutableStateOf(false) }
@@ -286,6 +288,8 @@ fun MainScreen() {
                 // Android may reveal a Wi-Fi name again only after returning to the app.
                 io.github.bropines.birdsocks.core.ExitNodeGuard.refresh()
                 layout = MainLayoutStore.load(context)
+                gapDp = GlobalSettings.getMainBlockGap(context)
+                spacerHeight = GlobalSettings.getMainSpacerHeight(context)
                 vpnEnabled = GlobalSettings.isTunModeEnabled(context)
                 statusToEnd = Gestures.statusToEnd(context)
                 statusToStart = Gestures.statusToStart(context)
@@ -441,6 +445,8 @@ fun MainScreen() {
             if (editing && !sideways) MainEditBar(
                 columns = layout.columns,
                 onColumns = { c -> edit { it.withColumns(c) } },
+                gapDp = gapDp,
+                onGap = { g -> gapDp = g; GlobalSettings.setMainBlockGap(context, g) },
                 canAdd = addable.isNotEmpty(),
                 onAdd = { showPalette = true },
                 onReset = { confirmReset = true },
@@ -488,6 +494,7 @@ fun MainScreen() {
                         cardHeight = 96.dp,
                         editing = editing,
                         scroll = scroll,
+                        gapDp = gapDp,
                         inserts = listOf(
                             // The banners stand under the status card, wherever it is: only when something needs the user.
                             MainCanvasInsert(MainItem.STATUS) {
@@ -570,6 +577,16 @@ fun MainScreen() {
                             MainItem.PROXY -> ProxyAddressCard()
                             MainItem.DNS_PROXY -> DnsProxyBlock()
                             MainItem.EXPOSURE -> ExposureBlock()
+                            MainItem.SPACER -> SpacerBlock(
+                                heightDp = spacerHeight,
+                                editing = editing,
+                                onCycleHeight = {
+                                    val steps = GlobalSettings.MAIN_SPACER_HEIGHTS
+                                    val next = steps[(steps.indexOf(spacerHeight) + 1) % steps.size]
+                                    spacerHeight = next
+                                    GlobalSettings.setMainSpacerHeight(context, next)
+                                },
+                            )
                             MainItem.VPN -> {
                                 val spec = item.spec()
                                 val stateWord = stringResource(if (vpnEnabled) R.string.main_status_state_on else R.string.main_status_state_off)
@@ -594,6 +611,8 @@ fun MainScreen() {
                 if (editing && sideways) MainEditRail(
                     columns = layout.columns,
                     onColumns = { c -> edit { it.withColumns(c) } },
+                    gapDp = gapDp,
+                    onGap = { g -> gapDp = g; GlobalSettings.setMainBlockGap(context, g) },
                     canAdd = addable.isNotEmpty(),
                     onAdd = { showPalette = true },
                     onReset = { confirmReset = true },
@@ -635,6 +654,8 @@ fun MainScreen() {
                     confirmReset = false
                     MainLayoutStore.reset(context)
                     layout = MainLayoutStore.load(context)
+                gapDp = GlobalSettings.getMainBlockGap(context)
+                spacerHeight = GlobalSettings.getMainSpacerHeight(context)
                 }) { Text(resetLabel) }
             },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(cancelLabel) } }

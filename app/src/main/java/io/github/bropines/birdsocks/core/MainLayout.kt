@@ -29,6 +29,8 @@ enum class MainItem(
     DNS_PROXY("dns_proxy", Group.BLOCK),
     /** Compact strip of currently exposed surfaces (LAN, mesh, internet, local). */
     EXPOSURE("exposure", Group.BLOCK),
+    /** Empty vertical spacer block whose height cycles in edit mode. */
+    SPACER("spacer", Group.BLOCK),
 
     PEERS("tile_peers", Group.SCREEN),
     NETWORKS("tile_networks", Group.SCREEN),

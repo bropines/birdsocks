@@ -9,6 +9,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Height
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.MonitorHeart
@@ -39,6 +40,7 @@ internal fun MainItem.spec(): MainItemSpec = when (this) {
     MainItem.PROXY -> MainItemSpec(R.string.nb_socks_title, R.string.main_block_proxy_desc, Icons.Default.Lan)
     MainItem.DNS_PROXY -> MainItemSpec(R.string.main_block_dns_proxy, R.string.main_block_dns_proxy_desc, Icons.Default.Dns)
     MainItem.EXPOSURE -> MainItemSpec(R.string.main_block_exposure, R.string.main_block_exposure_desc, Icons.Default.Shield)
+    MainItem.SPACER -> MainItemSpec(R.string.main_block_spacer, R.string.main_block_spacer_desc, Icons.Default.Height)
 
     MainItem.PEERS -> MainItemSpec(R.string.nb_menu_peers, R.string.tile_peers_desc, Icons.Default.Devices)
     MainItem.NETWORKS -> MainItemSpec(R.string.nb_menu_networks, R.string.tile_networks_desc, Icons.Default.Hub)

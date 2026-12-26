@@ -46,6 +46,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object WidgetUpdates {
     private const val TAG = "WidgetUpdates"
+    private const val WIDGET_PREFS = "widgets"
+    private const val KEY_CACHED_PROFILES = "cached_profiles"
 
     private val reread = AtomicBoolean(false)
     internal val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -58,6 +60,26 @@ object WidgetUpdates {
 
     @Volatile
     private var cachedProfiles: List<NbProfile> = emptyList()
+
+    private fun saveCachedProfiles(context: Context, profiles: List<NbProfile>) {
+        val raw = profiles.map { it.name }.filter { it.isNotBlank() }.distinct().joinToString("\n")
+        context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CACHED_PROFILES, raw)
+            .apply()
+    }
+
+    private fun loadCachedProfiles(context: Context): List<NbProfile> {
+        val raw = context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_CACHED_PROFILES, null)
+            .orEmpty()
+        return raw.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .map { NbProfile(name = it) }
+            .toList()
+    }
 
     private var localeListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
@@ -319,7 +341,13 @@ object WidgetUpdates {
 
         if (accountIds.isNotEmpty()) {
             if (running && (force || cachedProfiles.isEmpty())) {
-                runCatching { Netbird.profiles() }.onSuccess { cachedProfiles = it }
+                runCatching { Netbird.profiles() }.onSuccess {
+                    cachedProfiles = it
+                    saveCachedProfiles(context, it)
+                }
+            }
+            if (cachedProfiles.isEmpty()) {
+                cachedProfiles = loadCachedProfiles(context)
             }
             val widgetStatus = widgetStatus(daemon, state, NetbirdState.network.value)
             val activeName = NetbirdState.profile.value

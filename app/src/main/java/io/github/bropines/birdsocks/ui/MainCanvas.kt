@@ -204,6 +204,7 @@ internal fun MainCanvas(
     editing: Boolean,
     scroll: ScrollState,
     modifier: Modifier = Modifier,
+    gapDp: Int = 16,
     /** Off where the screen is only drawn, not used: a screenshot. */
     gestures: Boolean = true,
     inserts: List<MainCanvasInsert> = emptyList(),
@@ -344,7 +345,7 @@ internal fun MainCanvas(
             ),
     ) { measurables, constraints ->
         val width = constraints.maxWidth
-        val gap = MainTileGap.roundToPx()
+        val gap = gapDp.dp.roundToPx()
         val count = columns.coerceAtLeast(1)
         // The left edge of column i; the widths differ by a pixel where the row does not divide.
         fun columnStart(i: Int) = (i.toLong() * (width + gap) / count).toInt()

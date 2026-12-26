@@ -665,6 +665,7 @@ class ProxyInfoWidget : GlanceAppWidget() {
     @Composable
     private fun ProxyBar(model: ProxyWidgetModel) {
         val context = LocalContext.current
+        val wide = LocalSize.current.width >= 280.dp
         Row(
             modifier = widgetSurface()
                 .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -693,31 +694,44 @@ class ProxyInfoWidget : GlanceAppWidget() {
                     maxLines = 1
                 )
             }
-            Spacer(GlanceModifier.width(4.dp))
-            CopyChip(model.copyIpLabel, model.copyIpDesc, enabled = model.available, emphasized = false,
-                onClick = copyAction(model, kind = "ip", value = model.ip, label = model.copyIpDesc))
-            Spacer(GlanceModifier.width(3.dp))
-            CopyChip(model.copyPortLabel, model.copyPortDesc, enabled = model.available, emphasized = false,
-                onClick = copyAction(model, kind = "port", value = model.port, label = model.copyPortDesc))
-            Spacer(GlanceModifier.width(3.dp))
-            CopyChip(model.copyAllLabel, model.copyAllDesc, enabled = model.available, emphasized = true,
-                onClick = copyAction(model, kind = "all", value = model.address, label = model.copyAllDesc))
-            Spacer(GlanceModifier.width(3.dp))
-            IconChip(
-                icon = R.drawable.ic_widget_link,
-                label = model.copySagerDesc,
-                enabled = model.available,
-                onClick = copyAction(model, kind = "sager", value = model.address, label = model.sagerLabel)
-            )
-            Spacer(GlanceModifier.width(3.dp))
-            IconChip(
-                icon = R.drawable.ic_widget_qr,
-                label = model.qrDesc,
-                enabled = model.available,
-                onClick = qrAction(context, model)
-            )
-            Spacer(GlanceModifier.width(2.dp))
-            IconAction(R.drawable.ic_widget_refresh, model.refreshLabel, actionRunCallback<RefreshWidgetsAction>(), GlanceTheme.colors.onSurfaceVariant)
+            if (wide) {
+                Spacer(GlanceModifier.width(4.dp))
+                CopyChip(model.copyIpLabel, model.copyIpDesc, enabled = model.available, emphasized = false,
+                    onClick = copyAction(model, kind = "ip", value = model.ip, label = model.copyIpDesc))
+                Spacer(GlanceModifier.width(3.dp))
+                CopyChip(model.copyPortLabel, model.copyPortDesc, enabled = model.available, emphasized = false,
+                    onClick = copyAction(model, kind = "port", value = model.port, label = model.copyPortDesc))
+                Spacer(GlanceModifier.width(3.dp))
+                CopyChip(model.copyAllLabel, model.copyAllDesc, enabled = model.available, emphasized = true,
+                    onClick = copyAction(model, kind = "all", value = model.address, label = model.copyAllDesc))
+                Spacer(GlanceModifier.width(3.dp))
+                IconChip(
+                    icon = R.drawable.ic_widget_link,
+                    label = model.copySagerDesc,
+                    enabled = model.available,
+                    onClick = copyAction(model, kind = "sager", value = model.address, label = model.sagerLabel)
+                )
+                Spacer(GlanceModifier.width(3.dp))
+                IconChip(
+                    icon = R.drawable.ic_widget_qr,
+                    label = model.qrDesc,
+                    enabled = model.available,
+                    onClick = qrAction(context, model)
+                )
+                Spacer(GlanceModifier.width(2.dp))
+                IconAction(R.drawable.ic_widget_refresh, model.refreshLabel, actionRunCallback<RefreshWidgetsAction>(), GlanceTheme.colors.onSurfaceVariant)
+            } else {
+                Spacer(GlanceModifier.width(4.dp))
+                CopyChip(model.copyAllLabel, model.copyAllDesc, enabled = model.available, emphasized = true,
+                    onClick = copyAction(model, kind = "all", value = model.address, label = model.copyAllDesc))
+                Spacer(GlanceModifier.width(3.dp))
+                IconChip(
+                    icon = R.drawable.ic_widget_qr,
+                    label = model.qrDesc,
+                    enabled = model.available,
+                    onClick = qrAction(context, model)
+                )
+            }
             if (model.showPower) {
                 CompactPowerButton(model)
             }
@@ -1450,29 +1464,16 @@ class CopyProxyValueAction : ActionCallback {
     }
 }
 
-/** Switches the active profile from [AccountSwitcherWidget] only when the daemon is stopped. */
+/** Switches the active profile from [AccountSwitcherWidget]; stopped state has no daemon IPC, so open the app. */
 class SwitchAccountWidgetAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val name = parameters[paramAccountName].orEmpty()
         if (name.isEmpty()) return
         val app = context.applicationContext
         val res = wrapContextWithLocale(app)
-        if (NetbirdState.daemon.value != NetbirdState.Daemon.Stopped) {
-            toast(res.getString(R.string.widget_accounts_switch_open_app), app)
-            withContext(Dispatchers.Main) {
-                app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-            return
+        toast(res.getString(R.string.widget_accounts_switch_open_app), app)
+        withContext(Dispatchers.Main) {
+            app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-        val ok = runCatching { Netbird.switchProfile(name, connect = false) }.isSuccess
-        if (ok) {
-            toast(res.getString(R.string.widget_accounts_switched, shortProfileName(name)), app)
-        } else {
-            toast(res.getString(R.string.widget_accounts_switch_open_app), app)
-            withContext(Dispatchers.Main) {
-                app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-        }
-        WidgetUpdates.refresh(app, force = true)
     }
 }

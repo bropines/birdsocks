@@ -364,6 +364,19 @@ object GlobalSettings {
         getString(context, "ui_scale", "100").toIntOrNull()?.takeIf { it in UI_SCALES } ?: 100
     fun setUiScale(context: Context, percent: Int) = setString(context, "ui_scale", percent.toString())
 
+    // --- Main screen spacing ---
+    val MAIN_BLOCK_GAPS = listOf(0, 4, 8, 12, 16, 20, 24)
+    fun getMainBlockGap(context: Context): Int =
+        prefs(context).getInt("main_block_gap", 16).takeIf { it in MAIN_BLOCK_GAPS } ?: 16
+    fun setMainBlockGap(context: Context, dp: Int) =
+        prefs(context).edit().putInt("main_block_gap", dp.takeIf { it in MAIN_BLOCK_GAPS } ?: 16).apply()
+
+    val MAIN_SPACER_HEIGHTS = listOf(8, 16, 24, 40, 64)
+    fun getMainSpacerHeight(context: Context): Int =
+        prefs(context).getInt("main_spacer_height", 24).takeIf { it in MAIN_SPACER_HEIGHTS } ?: 24
+    fun setMainSpacerHeight(context: Context, dp: Int) =
+        prefs(context).edit().putInt("main_spacer_height", dp.takeIf { it in MAIN_SPACER_HEIGHTS } ?: 24).apply()
+
     /** A unique-local IPv6 address for the VPN, made once: it keeps IPv6 working for apps inside it. */
     fun getTunUla(context: Context): String {
         getString(context, "tun_ula", "").takeIf { it.isNotEmpty() }?.let { return it }
