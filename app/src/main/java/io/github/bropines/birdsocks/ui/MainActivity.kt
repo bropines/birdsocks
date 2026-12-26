@@ -317,9 +317,9 @@ fun MainScreen() {
     LaunchedEffect(selectedExit?.id) {
         selectedExit?.id?.let { lastExitId = it }
     }
-    // The exit-node row is there only with an exit node to pick; arranging, it stands in by name.
+    // The exit-node row is there only with an exit node to pick; keep edit mode from shifting the grid.
     val exitShown = card == CardState.Connected && exitNodes.isNotEmpty()
-    val cells = layout.shown(mainItemsOffered).filter { editing || it.item != MainItem.EXIT_NODE || exitShown }
+    val cells = layout.shown(mainItemsOffered).filter { it.item != MainItem.EXIT_NODE || exitShown }
 
     fun changeExit(id: String, confirmed: Boolean = false) {
         if (accountKey.isEmpty()) return
