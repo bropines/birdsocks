@@ -94,6 +94,11 @@ private fun ProxyQrScreen(
     var verifiedEndpoint by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(mode, expectedIp, revealed) {
+        if (!local && !GlobalSettings.isSocksLanShared(context)) {
+            Toast.makeText(context, R.string.widget_proxy_lan_unavailable, Toast.LENGTH_SHORT).show()
+            onClose()
+            return@LaunchedEffect
+        }
         val currentLan = if (local) null else withContext(Dispatchers.IO) { NetAddr.lanIpv4() }
         if (!local) {
             if (currentLan.isNullOrBlank()) {

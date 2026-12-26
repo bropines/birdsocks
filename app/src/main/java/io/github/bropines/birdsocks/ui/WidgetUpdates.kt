@@ -113,7 +113,7 @@ object WidgetUpdates {
             try {
                 pass(context.applicationContext, forced)
             } catch (e: Exception) {
-                Log.w(TAG, "widget refresh failed")
+                Log.w(TAG, "widget refresh failed", e)
             }
         }
     }
@@ -244,7 +244,7 @@ object WidgetUpdates {
             val on = daemon == NetbirdState.Daemon.Starting || daemon == NetbirdState.Daemon.Running
             val statusText = res.getString(statusRes(widgetStatus, TunVpnService.running.value, context))
             val listenAddress = GlobalSettings.getSocksAddress(context)
-            val lanIp = NetAddr.lanIpv4()
+            val lanIp = if (GlobalSettings.isSocksLanShared(context)) NetAddr.lanIpv4() else null
             val widget = ProxyInfoWidget()
             proxyIds.forEach { id ->
                 val rawConfig = runCatching { getAppWidgetState(context, WidgetStateDef, id)[WidgetStateKeys.CONFIG] }.getOrNull()

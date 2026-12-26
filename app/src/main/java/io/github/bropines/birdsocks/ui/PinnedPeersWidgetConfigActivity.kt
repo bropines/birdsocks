@@ -112,7 +112,8 @@ private fun PinnedPeersWidgetConfigScreen(
     val livePeers = remember {
         NetbirdState.status.value?.fullStatus?.peers.orEmpty()
             .filter { it.pubKey.isNotEmpty() || it.shortName.isNotEmpty() }
-            .map { p -> PeerChoice(id = p.pubKey.ifEmpty { p.shortName }, name = p.shortName, ip = p.address, online = p.connected) }
+            .map { p -> PeerChoice(id = p.pubKey.ifEmpty { p.shortName.ifEmpty { p.address } }, name = p.shortName, ip = p.address, online = p.connected) }
+            .distinctBy { it.id }
             .sortedWith(compareByDescending<PeerChoice> { it.online }.thenBy { it.name.lowercase() })
     }
 

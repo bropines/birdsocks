@@ -319,6 +319,7 @@ fun MainScreen() {
     }
     // The exit-node row is there only with an exit node to pick; keep edit mode from shifting the grid.
     val exitShown = card == CardState.Connected && exitNodes.isNotEmpty()
+    LaunchedEffect(exitShown) { if (!exitShown) openExitPicker = false }
     val cells = layout.shown(mainItemsOffered).filter { it.item != MainItem.EXIT_NODE || exitShown }
 
     fun changeExit(id: String, confirmed: Boolean = false) {
@@ -698,7 +699,6 @@ private fun ProxyAddressCard() {
         }
     }
 
-    LaunchedEffect(Unit) { refresh() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
 
     val endpoint = localEndpoint(address)

@@ -171,10 +171,14 @@ internal fun ExposureBlock() {
 
     val openTarget = {
         when {
+            hasUnsafeLan -> SettingsSections.open(
+                context,
+                active.firstOrNull { it.id == "socks_lan" && !it.authenticated }?.settingsSection
+                    ?: SettingsSections.ACCESS
+            )
             hasInternet -> context.startActivity(Intent(context, ExposeActivity::class.java))
             else -> {
-                val section = active.firstOrNull { it.id == "socks_lan" && !it.authenticated }?.settingsSection
-                    ?: active.firstOrNull { it.settingsSection.isNotEmpty() }?.settingsSection
+                val section = active.firstOrNull { it.settingsSection.isNotEmpty() }?.settingsSection
                     ?: SettingsSections.ACCESS
                 SettingsSections.open(context, section)
             }

@@ -1394,6 +1394,11 @@ class CopyProxyValueAction : ActionCallback {
 
         val listenAddress = GlobalSettings.getSocksAddress(app)
         val currentLan = if (mode == ProxyWidgetMode.LAN.name && (kind == "ip" || kind == "all" || kind == "sager")) {
+            if (!GlobalSettings.isSocksLanShared(app)) {
+                toast(res.getString(R.string.widget_proxy_lan_unavailable), app)
+                WidgetUpdates.refresh(app, force = true)
+                return
+            }
             val ip = NetAddr.lanIpv4()
             if (ip.isNullOrBlank()) {
                 toast(res.getString(R.string.widget_proxy_lan_unavailable), app)

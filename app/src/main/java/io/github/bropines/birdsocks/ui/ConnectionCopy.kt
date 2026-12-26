@@ -567,9 +567,9 @@ internal fun ProxyQrAction(
     var revealed by remember { mutableStateOf(!hasCredentials) }
     // A hotspot can change without a default-network callback. Check again
     // before rendering, including after the separate credential confirmation.
-    var verified by remember(endpoint, revealed) { mutableStateOf(local) }
+    var verified by remember(endpoint, local, revealed) { mutableStateOf(local) }
     val context = LocalContext.current
-    LaunchedEffect(endpoint, revealed) {
+    LaunchedEffect(endpoint, local, revealed) {
         if (!local) {
             if (checkLanAddress(context, NetAddr.host(endpoint))) verified = true
             else open = false
