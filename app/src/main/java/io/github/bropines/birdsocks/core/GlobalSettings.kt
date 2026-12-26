@@ -365,17 +365,30 @@ object GlobalSettings {
     fun setUiScale(context: Context, percent: Int) = setString(context, "ui_scale", percent.toString())
 
     // --- Main screen spacing ---
+    const val MAIN_BLOCK_GAP_MIN = 0
+    const val MAIN_BLOCK_GAP_MAX = 24
     val MAIN_BLOCK_GAPS = listOf(0, 4, 8, 12, 16, 20, 24)
     fun getMainBlockGap(context: Context): Int =
-        prefs(context).getInt("main_block_gap", 16).takeIf { it in MAIN_BLOCK_GAPS } ?: 16
+        prefs(context).getInt("main_block_gap", 16).coerceIn(MAIN_BLOCK_GAP_MIN, MAIN_BLOCK_GAP_MAX)
     fun setMainBlockGap(context: Context, dp: Int) =
-        prefs(context).edit().putInt("main_block_gap", dp.takeIf { it in MAIN_BLOCK_GAPS } ?: 16).apply()
+        prefs(context).edit().putInt("main_block_gap", dp.coerceIn(MAIN_BLOCK_GAP_MIN, MAIN_BLOCK_GAP_MAX)).apply()
 
-    val MAIN_SPACER_HEIGHTS = listOf(8, 16, 24, 40, 64)
+    const val MAIN_SPACER_HEIGHT_MIN = 8
+    const val MAIN_SPACER_HEIGHT_MAX = 120
+    val MAIN_SPACER_HEIGHTS = listOf(8, 16, 24, 40, 64, 96, 120)
     fun getMainSpacerHeight(context: Context): Int =
-        prefs(context).getInt("main_spacer_height", 24).takeIf { it in MAIN_SPACER_HEIGHTS } ?: 24
+        prefs(context).getInt("main_spacer_height", 24).coerceIn(MAIN_SPACER_HEIGHT_MIN, MAIN_SPACER_HEIGHT_MAX)
     fun setMainSpacerHeight(context: Context, dp: Int) =
-        prefs(context).edit().putInt("main_spacer_height", dp.takeIf { it in MAIN_SPACER_HEIGHTS } ?: 24).apply()
+        prefs(context).edit().putInt("main_spacer_height", dp.coerceIn(MAIN_SPACER_HEIGHT_MIN, MAIN_SPACER_HEIGHT_MAX)).apply()
+
+    // --- Launcher widgets ---
+    const val WIDGET_SCALE_MIN = 80
+    const val WIDGET_SCALE_MAX = 125
+    const val WIDGET_SCALE_DEFAULT = 100
+    fun getWidgetScale(context: Context): Int =
+        prefs(context).getInt("widget_scale_pct", WIDGET_SCALE_DEFAULT).coerceIn(WIDGET_SCALE_MIN, WIDGET_SCALE_MAX)
+    fun setWidgetScale(context: Context, pct: Int) =
+        prefs(context).edit().putInt("widget_scale_pct", pct.coerceIn(WIDGET_SCALE_MIN, WIDGET_SCALE_MAX)).apply()
 
     /** A unique-local IPv6 address for the VPN, made once: it keeps IPv6 working for apps inside it. */
     fun getTunUla(context: Context): String {

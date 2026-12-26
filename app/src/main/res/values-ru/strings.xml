@@ -57,13 +57,17 @@
     <string name="settings_theme_system">Системная</string>
     <string name="settings_theme_light">Светлая</string>
     <string name="settings_theme_dark">Темная</string>
+    <string name="settings_theme_amoled">AMOLED</string>
     <string name="settings_theme_title">Тема оформления</string>
     <string name="settings_lang_title">Язык приложения</string>
     <string name="settings_lang_sys">Системный</string>
     <string name="settings_preset_default">По умолчанию</string>
+    <string name="settings_preset_dynamic">Динамическая</string>
     <string name="settings_preset_lavender">Лаванда</string>
     <string name="settings_preset_emerald">Изумруд</string>
+    <string name="settings_preset_teal">Бирюза</string>
     <string name="settings_preset_sapphire">Сапфир</string>
+    <string name="settings_preset_coral">Коралл</string>
     <string name="settings_preset_amber">Янтарь</string>
     <string name="settings_preset_monochrome">Монохром</string>
     <string name="settings_preset_tokionight">Tokyo Night</string>

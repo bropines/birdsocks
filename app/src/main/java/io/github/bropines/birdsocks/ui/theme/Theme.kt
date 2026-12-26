@@ -216,6 +216,71 @@ private val TokioNightDark = darkColorScheme(
     surface = Color(0xFF16161E)
 )
 
+// 8. TEAL PRESET (Crisp Coastal Teal)
+private val TealLight = lightColorScheme(
+    primary = Color(0xFF00696F),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF8EF2F9),
+    onPrimaryContainer = Color(0xFF002022),
+    secondary = Color(0xFF4A6365),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFCCE8EA),
+    onSecondaryContainer = Color(0xFF051F21),
+    background = Color(0xFFF4FBFC),
+    surface = Color(0xFFF4FBFC)
+)
+private val TealDark = darkColorScheme(
+    primary = Color(0xFF71D5DC),
+    onPrimary = Color(0xFF00373A),
+    primaryContainer = Color(0xFF004F54),
+    onPrimaryContainer = Color(0xFF8EF2F9),
+    secondary = Color(0xFFB0CCCE),
+    onSecondary = Color(0xFF1B3436),
+    secondaryContainer = Color(0xFF324B4D),
+    onSecondaryContainer = Color(0xFFCCE8EA),
+    background = Color(0xFF0F1617),
+    surface = Color(0xFF0F1617)
+)
+
+// 9. CORAL PRESET (Warm Rose Coral)
+private val CoralLight = lightColorScheme(
+    primary = Color(0xFFB03A4A),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFFFDADB),
+    onPrimaryContainer = Color(0xFF400010),
+    secondary = Color(0xFF765659),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFFFDADB),
+    onSecondaryContainer = Color(0xFF2C1518),
+    background = Color(0xFFFFF8F7),
+    surface = Color(0xFFFFF8F7)
+)
+private val CoralDark = darkColorScheme(
+    primary = Color(0xFFFFB2B8),
+    onPrimary = Color(0xFF67061F),
+    primaryContainer = Color(0xFF8D2234),
+    onPrimaryContainer = Color(0xFFFFDADB),
+    secondary = Color(0xFFE6BDC0),
+    onSecondary = Color(0xFF44292C),
+    secondaryContainer = Color(0xFF5D3F42),
+    onSecondaryContainer = Color(0xFFFFDADB),
+    background = Color(0xFF1A1112),
+    surface = Color(0xFF1A1112)
+)
+
+/** Returns the Material 3 [ColorScheme] for a built-in [preset] id and dark/light polarity. */
+fun presetColorScheme(preset: String, isDark: Boolean): ColorScheme = when (preset) {
+    "lavender" -> if (isDark) LavenderDark else LavenderLight
+    "emerald" -> if (isDark) EmeraldDark else EmeraldLight
+    "sapphire" -> if (isDark) SapphireDark else SapphireLight
+    "amber" -> if (isDark) AmberDark else AmberLight
+    "monochrome" -> if (isDark) MonochromeDark else MonochromeLight
+    "tokionight" -> if (isDark) TokioNightDark else TokioNightLight
+    "teal" -> if (isDark) TealDark else TealLight
+    "coral" -> if (isDark) CoralDark else CoralLight
+    else -> if (isDark) DefaultDark else DefaultLight
+}
+
 
 // Amoled pure black transformation
 fun ColorScheme.toAmoled(): ColorScheme {
@@ -285,18 +350,7 @@ fun BirdSocksTheme(
         actualDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        else -> {
-            // Apply chosen preset
-            when (actualPreset) {
-                "lavender" -> if (isDark) LavenderDark else LavenderLight
-                "emerald" -> if (isDark) EmeraldDark else EmeraldLight
-                "sapphire" -> if (isDark) SapphireDark else SapphireLight
-                "amber" -> if (isDark) AmberDark else AmberLight
-                "monochrome" -> if (isDark) MonochromeDark else MonochromeLight
-                "tokionight" -> if (isDark) TokioNightDark else TokioNightLight
-                else -> if (isDark) DefaultDark else DefaultLight
-            }
-        }
+        else -> presetColorScheme(actualPreset, isDark)
     }
 
     // Apply Amoled pure black adjustments if enabled and dark mode is active

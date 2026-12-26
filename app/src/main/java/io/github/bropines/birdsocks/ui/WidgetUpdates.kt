@@ -109,7 +109,7 @@ object WidgetUpdates {
         // The app's own language, picked in Settings, and SOCKS5 proxy settings.
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when {
-                key == "app_locale" -> request(app, force = true)
+                key == "app_locale" || key == "widget_scale_pct" -> request(app, force = true)
                 key?.startsWith("socks") == true -> request(app)
             }
         }
@@ -203,6 +203,7 @@ object WidgetUpdates {
 
         val res = wrapContextWithLocale(context)
         val locale = res.resources.configuration.locales[0].toLanguageTag()
+        val scalePct = GlobalSettings.getWidgetScale(context)
         val daemon = NetbirdState.daemon.value
         val status = NetbirdState.status.value?.takeIf { daemon == NetbirdState.Daemon.Running }
         val state = status?.state?.name
@@ -231,6 +232,7 @@ object WidgetUpdates {
                 refreshLabel = res.getString(R.string.widget_refresh),
                 copyLabel = res.getString(R.string.widget_copy_ip),
                 locale = locale,
+                scalePct = scalePct,
             )
             val encoded = encodeModel(model)
             val widget = ServiceToggleWidget()
@@ -255,6 +257,7 @@ object WidgetUpdates {
                 offlineLabel = res.getString(R.string.widget_offline),
                 rows = rows,
                 locale = locale,
+                scalePct = scalePct,
             )
             val encoded = encodeModel(model)
             val widget = ExitNodeWidget()
@@ -301,6 +304,7 @@ object WidgetUpdates {
                     refreshLabel = res.getString(R.string.widget_refresh),
                     toggleLabel = res.getString(if (on) R.string.main_status_action_stop else R.string.main_status_action_start),
                     locale = locale,
+                    scalePct = scalePct,
                 )
                 publish(context, manager, widget, id, encodeModel(model), force)
             }
@@ -333,6 +337,7 @@ object WidgetUpdates {
                 copyLabel = res.getString(R.string.widget_copy_ip),
                 refreshLabel = res.getString(R.string.widget_refresh),
                 locale = locale,
+                scalePct = scalePct,
             )
             val encoded = encodeModel(model)
             val widget = MeshPulseWidget()
@@ -361,6 +366,7 @@ object WidgetUpdates {
                 refreshLabel = res.getString(R.string.widget_refresh),
                 rows = rows,
                 locale = locale,
+                scalePct = scalePct,
             )
             val encoded = encodeModel(model)
             val widget = AccountSwitcherWidget()
@@ -386,6 +392,7 @@ object WidgetUpdates {
                     refreshLabel = res.getString(R.string.widget_refresh),
                     rows = peerRows,
                     locale = locale,
+                    scalePct = scalePct,
                 )
                 publish(context, manager, widget, id, encodeModel(model), force)
             }

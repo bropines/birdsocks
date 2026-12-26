@@ -75,4 +75,11 @@
     <string name="widget_pinned_peers_config_title">Виджет пиров</string>
     <string name="widget_pinned_peers_config_help">Выберите пиры для закрепления на виджете. Если ничего не выбрано, показываются онлайн-пиры.</string>
     <string name="widget_pinned_peers_config_empty">Пиры ещё не загружены. Запустите BirdSocks и подождите.</string>
+
+    <!-- Widget scaling in Settings -->
+    <string name="widget_scale_section">Виджеты на экране</string>
+    <string name="widget_scale_title">Масштаб виджетов</string>
+    <string name="widget_scale_desc">Размер текста, иконок и отступов внутри виджетов на рабочем столе.</string>
+    <string name="widget_scale_label">Масштаб · %1$d%%</string>
+    <string name="widget_scale_reset">100%</string>
 </resources>

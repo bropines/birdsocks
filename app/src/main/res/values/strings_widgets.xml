@@ -75,4 +75,11 @@
     <string name="widget_pinned_peers_config_title">Pinned peers widget</string>
     <string name="widget_pinned_peers_config_help">Select peers to pin to this widget. If none are selected, top online peers are shown automatically.</string>
     <string name="widget_pinned_peers_config_empty">No peers available yet. Start BirdSocks and wait for peers to load.</string>
+
+    <!-- Widget scaling in Settings -->
+    <string name="widget_scale_section">Home-screen widgets</string>
+    <string name="widget_scale_title">Widget scale</string>
+    <string name="widget_scale_desc">Adjust text, icons, and padding inside launcher widgets.</string>
+    <string name="widget_scale_label">Scale · %1$d%%</string>
+    <string name="widget_scale_reset">100%</string>
 </resources>

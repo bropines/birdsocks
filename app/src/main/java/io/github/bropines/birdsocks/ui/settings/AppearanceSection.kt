@@ -52,6 +52,16 @@ import io.github.bropines.birdsocks.ui.SettingsSwitchItem
 import io.github.bropines.birdsocks.ui.SheetFooterSpacer
 import io.github.bropines.birdsocks.ui.SheetHeader
 import io.github.bropines.birdsocks.ui.SheetScrollBody
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import io.github.bropines.birdsocks.ui.AccentCardItem
+import io.github.bropines.birdsocks.ui.AccentPalettePreviewRow
+import io.github.bropines.birdsocks.ui.ThemeModeCardItem
+import io.github.bropines.birdsocks.ui.ThemeModePreviewRow
+import io.github.bropines.birdsocks.ui.WidgetScaleSettingsCard
+import io.github.bropines.birdsocks.ui.theme.presetColorScheme
+import io.github.bropines.birdsocks.ui.theme.toAmoled
 import io.github.bropines.birdsocks.ui.theme.findActivity
 import androidx.compose.ui.platform.LocalContext
 
@@ -69,28 +79,118 @@ data class PresetItem(val id: String, val color: Color, val name: String)
 @Composable
 internal fun AppearanceSection(a: Appearance) {
     val context = LocalContext.current
+    val systemDark = isSystemInDarkTheme()
+    val effectiveDark = when (a.theme) {
+        "light" -> false
+        "dark" -> true
+        else -> systemDark
+    }
+    val dynamicSupported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    val baseLight = if (a.dynamicColor && dynamicSupported) dynamicLightColorScheme(context) else presetColorScheme(a.preset, isDark = false)
+    val baseDark = if (a.dynamicColor && dynamicSupported) dynamicDarkColorScheme(context) else presetColorScheme(a.preset, isDark = true)
+    val amoledDark = baseDark.toAmoled()
+
     SettingsCard(stringResource(R.string.settings_sect_personalization)) {
-        val themes = listOf(
-            Triple("system", Icons.Default.Settings, stringResource(R.string.settings_theme_system)),
-            Triple("light", Icons.Default.LightMode, stringResource(R.string.settings_theme_light)),
-            Triple("dark", Icons.Default.DarkMode, stringResource(R.string.settings_theme_dark))
+        val selectedModeId = if (a.theme == "dark" && a.amoled) "amoled" else a.theme
+        val modeItems = listOf(
+            ThemeModeCardItem(
+                id = "system",
+                label = stringResource(R.string.settings_theme_system),
+                scheme = baseLight,
+                splitScheme = baseDark,
+            ),
+            ThemeModeCardItem(
+                id = "light",
+                label = stringResource(R.string.settings_theme_light),
+                scheme = baseLight,
+            ),
+            ThemeModeCardItem(
+                id = "dark",
+                label = stringResource(R.string.settings_theme_dark),
+                scheme = baseDark,
+            ),
+            ThemeModeCardItem(
+                id = "amoled",
+                label = stringResource(R.string.settings_theme_amoled),
+                scheme = amoledDark,
+            ),
         )
-        val selectedThemeIdx = themes.indexOfFirst { it.first == a.theme }.coerceAtLeast(0)
         Column(Modifier.settingAnchor(stringResource(R.string.settings_theme_title), outset = 6.dp)) {
             Text(stringResource(R.string.settings_theme_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
-            ModeTileRow {
-                themes.forEachIndexed { index, (value, icon, title) ->
-                    ModeTile(
-                        title = title,
-                        icon = icon,
-                        active = index == selectedThemeIdx,
-                        nested = true,
-                        modifier = Modifier.weight(1f),
-                        onClick = { if (index != selectedThemeIdx) a.onTheme(value) }
+            ThemeModePreviewRow(
+                items = modeItems,
+                selectedId = selectedModeId,
+                onSelect = { modeId ->
+                    when (modeId) {
+                        "system" -> a.onTheme("system")
+                        "light" -> a.onTheme("light")
+                        "dark" -> {
+                            a.onTheme("dark")
+                            if (a.amoled) a.onAmoled(false)
+                        }
+                        "amoled" -> {
+                            a.onTheme("dark")
+                            if (!a.amoled) a.onAmoled(true)
+                        }
+                    }
+                },
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        val accentItems = buildList {
+            if (dynamicSupported) {
+                val dynScheme = if (effectiveDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                add(
+                    AccentCardItem(
+                        id = "dynamic",
+                        label = stringResource(R.string.settings_preset_dynamic),
+                        scheme = dynScheme,
+                        isDynamic = true,
                     )
-                }
+                )
             }
+            val presets = listOf(
+                "default" to R.string.settings_preset_default,
+                "lavender" to R.string.settings_preset_lavender,
+                "emerald" to R.string.settings_preset_emerald,
+                "teal" to R.string.settings_preset_teal,
+                "sapphire" to R.string.settings_preset_sapphire,
+                "coral" to R.string.settings_preset_coral,
+                "amber" to R.string.settings_preset_amber,
+                "monochrome" to R.string.settings_preset_monochrome,
+                "tokionight" to R.string.settings_preset_tokionight,
+            )
+            presets.forEach { (id, labelRes) ->
+                val scheme = presetColorScheme(id, effectiveDark).let {
+                    if (effectiveDark && a.amoled) it.toAmoled() else it
+                }
+                add(
+                    AccentCardItem(
+                        id = id,
+                        label = stringResource(labelRes),
+                        scheme = scheme,
+                    )
+                )
+            }
+        }
+        val selectedAccentId = if (a.dynamicColor && dynamicSupported) "dynamic" else a.preset
+        Column(Modifier.settingAnchor(stringResource(R.string.settings_palette_title), outset = 6.dp)) {
+            Text(stringResource(R.string.settings_palette_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            AccentPalettePreviewRow(
+                items = accentItems,
+                selectedId = selectedAccentId,
+                onSelect = { item ->
+                    if (item.isDynamic) {
+                        a.onDynamicColor(true)
+                    } else {
+                        if (a.dynamicColor) a.onDynamicColor(false)
+                        a.onPreset(item.id)
+                    }
+                },
+            )
         }
 
         Spacer(Modifier.height(12.dp))
@@ -121,72 +221,14 @@ internal fun AppearanceSection(a: Appearance) {
             )
         }
 
-        if (!a.dynamicColor || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
-            val tv = isTv
-            Spacer(Modifier.height(12.dp))
-            val presets = listOf(
-                PresetItem("default", Color(0xFF6750A4), stringResource(R.string.settings_preset_default)),
-                PresetItem("lavender", Color(0xFF704E9B), stringResource(R.string.settings_preset_lavender)),
-                PresetItem("emerald", Color(0xFF006B54), stringResource(R.string.settings_preset_emerald)),
-                PresetItem("sapphire", Color(0xFF005FAF), stringResource(R.string.settings_preset_sapphire)),
-                PresetItem("amber", Color(0xFF825500), stringResource(R.string.settings_preset_amber)),
-                PresetItem("monochrome", Color(0xFF1D2023), stringResource(R.string.settings_preset_monochrome)),
-                PresetItem("tokionight", Color(0xFF7AA2F7), stringResource(R.string.settings_preset_tokionight))
-            )
-            Column(Modifier.settingAnchor(stringResource(R.string.settings_palette_title), outset = 6.dp)) {
-                Text(stringResource(R.string.settings_palette_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    presets.forEach { item ->
-                        val isSelected = a.preset == item.id
-                        val source = remember { MutableInteractionSource() }
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                // A television rings the circle the remote is on, and clips Material's
-                                // own square ring to it; a handheld's chain is the one it always was.
-                                .tvFocusRing(source, CircleShape)
-                                .then(if (tv) Modifier.clip(CircleShape) else Modifier)
-                                .background(item.color, shape = CircleShape)
-                                // A radio button to TalkBack, named: a swatch alone said nothing,
-                                // and which one is chosen showed in colour only.
-                                .selectable(
-                                    selected = isSelected,
-                                    interactionSource = source,
-                                    indication = LocalIndication.current,
-                                    role = Role.RadioButton
-                                ) { a.onPreset(item.id) }
-                                .semantics { contentDescription = item.name }
-                                .border(
-                                    width = if (isSelected) 3.dp else 1.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        if (dynamicSupported) {
             Spacer(Modifier.height(12.dp))
             SettingsSwitchItem(stringResource(R.string.settings_dynamic_color_title), stringResource(R.string.settings_dynamic_color_desc), Icons.Default.Palette, a.dynamicColor, onCheckedChange = a.onDynamicColor)
         }
         SettingsSwitchItem(stringResource(R.string.settings_amoled_black_title), stringResource(R.string.settings_amoled_black_desc), Icons.Default.Contrast, a.amoled, onCheckedChange = a.onAmoled)
         AppIconRow()
     }
+    WidgetScaleSettingsCard()
     // The main screen's arrangement: its editor, and what was taken off it (ui/MainHiddenItems.kt).
     SettingsCard(stringResource(R.string.settings_main_screen)) {
         MainLayoutRow()

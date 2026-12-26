@@ -92,6 +92,7 @@ data class ServiceWidgetModel(
     val refreshLabel: String = "",
     val copyLabel: String = "",
     val locale: String = "",
+    val scalePct: Int = 100,
 )
 
 /** The exit-node widget, everything it draws. */
@@ -112,6 +113,7 @@ data class ExitWidgetModel(
     val offlineLabel: String = "",
     val rows: List<ExitRow> = emptyList(),
     val locale: String = "",
+    val scalePct: Int = 100,
 )
 
 internal fun encodeModel(model: ServiceWidgetModel): String = AppJson.encodeToString(ServiceWidgetModel.serializer(), model)
@@ -173,6 +175,7 @@ data class ProxyWidgetModel(
     val refreshLabel: String = "",
     val toggleLabel: String = "",
     val locale: String = "",
+    val scalePct: Int = 100,
 )
 
 internal fun encodeModel(model: ProxyWidgetModel): String = AppJson.encodeToString(ProxyWidgetModel.serializer(), model)
@@ -229,6 +232,7 @@ data class MeshPulseWidgetModel(
     val copyLabel: String = "",
     val refreshLabel: String = "",
     val locale: String = "",
+    val scalePct: Int = 100,
 )
 
 internal fun encodeModel(model: MeshPulseWidgetModel): String =
@@ -287,6 +291,7 @@ data class AccountSwitcherWidgetModel(
     val refreshLabel: String = "",
     val rows: List<AccountWidgetRow> = emptyList(),
     val locale: String = "",
+    val scalePct: Int = 100,
 )
 
 internal fun encodeModel(model: AccountSwitcherWidgetModel): String =
@@ -366,6 +371,7 @@ data class PinnedPeersWidgetModel(
     val refreshLabel: String = "",
     val rows: List<PinnedPeerRow> = emptyList(),
     val locale: String = "",
+    val scalePct: Int = 100,
 )
 
 internal fun encodeModel(model: PinnedPeersWidgetModel): String =

@@ -22,6 +22,7 @@
     <string name="main_layout_columns_auto">Auto</string>
     <string name="main_layout_columns_cd">%1$d columns</string>
     <string name="main_layout_gap">Gap</string>
+    <string name="main_layout_gap_label">Gap · %1$d dp</string>
     <string name="main_layout_remove_cd">Remove %1$s</string>
     <string name="main_layout_wide_cd">%1$s: take the full row</string>
     <string name="main_layout_narrow_cd">%1$s: back to one cell</string>
@@ -48,7 +49,7 @@
     <string name="main_block_exposure">Exposed surfaces</string>
     <string name="main_block_exposure_desc">Compact strip of surfaces reachable over LAN, mesh or internet</string>
     <string name="main_block_spacer">Spacer</string>
-    <string name="main_block_spacer_desc">Empty vertical space; tap in edit mode to resize</string>
+    <string name="main_block_spacer_desc">Empty vertical space; drag handle or tap in edit mode to resize</string>
     <string name="main_block_spacer_label">Spacer · %1$d dp</string>
     <string name="main_exposure_local_only">Local only</string>
     <string name="main_exposure_publish">Publish</string>

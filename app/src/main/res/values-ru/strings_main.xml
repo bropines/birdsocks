@@ -22,6 +22,7 @@
     <string name="main_layout_columns_auto">Авто</string>
     <string name="main_layout_columns_cd">Колонок: %1$d</string>
     <string name="main_layout_gap">Отступ</string>
+    <string name="main_layout_gap_label">Отступ · %1$d dp</string>
     <string name="main_layout_remove_cd">Убрать: %1$s</string>
     <string name="main_layout_wide_cd">%1$s: на всю строку</string>
     <string name="main_layout_narrow_cd">%1$s: в одну ячейку</string>
@@ -48,7 +49,7 @@
     <string name="main_block_exposure">Открытые поверхности</string>
     <string name="main_block_exposure_desc">Компактная полоса сервисов, доступных по LAN, сети или интернету</string>
     <string name="main_block_spacer">Отступ</string>
-    <string name="main_block_spacer_desc">Пустое вертикальное пространство; нажмите в редакторе, чтобы изменить высоту</string>
+    <string name="main_block_spacer_desc">Пустое вертикальное пространство; потяните ручку или нажмите в редакторе, чтобы изменить высоту</string>
     <string name="main_block_spacer_label">Отступ · %1$d dp</string>
     <string name="main_exposure_local_only">Только локально</string>
     <string name="main_exposure_publish">Публикация</string>

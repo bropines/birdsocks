@@ -58,13 +58,17 @@
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
+    <string name="settings_theme_amoled">AMOLED</string>
     <string name="settings_theme_title">Interface Theme</string>
     <string name="settings_lang_title">App Language</string>
     <string name="settings_lang_sys">System</string>
     <string name="settings_preset_default">Default</string>
+    <string name="settings_preset_dynamic">Dynamic</string>
     <string name="settings_preset_lavender">Lavender</string>
     <string name="settings_preset_emerald">Emerald</string>
+    <string name="settings_preset_teal">Teal</string>
     <string name="settings_preset_sapphire">Sapphire</string>
+    <string name="settings_preset_coral">Coral</string>
     <string name="settings_preset_amber">Amber</string>
     <string name="settings_preset_monochrome">Monochrome</string>
     <string name="settings_preset_tokionight">TokioNight</string>

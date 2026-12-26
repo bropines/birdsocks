@@ -167,6 +167,14 @@ private class MainCanvasState {
         return if (item.isTile) atEnd || (atStart && item.removable) else atEnd && item.removable
     }
 
+    /** Whether [point] is on the bottom resize handle strip of [MainItem.SPACER]. */
+    fun onSpacerHandle(item: MainItem, point: Offset, handleHeightPx: Int): Boolean {
+        if (item != MainItem.SPACER) return false
+        val slot = slots[item] ?: return false
+        val p = point.round()
+        return p.y >= slot.bottom - handleHeightPx
+    }
+
     /**
      * The cell the dragged one has crossed, if any. Two cells of one size swap as soon as the
      * centre of one is over the other. Cells of different sizes would swap back at once — the
@@ -307,6 +315,7 @@ internal fun MainCanvas(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val item = state.itemAt(down.position) ?: return@awaitEachGesture
                         if (currentEditing && state.onBadge(item, down.position, EditBadgeTarget.roundToPx(), layoutRtl)) return@awaitEachGesture
+                        if (currentEditing && state.onSpacerHandle(item, down.position, SpacerHandleTarget.roundToPx())) return@awaitEachGesture
                         // Arranging, a short rest is enough — a swipe that scrolls the page has
                         // moved by then; before that it is the system's long press.
                         val hold = if (currentEditing) EDIT_HOLD_MS else viewConfiguration.longPressTimeoutMillis
@@ -486,6 +495,7 @@ private fun CanvasCell(
             propagateMinConstraints = true,
         ) { content() }
         if (editing) {
+            val isSpacer = item == MainItem.SPACER
             Box(
                 Modifier
                     .matchParentSize()
@@ -499,8 +509,9 @@ private fun CanvasCell(
                             CustomAccessibilityAction(removeLabel) { onRemove(); true }.takeIf { item.removable },
                         )
                     }
-                    // Takes the touches, so that nothing under it does; the canvas reads them from above.
-                    .pointerInput(Unit) { }
+                    // For non-spacer cells, swallow touches so children do nothing; the canvas reads drags from above.
+                    // Spacer lets its pill receive taps and its bottom handle receive vertical resize drags.
+                    .then(if (isSpacer) Modifier else Modifier.pointerInput(Unit) { })
             )
         }
         EditBadge(
@@ -527,6 +538,9 @@ private fun CanvasCell(
 
 /** What a finger needs to hit a corner button. */
 private val EditBadgeTarget = 44.dp
+
+/** Height of the spacer's bottom drag handle strip excluded from canvas reorder drags. */
+private val SpacerHandleTarget = 24.dp
 
 /** A round button in a corner of a cell: small to look at, a full touch target to press. */
 @Composable

@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,20 +37,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.bropines.birdsocks.R
@@ -295,39 +302,100 @@ private fun ExposureChip(
     }
 }
 
-/** Empty vertical spacer block; in edit mode shows a tappable pill to cycle height. */
+/** Empty vertical spacer block; in edit mode shows a tappable pill and a bottom drag handle to resize smoothly. */
 @Composable
 internal fun SpacerBlock(
     heightDp: Int,
     editing: Boolean,
     onCycleHeight: () -> Unit,
+    onHeightChange: (Int) -> Unit = {},
 ) {
     if (!editing) {
         Spacer(Modifier.fillMaxWidth().height(heightDp.dp))
         return
     }
+    val density = LocalDensity.current
+    val currentHeight by rememberUpdatedState(heightDp)
+    val currentOnHeightChange by rememberUpdatedState(onHeightChange)
+    var dragging by remember { mutableStateOf(false) }
+    var dragStartHeight by remember { mutableStateOf(heightDp) }
+    var dragAccumPx by remember { mutableFloatStateOf(0f) }
+
+    val borderColor = if (dragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    val handleColor = if (dragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    val minEditHeight = 44.dp
+
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(if (dragging) 1.5.dp else 1.dp, borderColor),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 36.dp.coerceAtLeast(heightDp.dp))
-            .clickable(onClick = onCycleHeight),
+            .heightIn(min = minEditHeight),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(heightDp.dp.coerceAtLeast(36.dp)),
-            contentAlignment = Alignment.Center,
+                .height(heightDp.dp.coerceAtLeast(minEditHeight)),
         ) {
-            Text(
-                text = stringResource(R.string.main_block_spacer_label, heightDp),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(bottom = 10.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onCycleHeight),
+            ) {
+                Text(
+                    text = stringResource(R.string.main_block_spacer_label, heightDp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(24.dp)
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                dragging = true
+                                dragStartHeight = currentHeight
+                                dragAccumPx = 0f
+                            },
+                            onDragEnd = { dragging = false },
+                            onDragCancel = { dragging = false },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                dragAccumPx += dragAmount
+                                val deltaDp = with(density) { dragAccumPx.toDp().value }
+                                val next = (dragStartHeight + deltaDp)
+                                    .roundToInt()
+                                    .coerceIn(
+                                        GlobalSettings.MAIN_SPACER_HEIGHT_MIN,
+                                        GlobalSettings.MAIN_SPACER_HEIGHT_MAX,
+                                    )
+                                if (next != currentHeight) {
+                                    currentOnHeightChange(next)
+                                }
+                            },
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(handleColor)
+                )
+            }
         }
     }
 }
