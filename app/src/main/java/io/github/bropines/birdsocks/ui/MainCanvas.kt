@@ -148,13 +148,14 @@ private class MainCanvasState {
 
     fun itemAt(point: Offset, spacerHitPad: Int = 0): MainItem? {
         val p = point.round()
-        slots.entries.firstOrNull { it.value.contains(p) }?.key?.let { return it }
-        if (spacerHitPad <= 0) return null
-        return slots.entries.firstOrNull { (item, slot) ->
-            item.isSpacer &&
-                p.x in slot.left..slot.right &&
-                p.y in (slot.top - spacerHitPad)..(slot.bottom + spacerHitPad)
-        }?.key
+        if (spacerHitPad > 0) {
+            slots.entries.firstOrNull { (item, slot) ->
+                item.isSpacer &&
+                    p.x in slot.left..slot.right &&
+                    p.y in (slot.top - spacerHitPad)..(slot.bottom + spacerHitPad)
+            }?.key?.let { return it }
+        }
+        return slots.entries.firstOrNull { it.value.contains(p) }?.key
     }
 
     /**
@@ -315,7 +316,7 @@ internal fun MainCanvas(
                 if (!gestures) Modifier else Modifier.pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        val item = state.itemAt(down.position, if (currentEditing) 18.dp.roundToPx() else 0)
+                        val item = state.itemAt(down.position, if (currentEditing) 10.dp.roundToPx() else 0)
                             ?: return@awaitEachGesture
                         if (currentEditing && item.isSpacer && down.isConsumed) return@awaitEachGesture
                         if (currentEditing && state.onBadge(item, down.position, EditBadgeTarget.roundToPx(), layoutRtl)) return@awaitEachGesture
@@ -373,7 +374,7 @@ internal fun MainCanvas(
         var above: MainItem? = null
         for (row in MainLayout.rows(cells, count)) {
             val first = row.first().item
-            if (above != null) y += gap
+            if (above != null && !above.isSpacer && !first.isSpacer) y += gap
             if (row.size == 1 && row[0].full) {
                 val placeable = byId[first]?.measure(Constraints.fixedWidth(width)) ?: continue
                 laid += Laid(first, placeable, 0, y)
@@ -422,7 +423,8 @@ internal fun MainCanvas(
                     position.animation = null
                     l.placeable.place(at, zIndex = 1f)
                 } else {
-                    l.placeable.place(position.settle(l.at, animate = editing, scope = scope))
+                    val z = if (editing && item.isSpacer) 0.5f else 0f
+                    l.placeable.place(position.settle(l.at, animate = editing, scope = scope), zIndex = z)
                 }
             }
         }
