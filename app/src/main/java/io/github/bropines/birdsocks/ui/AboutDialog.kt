@@ -1,6 +1,5 @@
 package io.github.bropines.birdsocks.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -9,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
@@ -53,11 +53,20 @@ fun AboutDialog(onDismiss: () -> Unit) {
     var showChangelog by remember { mutableStateOf(false) }
 
     AppModalSheet(onDismissRequest = onDismiss) {
-        SheetHeader(
-            title = context.getString(R.string.app_name),
-            onClose = onDismiss,
-            closeContentDescription = context.getString(R.string.action_close),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(12.dp))
+            Text(context.getString(R.string.app_name), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            FilledTonalButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                modifier = Modifier.heightIn(min = 36.dp).height(36.dp)
+            ) { Text(context.getString(R.string.action_close)) }
+        }
         SheetScrollBody(
             modifier = Modifier.weight(1f, fill = false),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -98,10 +107,21 @@ fun AboutDialog(onDismiss: () -> Unit) {
                 Text(context.getString(R.string.about_donate))
             }
 
-            OutlinedButton(onClick = { context.startActivity(android.content.Intent(context, LicensesActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.Gavel, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(context.getString(R.string.nb_about_licenses))
+            Surface(
+                onClick = { context.startActivity(android.content.Intent(context, LicensesActivity::class.java)) },
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AboutTileIcon(Icons.Default.Gavel)
+                    Spacer(Modifier.width(12.dp))
+                    Text(context.getString(R.string.nb_about_licenses), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             Text(context.getString(R.string.about_license_line), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -198,8 +218,7 @@ private fun CreditButton(title: Int, description: Int, icon: ImageVector, url: S
         onClick = { openUrl(context, url) },
         modifier = Modifier.fillMaxWidth().semantics { role = Role.Button },
         shape = MaterialTheme.shapes.large,
-        color = colors.surfaceContainerHigh,
-        border = BorderStroke(1.dp, colors.outlineVariant)
+        color = colors.surfaceContainerHigh
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

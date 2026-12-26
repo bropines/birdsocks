@@ -83,7 +83,7 @@ internal fun rememberDiagnosticExport(
         launchDocumentPicker({ picker.launch(name) }) { failed = true; onFailure() }
     }
     if (path != null && (failed || writing)) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = {},
             title = { Text(stringResource(R.string.action_save)) },
             text = { if (writing) LinearProgressIndicator() else Text(stringResource(R.string.diag_export_failed)) },

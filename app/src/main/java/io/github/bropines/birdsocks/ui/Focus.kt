@@ -1,7 +1,9 @@
 package io.github.bropines.birdsocks.ui
 
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.InteractionSource
@@ -15,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -69,6 +72,19 @@ fun Modifier.tvFocusRing(source: InteractionSource, shape: Shape = MaterialTheme
     if (!isTv) return this
     val focused by source.collectIsFocusedAsState()
     return focusRing(focused, shape)
+}
+
+/**
+ * `clickable` for a container that draws a shape of its own and is clicked through its
+ * modifier — a Card or a Surface with `Modifier.clickable`, a row of a sheet.
+ */
+@Composable
+internal fun Modifier.shapedClickable(shape: Shape, enabled: Boolean = true, onClick: () -> Unit): Modifier {
+    if (!isTv) return clip(shape).clickable(enabled = enabled, onClick = onClick)
+    val source = remember { MutableInteractionSource() }
+    return tvFocusRing(source, shape)
+        .clip(shape)
+        .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled, onClick = onClick)
 }
 
 /**

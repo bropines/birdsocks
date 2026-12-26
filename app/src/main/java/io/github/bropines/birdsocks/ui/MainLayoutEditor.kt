@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.RestartAlt
@@ -37,9 +36,11 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,23 +114,27 @@ internal fun MainEditBar(
                 }
             }
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    stringResource(R.string.main_layout_gap),
+                    stringResource(R.string.main_layout_gap_label, gapDp),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(end = 4.dp),
+                    maxLines = 1,
                 )
-                for (choice in GlobalSettings.MAIN_BLOCK_GAPS) {
-                    FilterChip(
-                        selected = gapDp == choice,
-                        onClick = { onGap(choice) },
-                        label = { Text(choice.toString()) },
-                    )
-                }
+                Slider(
+                    value = gapDp.toFloat(),
+                    onValueChange = { raw ->
+                        val snapped = ((raw / 2f).roundToInt() * 2)
+                            .coerceIn(GlobalSettings.MAIN_BLOCK_GAP_MIN, GlobalSettings.MAIN_BLOCK_GAP_MAX)
+                        if (snapped != gapDp) onGap(snapped)
+                    },
+                    valueRange = GlobalSettings.MAIN_BLOCK_GAP_MIN.toFloat()..GlobalSettings.MAIN_BLOCK_GAP_MAX.toFloat(),
+                    steps = 11,
+                    modifier = Modifier.weight(1f),
+                )
             }
             Spacer(Modifier.height(4.dp))
             // Three labelled buttons with icons need about 345dp in Russian; a 360dp phone has
@@ -211,20 +216,22 @@ internal fun MainEditRail(
                 }
             }
             Text(
-                stringResource(R.string.main_layout_gap),
+                stringResource(R.string.main_layout_gap_label, gapDp),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (choice in GlobalSettings.MAIN_BLOCK_GAPS) {
-                    FilterChip(
-                        selected = gapDp == choice,
-                        onClick = { onGap(choice) },
-                        label = { Text(choice.toString()) },
-                    )
-                }
-            }
+            Slider(
+                value = gapDp.toFloat(),
+                onValueChange = { raw ->
+                    val snapped = ((raw / 2f).roundToInt() * 2)
+                        .coerceIn(GlobalSettings.MAIN_BLOCK_GAP_MIN, GlobalSettings.MAIN_BLOCK_GAP_MAX)
+                    if (snapped != gapDp) onGap(snapped)
+                },
+                valueRange = GlobalSettings.MAIN_BLOCK_GAP_MIN.toFloat()..GlobalSettings.MAIN_BLOCK_GAP_MAX.toFloat(),
+                steps = 11,
+                modifier = Modifier.fillMaxWidth(),
+            )
             TextButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
@@ -251,7 +258,7 @@ internal fun MainAddCell(onClick: () -> Unit, modifier: Modifier = Modifier) {
                     style = Stroke(width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx()))),
                 )
             }
-            .clickable(onClick = onClick),
+            .shapedClickable(shape, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -15,6 +15,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -40,9 +47,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -51,13 +67,23 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -582,9 +608,13 @@ fun MainScreen() {
                                 editing = editing,
                                 onCycleHeight = {
                                     val steps = GlobalSettings.MAIN_SPACER_HEIGHTS
-                                    val next = steps[(steps.indexOf(spacerHeight) + 1) % steps.size]
+                                    val next = steps.firstOrNull { it > spacerHeight } ?: steps.first()
                                     spacerHeight = next
                                     GlobalSettings.setMainSpacerHeight(context, next)
+                                },
+                                onHeightChange = { h ->
+                                    spacerHeight = h
+                                    GlobalSettings.setMainSpacerHeight(context, h)
                                 },
                             )
                             MainItem.VPN -> {
@@ -911,6 +941,8 @@ fun StatusCard(
             .heightIn(min = 130.dp)
             .tvEntryPoint(rememberWindowEntry())
             .animateContentSize()
+            // Ahead of the clip, which would cut the ring's corners off.
+            .tvFocusRing(interactions, shape)
             .clip(shape)
             .semantics { role = Role.Switch; stateDescription = stateWord }
             .combinedClickable(
@@ -933,7 +965,15 @@ fun StatusCard(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            AnimatedContent(targetState = if (busy) null else state, label = "status_icon") { shown ->
+            AnimatedContent(
+                targetState = if (busy) null else state,
+                contentAlignment = Alignment.Center,
+                transitionSpec = {
+                    (scaleIn(popSpring(), initialScale = 0.3f) + fadeIn(softSpring())) togetherWith
+                        (scaleOut(softSpring(), targetScale = 0.3f) + fadeOut(softSpring()))
+                },
+                label = "status_icon"
+            ) { shown ->
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                     when (shown) {
                         null -> LoadingIndicator(color = content, modifier = Modifier.size(40.dp))
@@ -958,7 +998,14 @@ fun StatusCard(
                     CardState.Stopped -> R.string.status_stopped
                 }
             )
-            AnimatedContent(targetState = title, label = "status_title") { t ->
+            AnimatedContent(
+                targetState = title,
+                transitionSpec = {
+                    (slideInVertically(softSpring()) { it / 2 } + fadeIn(softSpring())) togetherWith
+                        (slideOutVertically(softSpring()) { -it / 2 } + fadeOut(softSpring()))
+                },
+                label = "status_title"
+            ) { t ->
                 Text(t, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = content, textAlign = TextAlign.Center)
             }
             Spacer(Modifier.height(4.dp))
@@ -985,12 +1032,74 @@ fun StatusCard(
                 }
             } else "VPN"
             val line = if (vpn && state == CardState.Connected) "$subtitle · $how" else subtitle
-            Text(line, textAlign = TextAlign.Center, color = content, modifier = Modifier.alpha(0.8f))
+            StatusLine(
+                line = line,
+                modifier = Modifier.alpha(0.8f),
+                color = content
+            )
             if (state == CardState.Idle) {
                 Spacer(Modifier.height(8.dp))
                 FilledTonalButton(onClick = onConnect) { Text(stringResource(R.string.nb_action_connect)) }
             }
         }
+    }
+}
+
+/** The smallest the status card's second line gets to stay on one line. */
+private val STATUS_LINE_MIN = 13.sp
+
+/**
+ * The status card's second line: on one line when it fits there at the body size or a little
+ * smaller, down to [STATUS_LINE_MIN] — the Russian "Служба запущена • Нажмите для остановки" broke
+ * after its last word on a phone — and at the body size over two lines when not even that fits.
+ *
+ * A layout of its own that draws the text it measured: the size depends on the width it is
+ * given, and the card stands in rows sized by their content's intrinsic height, which a
+ * BoxWithConstraints cannot answer.
+ */
+@Composable
+private fun StatusLine(line: String, modifier: Modifier, color: Color) {
+    val style = LocalTextStyle.current.copy(color = color, textAlign = TextAlign.Center)
+    val measurer = rememberTextMeasurer()
+    val fit = remember(line, style, measurer) { StatusLineFit(measurer, line, style) }
+    Layout(
+        content = {},
+        modifier = modifier
+            .semantics { text = AnnotatedString(line) }
+            .drawBehind { fit.last?.let { drawText(it) } },
+        measurePolicy = object : MeasurePolicy {
+            override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+                val laid = fit.at(constraints.maxWidth)
+                return layout(constraints.constrainWidth(laid.size.width), constraints.constrainHeight(laid.size.height)) {}
+            }
+            override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) = fit.at(width).size.height
+            override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) = fit.at(width).size.height
+            override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = fit.oneLineWidth()
+            override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = fit.oneLineWidth()
+        }
+    )
+}
+
+/** [text] laid out for a width, by StatusLine's rule; the last answer is what is drawn. */
+private class StatusLineFit(private val measurer: TextMeasurer, private val text: String, private val style: TextStyle) {
+    private val full = style.fontSize.takeIf { it.isSp } ?: 16.sp
+    private var width = -1
+    var last: TextLayoutResult? = null
+        private set
+
+    fun oneLineWidth(): Int = measurer.measure(text, style.copy(fontSize = full), maxLines = 1, softWrap = false).size.width
+
+    fun at(maxWidth: Int): TextLayoutResult {
+        last?.takeIf { width == maxWidth }?.let { return it }
+        val bounded = if (maxWidth == Constraints.Infinity) Constraints() else Constraints(maxWidth = maxWidth)
+        var size = full.value
+        var chosen = full
+        while (maxWidth != Constraints.Infinity && size >= STATUS_LINE_MIN.value) {
+            val line = measurer.measure(text, style.copy(fontSize = size.sp), maxLines = 1, softWrap = false)
+            if (line.size.width <= maxWidth) { chosen = size.sp; break }
+            size -= 0.5f
+        }
+        return measurer.measure(text, style.copy(fontSize = chosen), constraints = bounded).also { width = maxWidth; last = it }
     }
 }
 
@@ -1223,7 +1332,7 @@ fun MenuCard(
             verticalArrangement = Arrangement.Center
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(icon, title, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                 if (icon2 != null) Icon(icon2, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
             }
             Spacer(Modifier.height(8.dp))

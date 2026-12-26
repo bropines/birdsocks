@@ -47,9 +47,11 @@ object SensitiveClipboard {
     fun copy(context: Context, label: String, text: String, sensitive: Boolean = looksSensitive(text)) {
         val cm = context.getSystemService(ClipboardManager::class.java) ?: return
         val clip = ClipData.newPlainText(label, text)
-        if (sensitive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (sensitive) {
             clip.description.extras = PersistableBundle().apply {
-                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                val key = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ClipDescription.EXTRA_IS_SENSITIVE
+                else "android.content.extra.IS_SENSITIVE"
+                putBoolean(key, true)
             }
         }
         cm.setPrimaryClip(clip)

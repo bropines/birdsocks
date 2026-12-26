@@ -3,6 +3,7 @@ package io.github.bropines.birdsocks.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -191,12 +192,15 @@ internal fun SettingsSearchResults(state: SettingsSearchState, modifier: Modifie
 /** One result: where it lives, what it is called, one line of what it does. The whole of it is one button. */
 @Composable
 private fun SettingsSearchResult(row: SettingsSearchRow, onClick: () -> Unit) {
+    val shape = MaterialTheme.shapes.medium
+    val source = remember { MutableInteractionSource() }
     val mark = SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
     Surface(
         onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        interactionSource = source,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).tvFocusRing(source, shape)
     ) {
         ListItem(
             overlineContent = {
