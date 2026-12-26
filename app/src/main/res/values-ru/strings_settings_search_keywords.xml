@@ -127,6 +127,8 @@
     <string name="search_kw_exposure">открыто, безопасность, аудит, порты, lan</string>
     <string name="search_kw_report_issue">проблема, баг, отчёт, сводка, диагностика, поделиться</string>
     <string name="search_kw_ui_scale">масштаб, размер, шрифт, плотность, мельче, крупнее</string>
+    <string name="search_kw_widget_scale">виджет, виджеты, лаунчер, рабочий стол, масштаб, размер</string>
+    <string name="search_kw_gesture_status_hold">долгое нажатие, удержание, зажатие, жесты, карточка статуса, режим туннеля</string>
     <string name="search_kw_gestures_back">предпросмотр, жест назад, анимация, свайп назад, возврат</string>
     <string name="search_kw_gesture_peer">смахивание, свайп, жесты, узел, копировать ip, подробности</string>
     <string name="search_kw_gesture_status">смахивание, свайп, жесты, карточка статуса, сменить аккаунт, переподключить</string>

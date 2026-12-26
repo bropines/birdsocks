@@ -149,7 +149,7 @@ object SettingsCatalog {
         row("theme_mode", SettingsPage.APPEARANCE, R.string.settings_theme_title, R.string.search_sum_theme, R.string.search_kw_theme_mode, look)
         row("language", SettingsPage.APPEARANCE, R.string.settings_lang_title, R.string.search_sum_language, R.string.search_kw_language, look, suggested = true)
         row("ui_scale", SettingsPage.APPEARANCE, R.string.settings_ui_scale_title, R.string.settings_ui_scale_desc, R.string.search_kw_ui_scale, look)
-        row("widget_scale", SettingsPage.APPEARANCE, R.string.widget_scale_title, R.string.widget_scale_desc, R.string.search_kw_ui_scale, R.string.widget_scale_title)
+        row("widget_scale", SettingsPage.APPEARANCE, R.string.widget_scale_title, R.string.widget_scale_desc, R.string.search_kw_widget_scale, R.string.widget_scale_title)
         row("palette", SettingsPage.APPEARANCE, R.string.settings_palette_title, R.string.search_sum_palette, R.string.search_kw_palette, look, needs = Need.STATIC_COLORS)
         row("dynamic_color", SettingsPage.APPEARANCE, R.string.settings_dynamic_color_title, R.string.settings_dynamic_color_desc, R.string.search_kw_dynamic_color, look, needs = Need.ANDROID_12)
         row("amoled", SettingsPage.APPEARANCE, R.string.settings_amoled_black_title, R.string.settings_amoled_black_desc, R.string.search_kw_amoled, look)
@@ -160,7 +160,7 @@ object SettingsCatalog {
         row("gestures_back", SettingsPage.APPEARANCE, R.string.gestures_back_title, R.string.gestures_back_desc, R.string.search_kw_gestures_back, gestures)
         row("gesture_peer", SettingsPage.APPEARANCE, R.string.gestures_peer_title, R.string.gestures_peer_desc, R.string.search_kw_gesture_peer, gestures)
         row("gesture_status", SettingsPage.APPEARANCE, R.string.gestures_status_title, R.string.gestures_status_desc, R.string.search_kw_gesture_status, gestures)
-        row("gesture_status_hold", SettingsPage.APPEARANCE, R.string.gestures_status_hold_title, R.string.gestures_status_desc, R.string.search_kw_gesture_status, gestures)
+        row("gesture_status_hold", SettingsPage.APPEARANCE, R.string.gestures_status_hold_title, R.string.gestures_status_desc, R.string.search_kw_gesture_status_hold, gestures)
 
         // ─── Account & device ────────────────────────────────────────────────────────────
         val account = R.string.settings_card_account
