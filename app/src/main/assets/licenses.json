@@ -708,7 +708,7 @@
     },
     {
      "name": "github.com/netbirdio/netbird",
-     "version": "v0.81.2-0.20261021184001-0e16209e053f",
+     "version": "v0.86.1",
      "url": "https://pkg.go.dev/github.com/netbirdio/netbird",
      "license": "BSD-3-Clause",
      "texts": [

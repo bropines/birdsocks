@@ -97,8 +97,8 @@
 +}
 +
  // startPQKEMManager brings up the ML-KEM post-quantum PSK exchange when pqMode enables
- // it. It binds the dedicated UDP transport on the WG overlay IP, so the interface must
- // already be up. In strict mode a bind failure is fatal (fail closed); in opportunistic
+ // it. It opens the dedicated UDP transport on the WG overlay IP, on iOS on a private stack
+ // wired to the tunnel, so the interface must already be up. In strict mode a failure to
 @@ -674,19 +738,15 @@
  	// BirdSocks: keep the actual bound port (including a fallback port)
  	// inside this engine, both with Android TUN and with local forwarding.

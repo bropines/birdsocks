@@ -1,8 +1,6 @@
 --- netbird_orig/client/server/server.go
 +++ netbird_src/client/server/server.go
-@@ -2999,7 +2999,9 @@
- 
- func (s *Server) connect(ctx context.Context, config *profilemanager.Config, statusRecorder *peer.Status, runningChan chan struct{}) error {
+@@ -3070,5 +3070,7 @@
  	log.Tracef("running client connection")
 -	client := internal.NewConnectClient(ctx, config, statusRecorder, profileOwnerOption(config), internal.WithNetEventsWhenUsed(s.netEvents))
 +	// BirdSocks: always feed OS network events (NotifyNetworkChange,
@@ -11,7 +9,7 @@
  	client.SetUpdateManager(s.updateManager)
  	client.SetSyncResponsePersistence(s.persistSyncResponse)
  
-@@ -3450,3 +3452,18 @@
+@@ -3534,3 +3536,18 @@
  	}
  	return found
  }

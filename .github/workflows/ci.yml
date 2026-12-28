@@ -76,6 +76,10 @@ jobs:
         run: |
           go test -ldflags=-checklinkname=0 -count=1 -timeout 10m \
             ./client/iface/netstack/... \
+            ./client/iface/bind/ \
+            ./client/iface/wgproxy/bind/ \
+            ./client/internal/lazyconn/activity/ \
+            ./client/internal/lazyconn/inactivity/ \
             ./encryption/ \
             ./client/net/ \
             ./client/firewall/uspfilter/forwarder/ \

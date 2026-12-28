@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.6] - 2026-12-28
+
+### Changed
+- Updated NetBird to 0.86.1. Closing a standby relay no longer interrupts an active TURN path. Connections get a full idle timeout after waking up.
+
 ## [0.7.5] - 2026-12-27
 
 ### Added

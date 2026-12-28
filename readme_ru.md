@@ -24,7 +24,7 @@
   <tr>
     <td align="center"><a href="https://github.com/bropines/birdsocks/releases/latest"><img src="https://img.shields.io/github/v/release/bropines/birdsocks?style=for-the-badge&logo=github&logoColor=white&label=&color=2ea44f" alt="Релиз" /></a></td>
     <td align="center"><a href="https://github.com/bropines/birdsocks/releases"><img src="https://img.shields.io/github/downloads/bropines/birdsocks/total?style=for-the-badge&logo=android&logoColor=white&label=&color=3ddc84" alt="Загрузки" /></a></td>
-    <td align="center"><a href="https://github.com/netbirdio/netbird/releases/tag/v0.83.1"><img src="https://img.shields.io/badge/v0.83.1-F68330?style=for-the-badge" alt="Ядро NetBird" /></a></td>
+    <td align="center"><a href="https://github.com/netbirdio/netbird/releases/tag/v0.86.1"><img src="https://img.shields.io/badge/v0.86.1-F68330?style=for-the-badge" alt="Ядро NetBird" /></a></td>
     <td align="center"><img src="https://img.shields.io/badge/7.0%2B-3ddc84?style=for-the-badge&logo=android&logoColor=white" alt="Android 7.0+" /></td>
     <td align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/BSD_3--Clause-orange?style=for-the-badge" alt="Лицензия" /></a></td>
     <td align="center"><a href="https://hosted.weblate.org/engage/birdsocks/"><img src="https://img.shields.io/weblate/progress/birdsocks?server=https%3A%2F%2Fhosted.weblate.org&style=for-the-badge&logo=weblate&logoColor=white&label=" alt="Перевод" /></a></td>
@@ -162,7 +162,7 @@ BirdSocks запускает на телефоне настоящий клиен
 
 | Слой | Технология | Назначение |
 |---|---|---|
-| **Демон** | Go → `libnetbird.so` | Собственный демон NetBird (`client/server`) из закреплённого релиза плюс 8 патчей. Собирается статическим бинарником `GOOS=linux` и работает в режиме netstack дочерним процессом приложения. |
+| **Демон** | Go → `libnetbird.so` | Собственный демон NetBird (`client/server`) из закреплённого релиза плюс 15 патчей. Собирается статическим бинарником `GOOS=linux` и работает в режиме netstack дочерним процессом приложения. |
 | **Мост** | Go → `appctr.aar` (gomobile) | Запускает и останавливает демон, даёт ему то, чего Linux-бинарник не найдёт сам (DNS-серверы, часовой пояс, устройство), и пробрасывает его gRPC API в Kotlin. |
 | **Приложение** | Kotlin + Jetpack Compose | Служба переднего плана, экраны, VPN-режим, ByeDPI, резервные копии и автоматизация. |
 | **Нативный код** | C → `hev-socks5-tunnel`, `byedpi` | Движок туннеля VPN-режима и обход DPI для подключения к серверу. |
@@ -180,7 +180,7 @@ BirdSocks запускает на телефоне настоящий клиен
 
 ### Патчи к NetBird
 
-BirdSocks держит 8 патчей в [`appctr/patches/`](appctr/patches/), каждый описан в [`recreate_patches.sh`](appctr/patches/recreate_patches.sh):
+BirdSocks держит 15 патчей в [`appctr/patches/`](appctr/patches/), каждый описан в [`recreate_patches.sh`](appctr/patches/recreate_patches.sh):
 
 | Патч | Назначение |
 |---|---|
@@ -193,6 +193,12 @@ BirdSocks держит 8 патчей в [`appctr/patches/`](appctr/patches/), �
 | `07-inbound-forwarding` | Узлы заходят на сервисы телефона; прокси приложения для них закрыты |
 | `08-control-proxy` | Управление, signal, relay и HTTP-запросы демона через SOCKS5- или HTTP-прокси либо ByeDPI |
 | `09-native-vpn` | VPN-режим и режим Root на NetBird-адресе: интерфейс VPN или root рядом с netstack, узлы достают приложения телефона со своим адресом |
+| `10-android-diagnostics` | Диагностика Android и фильтрация повторяющихся записей опроса |
+| `11-network-dependencies` | Обновление Go и сетевых зависимостей |
+| `12-netbird-box-compat` | Совместимость проверки ключей NetBird с обновлённым x/crypto |
+| `13-rosenpass-netstack` | Обмен Rosenpass внутри виртуальной сети |
+| `14-rosenpass-status` | Состояние Rosenpass для каждого узла |
+| `15-rosenpass-guard` | Опциональная блокировка трафика до первого обмена Rosenpass |
 
 ---
 

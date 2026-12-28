@@ -24,7 +24,7 @@
   <tr>
     <td align="center"><a href="https://github.com/bropines/birdsocks/releases/latest"><img src="https://img.shields.io/github/v/release/bropines/birdsocks?style=for-the-badge&logo=github&logoColor=white&label=&color=2ea44f" alt="Release" /></a></td>
     <td align="center"><a href="https://github.com/bropines/birdsocks/releases"><img src="https://img.shields.io/github/downloads/bropines/birdsocks/total?style=for-the-badge&logo=android&logoColor=white&label=&color=3ddc84" alt="Downloads" /></a></td>
-    <td align="center"><a href="https://github.com/netbirdio/netbird/releases/tag/v0.83.1"><img src="https://img.shields.io/badge/v0.83.1-F68330?style=for-the-badge" alt="NetBird core" /></a></td>
+    <td align="center"><a href="https://github.com/netbirdio/netbird/releases/tag/v0.86.1"><img src="https://img.shields.io/badge/v0.86.1-F68330?style=for-the-badge" alt="NetBird core" /></a></td>
     <td align="center"><img src="https://img.shields.io/badge/7.0%2B-3ddc84?style=for-the-badge&logo=android&logoColor=white" alt="Android 7.0+" /></td>
     <td align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/BSD_3--Clause-orange?style=for-the-badge" alt="License" /></a></td>
     <td align="center"><a href="https://hosted.weblate.org/engage/birdsocks/"><img src="https://img.shields.io/weblate/progress/birdsocks?server=https%3A%2F%2Fhosted.weblate.org&style=for-the-badge&logo=weblate&logoColor=white&label=" alt="Translated" /></a></td>
@@ -162,7 +162,7 @@ It says what is actually going on:
 
 | Layer | Technology | Purpose |
 |---|---|---|
-| **Daemon** | Go → `libnetbird.so` | NetBird's own daemon (`client/server`) from a pinned release, plus 8 patches. It is built as a static `GOOS=linux` binary and runs in netstack mode as a child process of the app. |
+| **Daemon** | Go → `libnetbird.so` | NetBird's own daemon (`client/server`) from a pinned release, plus 15 patches. It is built as a static `GOOS=linux` binary and runs in netstack mode as a child process of the app. |
 | **Bridge** | Go → `appctr.aar` (gomobile) | Starts and stops the daemon, gives it the Android facts a Linux binary cannot find (DNS servers, time zone, device), and relays its gRPC API to Kotlin. |
 | **App** | Kotlin + Jetpack Compose | The foreground service, the screens, VPN mode, ByeDPI, backups and automation. |
 | **Native** | C → `hev-socks5-tunnel`, `byedpi` | The tunnel engine of VPN mode, and the DPI bypass for the server connection. |
@@ -180,7 +180,7 @@ It says what is actually going on:
 
 ### Patches to NetBird
 
-BirdSocks keeps 8 patches in [`appctr/patches/`](appctr/patches/), each one documented in [`recreate_patches.sh`](appctr/patches/recreate_patches.sh):
+BirdSocks keeps 15 patches in [`appctr/patches/`](appctr/patches/), each one documented in [`recreate_patches.sh`](appctr/patches/recreate_patches.sh):
 
 | Patch | Purpose |
 |---|---|
@@ -193,6 +193,12 @@ BirdSocks keeps 8 patches in [`appctr/patches/`](appctr/patches/), each one docu
 | `07-inbound-forwarding` | Peers reach the phone's own services; the app's proxies stay closed to them |
 | `08-control-proxy` | Management, signal, the relay and the daemon's HTTP requests through a SOCKS5 or HTTP proxy, or ByeDPI |
 | `09-native-vpn` | VPN mode and Root mode on the NetBird address: a VPN or root interface attached beside the netstack, peers reaching the phone's apps with their own address |
+| `10-android-diagnostics` | Android diagnostics and filtering of repetitive polling logs |
+| `11-network-dependencies` | Go toolchain and networking dependencies |
+| `12-netbird-box-compat` | NetBird key validation compatible with the updated x/crypto |
+| `13-rosenpass-netstack` | Rosenpass exchange inside the overlay network |
+| `14-rosenpass-status` | Per-peer Rosenpass status |
+| `15-rosenpass-guard` | Optional traffic blocking until the first Rosenpass exchange |
 
 ---
 

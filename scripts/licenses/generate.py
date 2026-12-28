@@ -98,7 +98,13 @@ def go_modules():
         data = zipfile.ZipFile(full).read(member) if member else open(full, "rb").read()
         v, deps = go_buildinfo(data)
         gover = gover or v
-        for p, ver, repl in deps: mods[p] = (ver, repl)
+        for p, ver, repl in deps:
+            # gomobile records a transitive pseudo-version even when the
+            # locally patched NetBird tree replaces it in the JNI bridge.
+            if p == "github.com/netbirdio/netbird" and repl and repl[1] == "(devel)":
+                with open(os.path.join(ROOT, "appctr", "NETBIRD_VERSION")) as pin:
+                    ver = pin.read().strip()
+            mods[p] = (ver, repl)
     return gover, mods
 
 
