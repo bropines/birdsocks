@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.7.7] - 2026-12-28
 
 ### Fixed
 - Peer checks keep SOCKS5 credentials on this device, even after restoring settings.

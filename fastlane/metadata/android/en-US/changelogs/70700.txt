@@ -1,0 +1,2 @@
+Peer and exit checks use the local SOCKS5 listener directly. Restore skips invalid SOCKS5 addresses and ports.
+Admin connections through a custom proxy now require HTTPS.
