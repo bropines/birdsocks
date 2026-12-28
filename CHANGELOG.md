@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- Peer checks keep SOCKS5 credentials on this device, even after restoring settings.
+- The admin panel refuses invalid proxies and requires HTTPS to send credentials through a configured proxy.
+
 ## [0.7.6] - 2026-12-28
 
 ### Changed
