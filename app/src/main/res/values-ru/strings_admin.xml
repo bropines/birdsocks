@@ -59,8 +59,9 @@
     <string name="admin_err_decode">Не удалось прочитать ответ сервера (%1$s).</string>
     <string name="admin_err_network">Сервер не ответил: %1$s</string>
     <string name="admin_err_proxy_socks_auth">Подключение к серверу идёт через SOCKS5-прокси с паролем, а панель пока так не умеет. Используйте HTTP-прокси или SOCKS5 без пароля.</string>
-    <string name="admin_err_proxy_bad">Адрес прокси для подключения к серверу неверен. Проверьте Настройки → Соединение.</string>
+    <string name="admin_err_proxy_bad">Неверный адрес или порт прокси. Проверьте Настройки → Соединение.</string>
     <string name="admin_err_proxy_byedpi">Подключение к серверу идёт через ByeDPI, а он не запущен. Сначала запустите BirdSocks.</string>
+    <string name="admin_err_proxy_https_required">Панель не отправляет учётные данные по обычному HTTP через пользовательский прокси. Укажите HTTPS-адрес сервера управления или отключите прокси в настройках соединения.</string>
     <!-- Обзор -->
     <string name="admin_overview_account">Аккаунт</string>
     <string name="admin_overview_server">Сервер управления</string>

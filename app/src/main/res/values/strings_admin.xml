@@ -59,8 +59,9 @@
     <string name="admin_err_decode">The server\'s answer could not be read (%1$s).</string>
     <string name="admin_err_network">The server did not answer: %1$s</string>
     <string name="admin_err_proxy_socks_auth">The server connection goes through a SOCKS5 proxy with a password, which the admin panel cannot use yet. Use an HTTP proxy or a SOCKS5 proxy without a password.</string>
-    <string name="admin_err_proxy_bad">The server connection\'s proxy address is not valid. Check Settings → Connection.</string>
+    <string name="admin_err_proxy_bad">The proxy host or port is invalid. Check Settings → Connection.</string>
     <string name="admin_err_proxy_byedpi">The server connection goes through ByeDPI, which is not running. Start BirdSocks first.</string>
+    <string name="admin_err_proxy_https_required">The admin panel won’t send credentials over plain HTTP through a user proxy. Use an HTTPS management URL or disable the control-plane proxy in Settings → Connection.</string>
     <!-- Overview -->
     <string name="admin_overview_account">Account</string>
     <string name="admin_overview_server">Management server</string>

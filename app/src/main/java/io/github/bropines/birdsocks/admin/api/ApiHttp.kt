@@ -1,6 +1,8 @@
 package io.github.bropines.birdsocks.admin.api
 
+import io.github.bropines.birdsocks.core.ControlProxyDraft
 import okhttp3.Credentials
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -8,7 +10,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
-import java.net.URI
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -32,7 +33,7 @@ class HttpResponse(val status: Int, val body: String, headers: Map<String, Strin
 /** The request got no HTTP answer at all. The message is credential-free by construction. */
 open class TransportException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-/** The request was not sent: the route to the server cannot be taken ([ProxyRoute.Unusable]). */
+/** The request was not sent: the configured route cannot be used for this request. */
 class ProxyUnusableException(val reason: ProxyRoute.Reason) : TransportException("proxy unusable: ${reason.name.lowercase()}")
 
 /** Sends one request and waits for its answer. Blocking: call it off the main thread. */
@@ -49,6 +50,8 @@ fun interface HttpTransport {
 sealed interface ProxyRoute {
     data object Direct : ProxyRoute
     data class Socks(val host: String, val port: Int) : ProxyRoute
+    /** The app's own loopback SOCKS listener, not a user-supplied proxy. */
+    data class ByeDpi(val host: String, val port: Int) : ProxyRoute
     data class Http(val host: String, val port: Int, val user: String = "", val pass: String = "") : ProxyRoute {
         override fun toString(): String = "Http($host:$port${if (user.isNotEmpty()) ", with a password" else ""})"
     }
@@ -58,33 +61,27 @@ sealed interface ProxyRoute {
     enum class Reason {
         /** A SOCKS5 proxy with a password: the JDK's SOCKS handshake sends it wrong. */
         SOCKS_AUTH,
-        /** Not a proxy URL the app understands. */
+        /** Invalid settings for the chosen user proxy. */
         BAD_URL,
         /** ByeDPI is the chosen way and is not running (BirdSocks is stopped). */
         BYEDPI_DOWN,
+        /** A third-party proxy must not see unencrypted Admin credentials. */
+        HTTPS_REQUIRED,
     }
 
     companion object {
-        /**
-         * The route for [url], in the daemon's format; "" is direct. A URL that
-         * cannot be followed is [Unusable], never direct: like the daemon, a bad
-         * proxy fails the request rather than going around it.
-         */
-        fun parse(url: String): ProxyRoute {
-            if (url.isBlank()) return Direct
-            val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return Unusable(Reason.BAD_URL)
-            val host = uri.host?.takeIf { it.isNotEmpty() } ?: return Unusable(Reason.BAD_URL)
-            val info = uri.rawUserInfo.orEmpty()
-            val user = decode(info.substringBefore(':'))
-            val pass = decode(info.substringAfter(':', ""))
-            return when (uri.scheme?.lowercase()) {
-                "socks5", "socks5h" -> if (user.isNotEmpty()) Unusable(Reason.SOCKS_AUTH) else Socks(host, uri.port.takeIf { it > 0 } ?: 1080)
-                "http" -> Http(host, uri.port.takeIf { it > 0 } ?: 8080, user, pass)
+        /** Validate the saved fields, not the URL assembled for the daemon. */
+        internal fun fromSettings(settings: ControlProxyDraft): ProxyRoute {
+            if (!settings.valid) return Unusable(Reason.BAD_URL)
+            val host = settings.host.trim().removeSurrounding("[", "]")
+            val port = settings.port.trim()
+            return when (settings.type) {
+                "socks5" -> if (settings.user.isNotEmpty()) Unusable(Reason.SOCKS_AUTH)
+                    else Socks(host, if (port.isEmpty()) 1080 else port.toInt())
+                "http" -> Http(host, if (port.isEmpty()) 8080 else port.toInt(), settings.user, settings.password)
                 else -> Unusable(Reason.BAD_URL)
             }
         }
-
-        private fun decode(s: String) = runCatching { java.net.URLDecoder.decode(s, "UTF-8") }.getOrDefault(s)
     }
 }
 
@@ -94,8 +91,7 @@ sealed interface ProxyRoute {
  * no redirects followed: an API answer never needs them, and a redirect would
  * carry the credential somewhere the user did not name.
  */
-class OkHttpTransport(route: ProxyRoute, timeoutSec: Long = 20) : HttpTransport {
-    private val unusable = route as? ProxyRoute.Unusable
+class OkHttpTransport(private val route: ProxyRoute, timeoutSec: Long = 20) : HttpTransport {
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(timeoutSec, TimeUnit.SECONDS)
         .readTimeout(timeoutSec, TimeUnit.SECONDS)
@@ -106,6 +102,7 @@ class OkHttpTransport(route: ProxyRoute, timeoutSec: Long = 20) : HttpTransport 
         .apply {
             when (route) {
                 is ProxyRoute.Socks -> proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved(route.host, route.port)))
+                is ProxyRoute.ByeDpi -> proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved(route.host, route.port)))
                 is ProxyRoute.Http -> {
                     proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(route.host, route.port)))
                     if (route.user.isNotEmpty()) {
@@ -116,17 +113,21 @@ class OkHttpTransport(route: ProxyRoute, timeoutSec: Long = 20) : HttpTransport 
                         }
                     }
                 }
-                else -> proxy(Proxy.NO_PROXY)
+                ProxyRoute.Direct, is ProxyRoute.Unusable -> proxy(Proxy.NO_PROXY)
             }
         }
         .build()
 
     override fun execute(request: HttpRequest): HttpResponse {
-        unusable?.let { throw ProxyUnusableException(it.reason) }
+        if (route is ProxyRoute.Unusable) throw ProxyUnusableException(route.reason)
+        val url = request.url.toHttpUrl()
+        if (!url.isHttps && (route is ProxyRoute.Http || route is ProxyRoute.Socks)) {
+            throw ProxyUnusableException(ProxyRoute.Reason.HTTPS_REQUIRED)
+        }
         val body = request.body?.toRequestBody(JSON)
             ?: if (request.method in setOf("POST", "PUT", "PATCH")) "".toRequestBody(JSON) else null
         val okRequest = Request.Builder()
-            .url(request.url)
+            .url(url)
             .method(request.method, body)
             .apply { request.headers.forEach { (k, v) -> header(k, v) } }
             .build()

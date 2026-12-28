@@ -11,6 +11,7 @@ import io.github.bropines.birdsocks.admin.secure.KeystoreSecretBox
 import io.github.bropines.birdsocks.admin.secure.PrefsKeyValueStore
 import io.github.bropines.birdsocks.core.AppJson
 import io.github.bropines.birdsocks.core.ByeDpiProxy
+import io.github.bropines.birdsocks.core.ControlProxyDraft
 import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.Netbird
 import io.github.bropines.birdsocks.core.NetbirdState
@@ -129,11 +130,25 @@ object AdminSession {
      * NB_BIRDSOCKS_CONTROL_PROXY (NetbirdService.controlProxyUrl): the user's
      * proxy, ByeDPI's listener while it runs, or direct.
      */
-    fun controlRoute(context: Context): ProxyRoute = when (GlobalSettings.getControlMode(context)) {
-        GlobalSettings.CONTROL_PROXY -> ProxyRoute.parse(GlobalSettings.getControlProxyUrl(context))
-        GlobalSettings.CONTROL_BYEDPI -> ByeDpiProxy.activeAddress?.let { ProxyRoute.Socks(it.first, it.second) }
-            ?: ProxyRoute.Unusable(ProxyRoute.Reason.BYEDPI_DOWN)
-        else -> ProxyRoute.Direct
+    fun controlRoute(context: Context): ProxyRoute = try {
+        when (GlobalSettings.getControlMode(context)) {
+            GlobalSettings.CONTROL_DIRECT -> ProxyRoute.Direct
+            GlobalSettings.CONTROL_PROXY -> ProxyRoute.fromSettings(
+                ControlProxyDraft(
+                    type = GlobalSettings.getControlProxyType(context),
+                    host = GlobalSettings.getControlProxyHost(context),
+                    port = GlobalSettings.getControlProxyPort(context),
+                    user = GlobalSettings.getControlProxyUser(context),
+                    password = GlobalSettings.getControlProxyPass(context),
+                )
+            )
+            GlobalSettings.CONTROL_BYEDPI -> ByeDpiProxy.activeAddress?.let { ProxyRoute.ByeDpi(it.first, it.second) }
+                ?: ProxyRoute.Unusable(ProxyRoute.Reason.BYEDPI_DOWN)
+            else -> ProxyRoute.Unusable(ProxyRoute.Reason.BAD_URL)
+        }
+    } catch (_: ClassCastException) {
+        // A malformed SharedPreferences entry is not permission to go direct.
+        ProxyRoute.Unusable(ProxyRoute.Reason.BAD_URL)
     }
 
     fun api(context: Context, account: AdminAccount, auth: ApiAuth): NetbirdApi? =

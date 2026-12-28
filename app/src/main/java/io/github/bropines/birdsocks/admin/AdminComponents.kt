@@ -63,6 +63,7 @@ fun describeError(context: Context, e: Throwable): String {
             ProxyRoute.Reason.SOCKS_AUTH -> context.getString(R.string.admin_err_proxy_socks_auth)
             ProxyRoute.Reason.BAD_URL -> context.getString(R.string.admin_err_proxy_bad)
             ProxyRoute.Reason.BYEDPI_DOWN -> context.getString(R.string.admin_err_proxy_byedpi)
+            ProxyRoute.Reason.HTTPS_REQUIRED -> context.getString(R.string.admin_err_proxy_https_required)
             null -> context.getString(R.string.admin_err_network, e.detail)
         }
         else -> e.message ?: e.javaClass.simpleName

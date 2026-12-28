@@ -8,6 +8,7 @@ import io.github.bropines.birdsocks.admin.secure.MemoryKeyValueStore
 import io.github.bropines.birdsocks.admin.secure.SealedBlob
 import io.github.bropines.birdsocks.admin.secure.SecretBox
 import io.github.bropines.birdsocks.admin.secure.SecretUnavailableException
+import io.github.bropines.birdsocks.core.ControlProxyDraft
 import io.github.bropines.birdsocks.ui.DeepLinks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -130,16 +131,44 @@ class AdminPlumbingTest {
     // --- The control plane's route ---
 
     @Test
-    fun proxyRoutes() {
-        assertEquals(ProxyRoute.Direct, ProxyRoute.parse(""))
-        assertEquals(ProxyRoute.Socks("127.4.5.6", 41234), ProxyRoute.parse("socks5h://127.4.5.6:41234"))
-        assertEquals(ProxyRoute.Socks("proxy.lan", 1080), ProxyRoute.parse("socks5://proxy.lan"))
-        assertEquals(ProxyRoute.Http("proxy.lan", 3128, "me", "p@ss"), ProxyRoute.parse("http://me:p%40ss@proxy.lan:3128"))
-        assertEquals(ProxyRoute.Unusable(ProxyRoute.Reason.SOCKS_AUTH), ProxyRoute.parse("socks5h://me:pw@proxy.lan:1080"))
-        assertEquals(ProxyRoute.Unusable(ProxyRoute.Reason.BAD_URL), ProxyRoute.parse("ftp://x"))
-        assertEquals(ProxyRoute.Unusable(ProxyRoute.Reason.BAD_URL), ProxyRoute.parse("::::"))
-        assertFalse(ProxyRoute.parse("http://me:secret@proxy.lan:3128").toString().contains("secret"))
+    fun savedProxyRoutesKeepDefaultPortsIpv6AndHttpCredentials() {
+        assertEquals(ProxyRoute.Socks("proxy.lan", 1080), savedProxy("socks5", "proxy.lan", ""))
+        assertEquals(ProxyRoute.Http("proxy.lan", 8080), savedProxy("http", "proxy.lan", ""))
+        assertEquals(ProxyRoute.Socks("127.4.5.6", 41234), savedProxy("socks5", "127.4.5.6", "41234"))
+        assertEquals(ProxyRoute.Socks("::1", 1), savedProxy("socks5", "::1", "1"))
+        assertEquals(ProxyRoute.Http("::1", 65535), savedProxy("http", "[::1]", "65535"))
+        val authenticated = savedProxy("http", "proxy.lan", "3128", "some@user", "p+@ss:%")
+        assertEquals(ProxyRoute.Http("proxy.lan", 3128, "some@user", "p+@ss:%"), authenticated)
+        assertFalse(authenticated.toString().contains("some@user"))
+        assertFalse(authenticated.toString().contains("p+@ss:%"))
     }
+
+    @Test
+    fun enabledProxyRejectsMalformedHostsAndPortsInsteadOfGoingDirect() {
+        val bad = ProxyRoute.Unusable(ProxyRoute.Reason.BAD_URL)
+        for (type in listOf("socks5", "http")) {
+            for (host in listOf("", " ", "http://proxy.lan", "proxy.lan:1080", "proxy.lan/x",
+                "proxy.lan?x", "proxy.lan#x", "me@proxy.lan", "proxy lan", "::::", "[::1", "999.1.1.1")) {
+                assertEquals("host=$host, type=$type", bad, savedProxy(type, host, "1080"))
+            }
+            for (port in listOf("0", "-1", "+1", "65536", "9999999999", "80x", "1.5",
+                "80/path", "80?x", "80#x", "80\n80", "８０")) {
+                assertEquals("port=$port, type=$type", bad, savedProxy(type, "proxy.lan", port))
+            }
+        }
+        assertEquals(bad, savedProxy("ftp", "proxy.lan", "1080"))
+        assertEquals(bad, savedProxy("http", "proxy.lan", "3128", pass = "secret"))
+    }
+
+    @Test
+    fun socksCredentialsAreStillRefused() {
+        val unsupported = ProxyRoute.Unusable(ProxyRoute.Reason.SOCKS_AUTH)
+        assertEquals(unsupported, savedProxy("socks5", "proxy.lan", "1080", "me", "pw"))
+        assertEquals(unsupported, savedProxy("socks5", "proxy.lan", "1080", "me"))
+    }
+
+    private fun savedProxy(type: String, host: String, port: String, user: String = "", pass: String = "") =
+        ProxyRoute.fromSettings(ControlProxyDraft(type, host, port, user, pass))
 
     // --- Capabilities ---
 
