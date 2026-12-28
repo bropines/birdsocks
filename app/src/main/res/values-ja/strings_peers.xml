@@ -77,4 +77,5 @@
     <string name="peer_copy_ipv6">IPv6 アドレス</string>
     <string name="peer_copy_ssh">SSH コマンド</string>
     <string name="peer_copy_ping">ping コマンド</string>
+    <string name="peer_conn_proxy_address_refused">ピアの確認には有効なローカル SOCKS5 アドレスが必要です。</string>
 </resources>

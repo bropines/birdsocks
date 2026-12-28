@@ -5,11 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withContext
-import java.io.DataInputStream
-import java.net.InetSocketAddress
-import java.net.Proxy
-import java.net.Socket
+import java.net.InetAddress
 
 /**
  * Whether the internet answers through BirdSocks' own proxy: a SOCKS5 CONNECT
@@ -28,36 +24,13 @@ object EgressProbe {
         val endpoint = GlobalSettings.getSocksDialEndpoint(context) ?: return@coroutineScope null
         val user = GlobalSettings.getSocksUser(context)
         val pass = GlobalSettings.getSocksPass(context)
-        TARGETS.map { target -> async(Dispatchers.IO) { runCatching { connect(endpoint, user, pass, target) }.getOrDefault(false) } }
-            .awaitAll().any { it }
-    }
-
-    private suspend fun connect(endpoint: InetSocketAddress, user: String, pass: String, target: String): Boolean =
-        withContext(Dispatchers.IO) {
-            Socket(Proxy.NO_PROXY).use { s ->
-                s.connect(endpoint, TIMEOUT_MS)
-                s.soTimeout = TIMEOUT_MS
-                val out = s.getOutputStream()
-                val inp = DataInputStream(s.getInputStream())
-                val auth = user.isNotEmpty()
-                out.write(byteArrayOf(5, 1, if (auth) 2 else 0))
-                if (inp.readByte().toInt() != 5) return@withContext false
-                when (inp.readByte().toInt()) {
-                    0 -> if (auth) return@withContext false
-                    2 -> {
-                        if (!auth) return@withContext false
-                        val u = user.toByteArray()
-                        val p = pass.toByteArray()
-                        out.write(byteArrayOf(1, u.size.toByte()) + u + byteArrayOf(p.size.toByte()) + p)
-                        inp.readByte()
-                        if (inp.readByte().toInt() != 0) return@withContext false
-                    }
-                    else -> return@withContext false
-                }
-                val ip = target.split('.').map { it.toInt().toByte() }.toByteArray()
-                out.write(byteArrayOf(5, 1, 0, 1) + ip + byteArrayOf(0x01, 0xBB.toByte()))
-                // The reply comes once the proxy's own connection is up, or refused.
-                inp.readByte().toInt() == 5 && inp.readByte().toInt() == 0
+        TARGETS.map { target ->
+            async(Dispatchers.IO) {
+                runCatching {
+                    val ip = InetAddress.getByAddress(target.split('.').map { it.toInt().toByte() }.toByteArray())
+                    SocksProbe.connect(endpoint, user, pass, ip, 443, TIMEOUT_MS)?.status == 0
+                }.getOrDefault(false)
             }
-        }
+        }.awaitAll().any { it }
+    }
 }

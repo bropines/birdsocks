@@ -63,7 +63,7 @@ class NetAddrTest {
     @Test fun restoreRemovesOnlyExactSocksListenerAssignmentsFromExtraEnvironment() {
         val expected = "NB_FORCE_RELAY=true\n# NB_SOCKS5_LISTENER_ADDRESS=0.0.0.0\nNB_SOCKS5_LISTENER_ADDRESS_OTHER=test\n"
         val json = buildJsonObject {
-            put("extra_env", " NB_SOCKS5_LISTENER_ADDRESS=192.0.2.10\r\n$expected\u2003NB_SOCKS5_LISTENER_ADDRESS=::\n")
+            put("extra_env", " NB_SOCKS5_LISTENER_PORT=1080\n NB_SOCKS5_LISTENER_ADDRESS=192.0.2.10\r\n$expected\u2003NB_SOCKS5_LISTENER_ADDRESS=::\n")
             put("socks_lan", true)
         }
         for (scopes in listOf(setOf(BackupFormat.Scope.SETTING), BackupFormat.Scope.entries.toSet())) {

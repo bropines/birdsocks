@@ -62,7 +62,7 @@ object GlobalSettings {
     fun setSocksAddress(context: Context, address: String) = setString(context, "socks_address", address.trim())
     fun getSocksPort(context: Context): Int = getSocksAddress(context).substringAfterLast(':').toIntOrNull() ?: DEFAULT_SOCKS_PORT
     /** Where apps on this device reach the proxy: the loopback host, also with LAN sharing on. */
-    fun getSocksHost(context: Context): String = getSocksAddress(context).substringBeforeLast(':')
+    fun getSocksHost(context: Context): String = getSocksAddress(context).substringBeforeLast(':').removeSurrounding("[", "]")
 
     /** The SOCKS and DNS editors offer only IPv4 loopback, not legacy wildcard binds. */
     fun isLoopbackAddress(address: String): Boolean =
@@ -216,8 +216,9 @@ object GlobalSettings {
     fun setExtraEnv(context: Context, env: String) = setString(context, "extra_env", env)
 
     internal fun withoutSocksListenerOverride(env: String): String {
-        val assignment = "NB_SOCKS5_LISTENER_ADDRESS="
-        if (assignment !in env) return env
+        val address = "NB_SOCKS5_LISTENER_ADDRESS="
+        val port = "NB_SOCKS5_LISTENER_PORT="
+        if (address !in env && port !in env) return env
         // Match the daemon bridge's Split("\n") and TrimSpace, including Go's Unicode whitespace.
         return env.splitToSequence('\n').filterNot { line ->
             val start = line.indexOfFirst {
@@ -225,7 +226,7 @@ object GlobalSettings {
                     it != '\u1680' && it !in '\u2000'..'\u200A' &&
                     it != '\u2028' && it != '\u2029' && it != '\u202F' && it != '\u205F' && it != '\u3000'
             }
-            start >= 0 && line.startsWith(assignment, start)
+            start >= 0 && (line.startsWith(address, start) || line.startsWith(port, start))
         }.joinToString("\n")
     }
 

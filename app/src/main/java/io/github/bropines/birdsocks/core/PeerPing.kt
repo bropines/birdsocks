@@ -5,13 +5,7 @@ import android.os.Build
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.DataInputStream
-import java.net.Inet4Address
-import java.net.Inet6Address
 import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.Proxy
-import java.net.Socket
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
@@ -103,58 +97,14 @@ object PeerPing {
     internal fun probeSocks(context: Context, peerIp: String): Result {
         val endpoint = GlobalSettings.getSocksDialEndpoint(context)
             ?: return Result(null, proxyAddressRefused = true)
-        val rtt = socksRoundTrip(endpoint, peerIp, GlobalSettings.getSocksUser(context), GlobalSettings.getSocksPass(context))
+        val rtt = runCatching {
+            val reply = SocksProbe.connect(
+                endpoint, GlobalSettings.getSocksUser(context), GlobalSettings.getSocksPass(context),
+                InetAddress.getByName(peerIp), SOCKS_PROBE_PORT, TIMEOUT_MS,
+            )
+            // An open port or an explicit connection refusal both prove the peer answered.
+            reply?.takeIf { it.status == 0 || it.status == 5 }?.latencyMs
+        }.getOrNull()
         return Result(rtt, source = if (rtt != null) Source.SOCKS_TCP else Source.NONE)
     }
-
-    private fun socksRoundTrip(endpoint: InetSocketAddress, peerIp: String, user: String, pass: String): Double? = runCatching {
-        val useAuth = user.isNotEmpty() && pass.isNotEmpty()
-        val method = if (useAuth) 0x02 else 0x00
-
-        val target = InetAddress.getByName(peerIp)
-        val addrBytes = when (target) {
-            is Inet4Address -> byteArrayOf(0x01) + target.address
-            is Inet6Address -> byteArrayOf(0x04) + target.address
-            else -> return null
-        }
-
-        Socket(Proxy.NO_PROXY).use { socket ->
-            socket.connect(endpoint, TIMEOUT_MS)
-            socket.soTimeout = TIMEOUT_MS
-            val out = socket.getOutputStream()
-            val inp = DataInputStream(socket.getInputStream())
-
-            // Greeting
-            out.write(byteArrayOf(0x05, 0x01, method.toByte()))
-            out.flush()
-            val gVer = inp.readUnsignedByte()
-            val gMethod = inp.readUnsignedByte()
-            if (gVer != 0x05 || gMethod != method) return null
-
-            if (useAuth) {
-                val uBytes = user.toByteArray(Charsets.UTF_8)
-                val pBytes = pass.toByteArray(Charsets.UTF_8)
-                if (uBytes.size > 255 || pBytes.size > 255) return null
-                out.write(byteArrayOf(0x01, uBytes.size.toByte()))
-                out.write(uBytes)
-                out.write(byteArrayOf(pBytes.size.toByte()))
-                out.write(pBytes)
-                out.flush()
-                if (inp.readUnsignedByte() != 0x01 || inp.readUnsignedByte() != 0x00) return null
-            }
-
-            // Timed CONNECT to peerIp:22 — 0x00 (open) and 0x05 (RST) both prove peer answered.
-            val startNs = SystemClock.elapsedRealtimeNanos()
-            val portHi = ((SOCKS_PROBE_PORT shr 8) and 0xFF).toByte()
-            val portLo = (SOCKS_PROBE_PORT and 0xFF).toByte()
-            out.write(byteArrayOf(0x05, 0x01, 0x00))
-            out.write(addrBytes)
-            out.write(byteArrayOf(portHi, portLo))
-            out.flush()
-            val rVer = inp.readUnsignedByte()
-            val rep = inp.readUnsignedByte()
-            val elapsedMs = (SystemClock.elapsedRealtimeNanos() - startNs) / 1_000_000.0
-            if (rVer == 0x05 && (rep == 0x00 || rep == 0x05)) elapsedMs else null
-        }
-    }.getOrNull()
 }

@@ -59,7 +59,8 @@
     <string name="admin_err_decode">サーバーの応答を読み取れませんでした（%1$s）。</string>
     <string name="admin_err_network">サーバーが応答しませんでした: %1$s</string>
     <string name="admin_err_proxy_socks_auth">サーバー接続がパスワード付き SOCKS5 プロキシ経由ですが、管理パネルはまだ対応していません。HTTP プロキシか、パスワードなしの SOCKS5 プロキシを使ってください。</string>
-    <string name="admin_err_proxy_bad">サーバー接続のプロキシアドレスが無効です。設定 → 接続を確認してください。</string>
+    <string name="admin_err_proxy_bad">プロキシのホスト名またはポートが無効です。設定 → 接続を確認してください。</string>
+    <string name="admin_err_proxy_https_required">ユーザー指定のプロキシ経由では、管理画面は暗号化されていない HTTP で認証情報を送信しません。管理サーバーの URL を HTTPS に変更するか、設定 → 接続でプロキシを無効にしてください。</string>
     <string name="admin_err_proxy_byedpi">サーバー接続が ByeDPI 経由ですが、ByeDPI が動作していません。先に BirdSocks を起動してください。</string>
     <!-- Overview -->
     <string name="admin_overview_account">アカウント</string>

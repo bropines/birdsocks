@@ -30,6 +30,12 @@ class PeerPingTest {
     private val app: Application get() = RuntimeEnvironment.getApplication()
     private val prefs get() = app.getSharedPreferences("global_settings", Context.MODE_PRIVATE)
 
+    @Test fun ipv6ListenerUsesAnUnbracketedHostForGo() {
+        GlobalSettings.setSocksAddress(app, "[::1]:1080")
+        assertEquals("::1", GlobalSettings.getSocksHost(app))
+        assertEquals("[::1]:1080", GlobalSettings.getSocksAddress(app))
+    }
+
     @Test fun unsafeStoredEndpointIsRefusedEvenWithLanSharingAndCredentials() {
         prefs.edit().putString("socks_address", "localhost.:1080").putBoolean("socks_lan", true).commit()
         GlobalSettings.setSocksUser(app, "test-user")
@@ -93,7 +99,7 @@ class PeerPingTest {
             assertEquals("test-password", readSizedString(input))
             output.write(byteArrayOf(1, 0))
             assertPacket(input, 5, 1, 0, 1, 100, 64, 0, 2, 0, 22)
-            output.write(byteArrayOf(5, 5))
+            output.write(byteArrayOf(5, 5, 0, 1, 0, 0, 0, 0, 0, 0))
         }) { port ->
             ProxySelector.setDefault(object : ProxySelector() {
                 override fun select(uri: URI): List<Proxy> {
@@ -126,7 +132,7 @@ class PeerPingTest {
             assertPacket(input, 5, 1, 0)
             output.write(byteArrayOf(5, 0))
             assertPacket(input, 5, 1, 0, 1, 100, 64, 0, 2, 0, 22)
-            output.write(byteArrayOf(5, 0))
+            output.write(byteArrayOf(5, 0, 0, 1, 0, 0, 0, 0, 0, 0))
         }) { port ->
             GlobalSettings.setSocksAddress(app, "[::1]:$port")
             GlobalSettings.setSocksLanShared(app, true)
