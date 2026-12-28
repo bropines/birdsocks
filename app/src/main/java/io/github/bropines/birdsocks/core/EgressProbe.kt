@@ -8,6 +8,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
 import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.Socket
 
 /**
@@ -24,20 +25,17 @@ object EgressProbe {
     /** True when any target accepts a connection through the proxy. */
     suspend fun internetThroughProxy(context: Context): Boolean? = coroutineScope {
         if (!GlobalSettings.isExitCardProbeEnabled(context)) return@coroutineScope null
-        val address = GlobalSettings.getSocksAddress(context)
-        if (!GlobalSettings.isLoopbackAddress(address)) return@coroutineScope null
-        val host = if (GlobalSettings.isSocksLanShared(context)) NetAddr.LOOPBACK_V4 else NetAddr.host(address)
-        val port = NetAddr.port(address) ?: return@coroutineScope null
+        val endpoint = GlobalSettings.getSocksDialEndpoint(context) ?: return@coroutineScope null
         val user = GlobalSettings.getSocksUser(context)
         val pass = GlobalSettings.getSocksPass(context)
-        TARGETS.map { target -> async(Dispatchers.IO) { runCatching { connect(host, port, user, pass, target) }.getOrDefault(false) } }
+        TARGETS.map { target -> async(Dispatchers.IO) { runCatching { connect(endpoint, user, pass, target) }.getOrDefault(false) } }
             .awaitAll().any { it }
     }
 
-    private suspend fun connect(host: String, port: Int, user: String, pass: String, target: String): Boolean =
+    private suspend fun connect(endpoint: InetSocketAddress, user: String, pass: String, target: String): Boolean =
         withContext(Dispatchers.IO) {
-            Socket().use { s ->
-                s.connect(InetSocketAddress(host, port), TIMEOUT_MS)
+            Socket(Proxy.NO_PROXY).use { s ->
+                s.connect(endpoint, TIMEOUT_MS)
                 s.soTimeout = TIMEOUT_MS
                 val out = s.getOutputStream()
                 val inp = DataInputStream(s.getInputStream())

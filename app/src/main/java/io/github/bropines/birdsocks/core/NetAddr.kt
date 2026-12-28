@@ -1,6 +1,8 @@
 package io.github.bropines.birdsocks.core
 
 import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 
 /**
@@ -15,6 +17,49 @@ object NetAddr {
 
     const val WILDCARD_V4 = "0.0.0.0"
     const val LOOPBACK_V4 = "127.0.0.1"
+
+    private val LOCAL_V4 = Regex("""127\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})""")
+    private val loopbackV4 = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+    private val loopbackV6 = InetAddress.getByAddress(ByteArray(16).apply { this[15] = 1 })
+
+    /** The daemon binds to 0.0.0.0 when LAN sharing is enabled. */
+    internal fun localSocksEndpoint(address: String, lanShared: Boolean = false): InetSocketAddress? =
+        parseLocalSocksAddress(address) { ip, port -> InetSocketAddress(if (lanShared) loopbackV4 else ip, port) }
+
+    /** Normalizes a legacy wildcard without enabling LAN sharing. */
+    internal fun localSocksAddress(address: String): String? = parseLocalSocksAddress(address) { ip, port ->
+        val host = if (ip is Inet4Address) ip.hostAddress else "[::1]"
+        "$host:$port"
+    }
+
+    /** Only literal loopback and legacy wildcard binds, with no name resolution. */
+    private inline fun <T> parseLocalSocksAddress(address: String, build: (InetAddress, Int) -> T): T? {
+        val separator = address.lastIndexOf(':')
+        if (separator <= 0) return null
+        val portText = address.substring(separator + 1)
+        if (portText.length !in 1..5 || portText.any { it !in '0'..'9' }) return null
+        val port = portText.toInt()
+        if (port !in 1..65535) return null
+
+        val host = address.substring(0, separator)
+        val ip = when {
+            host == WILDCARD_V4 || host == LOOPBACK_V4 -> loopbackV4
+            host == "[::]" || host == "[::1]" -> loopbackV6
+            host.length == 9 && host.all { it.code < 128 } && host.equals("localhost", ignoreCase = true) -> loopbackV4
+            else -> {
+                val match = LOCAL_V4.matchEntire(host) ?: return null
+                val octets = ByteArray(4)
+                octets[0] = 127
+                for (i in 1..3) {
+                    val octet = match.groupValues[i].toInt()
+                    if (octet > 255) return null
+                    octets[i] = octet.toByte()
+                }
+                InetAddress.getByAddress(octets)
+            }
+        }
+        return build(ip, port)
+    }
 
     /** Host part of a `host:port` pair, or an empty string when malformed. */
     fun host(addr: String): String =

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import android.provider.Settings
+import java.net.InetSocketAddress
 
 /**
  * The app's own settings, in one SharedPreferences file. NetBird's settings —
@@ -43,28 +44,29 @@ object GlobalSettings {
     // --- The SOCKS5 proxy the daemon serves ---
     const val DEFAULT_SOCKS_ADDRESS = "127.0.0.1:$DEFAULT_SOCKS_PORT"
 
-    /**
-     * host:port the proxy listens on: any address in 127.0.0.0/8 (a random one
-     * keeps it off the well-known 127.0.0.1), or 0.0.0.0 with LAN sharing on.
-     */
-    fun getSocksAddress(context: Context): String {
-        getString(context, "socks_address", "").takeIf { it.isNotBlank() }?.let { return it }
-        // Before addresses there was only a port.
-        val oldPort = prefs(context).getInt("socks_port", DEFAULT_SOCKS_PORT)
-        return "127.0.0.1:$oldPort"
+    /** The local SOCKS listener; LAN sharing is a separate, explicit setting. */
+    fun getSocksAddress(context: Context): String =
+        storedSocksAddress(prefs(context))?.let(NetAddr::localSocksAddress) ?: DEFAULT_SOCKS_ADDRESS
+
+    /** Probes refuse invalid stored addresses rather than silently dialing another listener. */
+    internal fun getSocksDialEndpoint(context: Context): InetSocketAddress? =
+        storedSocksAddress(prefs(context))?.let { NetAddr.localSocksEndpoint(it, isSocksLanShared(context)) }
+
+    private fun storedSocksAddress(prefs: SharedPreferences): String? = try {
+        prefs.getString("socks_address", null)?.takeIf { it.isNotBlank() }
+            // Before addresses there was only a port.
+            ?: "127.0.0.1:${prefs.getInt("socks_port", DEFAULT_SOCKS_PORT)}"
+    } catch (_: ClassCastException) {
+        null // A mistyped stored address or legacy port is not a dial target.
     }
     fun setSocksAddress(context: Context, address: String) = setString(context, "socks_address", address.trim())
     fun getSocksPort(context: Context): Int = getSocksAddress(context).substringAfterLast(':').toIntOrNull() ?: DEFAULT_SOCKS_PORT
     /** Where apps on this device reach the proxy: the loopback host, also with LAN sharing on. */
     fun getSocksHost(context: Context): String = getSocksAddress(context).substringBeforeLast(':')
 
-    /** host:port in 127.0.0.0/8, port 1–65535: the only kind of address a proxy here may take. */
-    fun isLoopbackAddress(address: String): Boolean {
-        val host = address.substringBeforeLast(':', "")
-        val port = address.substringAfterLast(':', "").toIntOrNull() ?: return false
-        val octets = host.split('.').map { it.toIntOrNull() ?: return false }
-        return port in 1..65535 && octets.size == 4 && octets[0] == 127 && octets.all { it in 0..255 }
-    }
+    /** The SOCKS and DNS editors offer only IPv4 loopback, not legacy wildcard binds. */
+    fun isLoopbackAddress(address: String): Boolean =
+        address.startsWith("127.") && NetAddr.localSocksAddress(address) != null
 
     /** A random 127.x.y.z on [port]: a proxy other apps do not find on 127.0.0.1. */
     fun randomLoopback(port: Int): String = "127.${(1..254).random()}.${(1..254).random()}.${(1..254).random()}:$port"
@@ -209,9 +211,23 @@ object GlobalSettings {
         prefs(context).edit().remove("account_email_$profile").remove("dns_labels_$profile").remove("tun_overlay_$profile")
             .remove("tun_self_$profile").apply()
     }
-    /** NAME=value lines handed to the daemon as they are. */
-    fun getExtraEnv(context: Context): String = getString(context, "extra_env", "")
+    /** NAME=value lines; the primary SOCKS bind is governed by its own settings. */
+    fun getExtraEnv(context: Context): String = withoutSocksListenerOverride(getString(context, "extra_env", ""))
     fun setExtraEnv(context: Context, env: String) = setString(context, "extra_env", env)
+
+    internal fun withoutSocksListenerOverride(env: String): String {
+        val assignment = "NB_SOCKS5_LISTENER_ADDRESS="
+        if (assignment !in env) return env
+        // Match the daemon bridge's Split("\n") and TrimSpace, including Go's Unicode whitespace.
+        return env.splitToSequence('\n').filterNot { line ->
+            val start = line.indexOfFirst {
+                it !in '\t'..'\r' && it != ' ' && it != '\u0085' && it != '\u00A0' &&
+                    it != '\u1680' && it !in '\u2000'..'\u200A' &&
+                    it != '\u2028' && it != '\u2029' && it != '\u202F' && it != '\u205F' && it != '\u3000'
+            }
+            start >= 0 && line.startsWith(assignment, start)
+        }.joinToString("\n")
+    }
 
     /** The name this device registers under: the user's, or the one Android shows. */
     fun getDeviceName(context: Context): String =

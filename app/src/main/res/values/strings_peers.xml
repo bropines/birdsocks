@@ -35,6 +35,7 @@
     <!-- The connection card's caption under the latency, or under the dash
          where there is none. -->
     <string name="peer_conn_not_measured">Not measured yet</string>
+    <string name="peer_conn_proxy_address_refused">Peer probe blocked: a valid local SOCKS5 address is required.</string>
     <string name="peer_conn_not_connected">No connection now</string>
     <string name="peer_conn_lazy">Connects on first use</string>
 

@@ -18,9 +18,13 @@ class EgressProbeTest {
         assertNull(EgressProbe.internetThroughProxy(context))
     }
 
-    @Test fun ignoresNonLoopbackProxyFromPreferences() = kotlinx.coroutines.runBlocking {
+    @Test fun invalidStoredEndpointDoesNotConnectToFallbackWithRetainedCredentials() = kotlinx.coroutines.runBlocking {
         val context = RuntimeEnvironment.getApplication()
         GlobalSettings.setSocksAddress(context, "192.0.2.1:1234")
+        GlobalSettings.setSocksUser(context, "test-user")
+        GlobalSettings.setSocksPass(context, "test-password")
+        assertEquals(GlobalSettings.DEFAULT_SOCKS_ADDRESS, GlobalSettings.getSocksAddress(context))
+        assertNull(GlobalSettings.getSocksDialEndpoint(context))
         assertNull(EgressProbe.internetThroughProxy(context))
     }
 }

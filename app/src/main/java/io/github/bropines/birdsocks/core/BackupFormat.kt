@@ -238,14 +238,14 @@ object BackupFormat {
         }
     }
 
-    /** What a restore writes, and the keys it passed over (unknown, or not of their type). */
+    /** What a restore writes, and the keys it passed over (unknown or invalid). */
     class ImportedPrefs(val values: Map<String, Any>, val skipped: List<String>)
 
     /**
-     * The entries of [json] a restore of [scopes] writes: listed keys whose
-     * value has the type this build stores them as. Listed keys of another
-     * scope are left alone; anything else is skipped rather than refused, as an
-     * older backup may hold a key a later build dropped.
+     * The entries of [json] a restore of [scopes] writes: listed keys of the
+     * expected type and value. Listed keys of another scope are left alone;
+     * anything else is skipped rather than refused, as an older backup may
+     * hold a key a later build dropped.
      */
     fun importPrefs(json: JsonObject, scopes: Set<Scope>): ImportedPrefs {
         val values = linkedMapOf<String, Any>()
@@ -259,7 +259,13 @@ object BackupFormat {
                 Type.BOOLEAN -> prim.takeIf { !it.isString }?.booleanOrNull
                 Type.INT -> prim.takeIf { !it.isString }?.intOrNull
             }
-            if (value != null) values[key] = value else skipped += key
+            val accepted = when (key) {
+                "socks_address" -> (value as? String)?.let(NetAddr::localSocksAddress)
+                "socks_port" -> (value as? Int)?.takeIf { it in 1..65535 }
+                "extra_env" -> (value as? String)?.let(GlobalSettings::withoutSocksListenerOverride)
+                else -> value
+            }
+            if (accepted != null) values[key] = accepted else skipped += key
         }
         return ImportedPrefs(values, skipped)
     }

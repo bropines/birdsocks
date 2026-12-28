@@ -10,6 +10,7 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.Socket
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
@@ -36,6 +37,7 @@ object PeerPing {
         val localEndpoint: String? = null,
         val remoteEndpoint: String? = null,
         val source: Source = Source.NONE,
+        val proxyAddressRefused: Boolean = false,
     )
 
     enum class Source { ICMP, SOCKS_TCP, DAEMON, NONE }
@@ -59,8 +61,9 @@ object PeerPing {
 
         // 2. In Proxy mode (or if ICMP is filtered), time a SOCKS5 TCP probe over the mesh.
         if (peerIp.isNotEmpty() && NetbirdState.daemon.value == NetbirdState.Daemon.Running) {
-            socksProbe(context, peerIp)?.let { rtt ->
-                return@withContext Result(rtt, localEp, remoteEp, Source.SOCKS_TCP)
+            val probe = probeSocks(context, peerIp)
+            if (probe.proxyAddressRefused || probe.latencyMs != null) {
+                return@withContext probe.copy(localEndpoint = localEp, remoteEndpoint = remoteEp)
             }
         }
 
@@ -97,15 +100,16 @@ object PeerPing {
         if (matcher.find()) matcher.group(1)?.toDoubleOrNull() else null
     }.getOrNull()
 
-    private fun socksProbe(context: Context, peerIp: String): Double? = runCatching {
-        val addrStr = NetAddr.dialable(GlobalSettings.getSocksAddress(context))
-        val colon = addrStr.lastIndexOf(':')
-        if (colon <= 0) return null
-        val host = addrStr.substring(0, colon).trim('[', ']')
-        val port = addrStr.substring(colon + 1).toIntOrNull() ?: return null
-        val user = GlobalSettings.getSocksUser(context)
-        val pass = GlobalSettings.getSocksPass(context)
+    internal fun probeSocks(context: Context, peerIp: String): Result {
+        val endpoint = GlobalSettings.getSocksDialEndpoint(context)
+            ?: return Result(null, proxyAddressRefused = true)
+        val rtt = socksRoundTrip(endpoint, peerIp, GlobalSettings.getSocksUser(context), GlobalSettings.getSocksPass(context))
+        return Result(rtt, source = if (rtt != null) Source.SOCKS_TCP else Source.NONE)
+    }
+
+    private fun socksRoundTrip(endpoint: InetSocketAddress, peerIp: String, user: String, pass: String): Double? = runCatching {
         val useAuth = user.isNotEmpty() && pass.isNotEmpty()
+        val method = if (useAuth) 0x02 else 0x00
 
         val target = InetAddress.getByName(peerIp)
         val addrBytes = when (target) {
@@ -114,30 +118,29 @@ object PeerPing {
             else -> return null
         }
 
-        Socket().use { socket ->
-            socket.connect(InetSocketAddress(host, port), TIMEOUT_MS)
+        Socket(Proxy.NO_PROXY).use { socket ->
+            socket.connect(endpoint, TIMEOUT_MS)
             socket.soTimeout = TIMEOUT_MS
             val out = socket.getOutputStream()
             val inp = DataInputStream(socket.getInputStream())
 
             // Greeting
-            val methods = if (useAuth) byteArrayOf(0x05, 0x01, 0x02) else byteArrayOf(0x05, 0x01, 0x00)
-            out.write(methods)
+            out.write(byteArrayOf(0x05, 0x01, method.toByte()))
             out.flush()
             val gVer = inp.readUnsignedByte()
             val gMethod = inp.readUnsignedByte()
-            if (gVer != 0x05 || gMethod == 0xFF) return null
+            if (gVer != 0x05 || gMethod != method) return null
 
-            if (gMethod == 0x02) {
+            if (useAuth) {
                 val uBytes = user.toByteArray(Charsets.UTF_8)
                 val pBytes = pass.toByteArray(Charsets.UTF_8)
+                if (uBytes.size > 255 || pBytes.size > 255) return null
                 out.write(byteArrayOf(0x01, uBytes.size.toByte()))
                 out.write(uBytes)
                 out.write(byteArrayOf(pBytes.size.toByte()))
                 out.write(pBytes)
                 out.flush()
-                inp.readUnsignedByte()
-                if (inp.readUnsignedByte() != 0x00) return null
+                if (inp.readUnsignedByte() != 0x01 || inp.readUnsignedByte() != 0x00) return null
             }
 
             // Timed CONNECT to peerIp:22 — 0x00 (open) and 0x05 (RST) both prove peer answered.

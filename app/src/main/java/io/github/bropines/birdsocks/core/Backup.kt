@@ -263,7 +263,7 @@ object Backup {
      */
     private fun applyPrefs(context: Context, json: JsonObject, scopes: Set<Scope>, replaceProfileKeys: Boolean): Restored {
         val imported = BackupFormat.importPrefs(json, scopes)
-        if (imported.skipped.isNotEmpty()) log("WARN", "Restore skipped unknown or mistyped settings: ${imported.skipped.joinToString()}")
+        if (imported.skipped.isNotEmpty()) log("WARN", "Restore skipped unknown or invalid settings: ${imported.skipped.joinToString()}")
         val before = GlobalSettings.snapshot(context)
         val values = imported.values.toMutableMap()
         // A settings file carries no proxy password: sharing the proxy on the

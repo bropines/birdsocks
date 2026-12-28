@@ -26,6 +26,7 @@
     <string name="peer_group_dns">DNS</string>
 
     <string name="peer_conn_not_measured">Ещё не измерена</string>
+    <string name="peer_conn_proxy_address_refused">Проверка пира заблокирована: нужен корректный локальный адрес SOCKS5.</string>
     <string name="peer_conn_not_connected">Сейчас не соединён</string>
     <string name="peer_conn_lazy">Подключится при обращении</string>
 

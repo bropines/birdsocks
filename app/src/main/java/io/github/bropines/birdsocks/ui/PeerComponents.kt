@@ -461,6 +461,7 @@ private class PeerSheetStrings(
     val connection: String,
     val latency: String,
     val notMeasured: String,
+    val proxyAddressRefused: String,
     val notConnected: String,
     val lazyIdle: String,
     val sshServer: String,
@@ -787,6 +788,7 @@ internal fun PeerDetailsModal(
         connection = stringResource(R.string.peer_group_connection),
         latency = stringResource(R.string.nb_peer_latency),
         notMeasured = stringResource(R.string.peer_conn_not_measured),
+        proxyAddressRefused = stringResource(R.string.peer_conn_proxy_address_refused),
         notConnected = stringResource(R.string.peer_conn_not_connected),
         lazyIdle = stringResource(R.string.peer_conn_lazy),
         sshServer = stringResource(R.string.nb_details_ssh),
@@ -1352,8 +1354,8 @@ private fun PeerCardGroup.icon(): ImageVector = when (this) {
  * The connection as the daemon measured it: the latency as the figure, and under it the two
  * ends it runs between — this device's ICE endpoint to the peer's while connected directly,
  * the two overlay addresses otherwise — because a bare "24 ms" says nothing about what was 24 ms
- * away. NetBird measures by itself, so the card is a statement, not a button; while the
- * peer is connecting the loading indicator runs where its icon was.
+ * away. Tapping the card probes again; while the peer is connecting or a probe is
+ * running, the loading indicator runs where its icon was.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -1365,10 +1367,13 @@ private fun PeerConnectionCard(page: PeerPage.Peer, selfAddress: String, strings
     var measuring by remember(peer.address) { mutableStateOf(false) }
     var probeResult by remember(peer.address) { mutableStateOf<PeerPing.Result?>(null) }
 
-    val effectiveLatencyMs = probeResult?.latencyMs ?: peer.latencyMs?.takeIf { peer.connected }
+    val proxyAddressRefused = !measuring && probeResult?.proxyAddressRefused == true
+    val effectiveLatencyMs = if (proxyAddressRefused) null else
+        probeResult?.latencyMs ?: peer.latencyMs?.takeIf { peer.connected }
     val latency = effectiveLatencyMs?.let(::latencyText)
     val caption = when {
         measuring -> strings.connecting
+        proxyAddressRefused -> strings.proxyAddressRefused
         latency != null -> strings.latency
         peer.connected -> strings.notMeasured
         peer.connecting -> strings.connecting
