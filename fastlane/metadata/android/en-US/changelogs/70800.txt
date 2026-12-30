@@ -1,0 +1,2 @@
+Automatic GitHub checks at launch are now opt-in. F-Droid installs continue to use store updates.
+Removed background checks for NetBird desktop releases and cloud instance metadata.

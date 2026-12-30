@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.8] - 2026-12-30
+
+### Changed
+- GitHub update checks at launch are off by default. After a manual install, check for updates on demand or enable checks in Settings. F-Droid installations leave updates to the store.
+- The embedded NetBird client no longer checks for desktop releases or contacts cloud instance metadata services.
+
 ## [0.7.7] - 2026-12-28
 
 ### Fixed

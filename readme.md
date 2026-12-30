@@ -162,7 +162,7 @@ It says what is actually going on:
 
 | Layer | Technology | Purpose |
 |---|---|---|
-| **Daemon** | Go → `libnetbird.so` | NetBird's own daemon (`client/server`) from a pinned release, plus 15 patches. It is built as a static `GOOS=linux` binary and runs in netstack mode as a child process of the app. |
+| **Daemon** | Go → `libnetbird.so` | NetBird's own daemon (`client/server`) from a pinned release, plus 17 patches. It is built as a static `GOOS=linux` binary and runs in netstack mode as a child process of the app. |
 | **Bridge** | Go → `appctr.aar` (gomobile) | Starts and stops the daemon, gives it the Android facts a Linux binary cannot find (DNS servers, time zone, device), and relays its gRPC API to Kotlin. |
 | **App** | Kotlin + Jetpack Compose | The foreground service, the screens, VPN mode, ByeDPI, backups and automation. |
 | **Native** | C → `hev-socks5-tunnel`, `byedpi` | The tunnel engine of VPN mode, and the DPI bypass for the server connection. |
@@ -180,7 +180,7 @@ It says what is actually going on:
 
 ### Patches to NetBird
 
-BirdSocks keeps 15 patches in [`appctr/patches/`](appctr/patches/), each one documented in [`recreate_patches.sh`](appctr/patches/recreate_patches.sh):
+BirdSocks keeps 17 patches in [`appctr/patches/`](appctr/patches/), each one documented in [`recreate_patches.sh`](appctr/patches/recreate_patches.sh):
 
 | Patch | Purpose |
 |---|---|
@@ -199,6 +199,8 @@ BirdSocks keeps 15 patches in [`appctr/patches/`](appctr/patches/), each one doc
 | `13-rosenpass-netstack` | Rosenpass exchange inside the overlay network |
 | `14-rosenpass-status` | Per-peer Rosenpass status |
 | `15-rosenpass-guard` | Optional traffic blocking until the first Rosenpass exchange |
+| `16-disable-version-fetch` | Disable NetBird desktop release polling |
+| `17-local-system-info` | Collect device information locally without cloud metadata requests |
 
 ---
 
@@ -271,7 +273,7 @@ Where the NetBird server is blocked or its TLS handshake is filtered, set **Sett
 - **Proxy:** your SOCKS5 or HTTP proxy, with a username and password if it asks for them. Server names go to it unresolved, so a poisoned resolver cannot redirect them.
 - **ByeDPI:** a built-in [ByeDPI](https://github.com/hufrea/byedpi) on a random loopback address desyncs the TLS handshake. The flags are editable, and options that would bind, fork or touch files are dropped.
 
-What goes this way: management, signal, the relay (over WebSocket) and the daemon's sign-in and update requests. Traffic between peers is WireGuard over UDP and keeps its own way. Loopback, private and metadata addresses never go through the proxy.
+What goes this way: management, signal, the relay (over WebSocket) and the daemon's sign-in requests. Traffic between peers is WireGuard over UDP and keeps its own way. Loopback, private and metadata addresses never go through the proxy.
 
 ---
 
@@ -290,7 +292,8 @@ The actions are `CONNECT`, `DISCONNECT`, `TOGGLE`, `RESTART`, `GET_STATUS`, `SET
 
 ## 🔒 Privacy and security
 
-- **No telemetry.** NetBird's metrics push stays off. BirdSocks talks to your NetBird server, the relays it names and NetBird's update check. Its exit-node check opens a connection to 1.1.1.1, 8.8.8.8 or 77.88.8.8 through the proxy, and sends nothing over it.
+- **Telemetry.** NetBird metrics uploads are disabled. With an exit node selected, the optional connectivity check opens TCP connections through the proxy to 1.1.1.1, 8.8.8.8 and 77.88.8.8 on port 443. It sends no application data. You can turn this check off in Settings.
+- F-Droid manages updates when you install through its client. For manual installs, BirdSocks contacts GitHub for updates only when you request a check or enable checks at launch. The embedded client does not poll NetBird for releases or query cloud instance metadata.
 - **Credentials:** the proxies' credentials and the automation token stay on the phone. A settings backup leaves them out; a full backup encrypts them with your password.
 - **Loopback only by default:** the proxies listen on loopback. Shared on the LAN without a password, the SOCKS5 proxy shows a warning.
 - **Peers:** with Access to the phone on, peers reach only what your ACLs allow, and never BirdSocks' own proxies.

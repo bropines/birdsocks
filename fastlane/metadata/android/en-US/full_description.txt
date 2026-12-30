@@ -16,10 +16,14 @@ It works with NetBird Cloud and with a self-hosted NetBird server.
 • Session expiry shown in advance and extended in the browser
 • Diagnostics: events, logs, access check, packet capture, debug bundle
 • Quick Settings tile, start after reboot, birdsocks:// links
-• Material 3; English and Russian
+• Material 3; English, Russian and Japanese
 
 <b>Network access</b>
-The app talks to the NetBird management server you choose (NetBird Cloud by default), to its signal and relay servers and to your peers. A debug bundle is uploaded to NetBird only when you ask for it.
+BirdSocks connects to your NetBird management server (NetBird Cloud by default), its signal and relay servers, peers and DNS resolvers. It also uses the network’s STUN or TURN servers to establish connections. Uploading a debug bundle to NetBird requires your approval.
+
+With an exit node selected, the optional connectivity check opens TCP connections through the proxy to 1.1.1.1, 8.8.8.8 and 77.88.8.8 on port 443. It sends no application data. You can turn this check off in Settings.
+
+F-Droid manages updates when you install through its client. For manual installs, BirdSocks contacts GitHub for updates only when you request a check or enable checks at launch. The embedded client does not poll NetBird for releases or query cloud instance metadata.
 
 <b>Requirements</b>
 Android 7.0 or newer and an account on NetBird Cloud or on a self-hosted NetBird server. No root.
