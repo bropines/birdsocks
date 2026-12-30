@@ -137,22 +137,17 @@ android {
         }
     }
 
-    // Whether the app asks GitHub for a newer release on launch by default.
-    // True for the builds published here; a store that updates the app itself
-    // (F-Droid) builds with -PupdateCheckDefault=false, and the user can switch
-    // it either way in Settings.
+    // The published APK also serves sideloads, including downloads from the
+    // F-Droid website. Launch checks are opt-in regardless of the installer.
     defaultConfig.buildConfigField(
         "boolean", "UPDATE_CHECK_DEFAULT",
-        (project.findProperty("updateCheckDefault") ?: "true").toString()
+        (project.findProperty("updateCheckDefault") ?: "false").toString()
     )
 
-    // Whether the app can update itself from GitHub at all: the launch check,
-    // the About screen's check, download and install, and the
-    // REQUEST_INSTALL_PACKAGES permission they need. F-Droid builds with
-    // -PselfUpdate=false: it delivers updates itself, its policy has an app
-    // download no executable code, and a GitHub APK would not install over its
-    // signature anyway. The permission goes through a release manifest that
-    // removes it.
+    // F-Droid reproduces the GitHub APK. UpdateChannel disables the entire
+    // updater at runtime for installs managed by F-Droid and other stores.
+    // Independent builds can disable it and remove REQUEST_INSTALL_PACKAGES
+    // and the update FileProvider with -PselfUpdate=false.
     val selfUpdate = (project.findProperty("selfUpdate") ?: "true").toString().toBoolean()
     defaultConfig.buildConfigField("boolean", "SELF_UPDATE", selfUpdate.toString())
     if (!selfUpdate) {

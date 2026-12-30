@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit
  * device's ABI, downloads it, checks it against the release's SHA256SUMS and
  * hands it to the system installer.
  *
- * Only where [UpdateChannel.selfUpdate] allows it; the callers check. The state
+ * The UI and updater both enforce [UpdateChannel.selfUpdate]. The state
  * is process-wide, so a download goes on when the About dialog is closed and
  * the main screen can mark the Info button while an update waits.
  *
@@ -123,6 +123,7 @@ object Updater {
 
     /** Asks GitHub; updates [state] and returns it. Never throws. */
     suspend fun check(context: Context): State {
+        if (!UpdateChannel.selfUpdate(context)) return State.Idle
         when (_state.value) {
             is State.Checking, is State.Downloading -> return _state.value
             else -> Unit
@@ -173,6 +174,7 @@ object Updater {
      * also be this app's package and a higher versionCode, or it is dropped.
      */
     suspend fun download(context: Context) {
+        if (!UpdateChannel.selfUpdate(context)) return
         val release = (_state.value as? State.Available)?.release
             ?: (_state.value as? State.Failed)?.release
             ?: return
@@ -301,6 +303,7 @@ object Updater {
      * says so — before a download, not after one.
      */
     fun canInstallPackages(context: Context): Boolean {
+        if (!UpdateChannel.selfUpdate(context)) return false
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()) return true
         Toast.makeText(context, context.getString(R.string.update_grant_permission), Toast.LENGTH_LONG).show()
         runCatching {
@@ -335,6 +338,7 @@ object Updater {
      * which the app has to start itself.
      */
     fun onInstallStatus(activity: Activity, intent: Intent) {
+        if (!UpdateChannel.selfUpdate(activity)) return
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Int.MIN_VALUE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)?.let { confirm ->

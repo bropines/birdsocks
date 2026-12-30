@@ -27,7 +27,7 @@
 
     <!-- Updates -->
     <string name="update_check_on_launch">アップデートを自動で確認</string>
-    <string name="update_check_on_launch_desc">BirdSocks を開くたびに GitHub に新しいリリースを問い合わせ、あれば通知します。ダウンロードをタップするまで何もダウンロードされません。</string>
+    <string name="update_check_on_launch_desc">有効にすると、起動時に GitHub で新しいリリースを確認します。ダウンロードは「ダウンロード」をタップしたときにのみ始まります。</string>
     <string name="update_check_now">アップデートを確認</string>
     <string name="update_check_now_desc">今すぐ GitHub に問い合わせます。新しいリリースは「BirdSocks について」からダウンロードしてインストールできます</string>
     <string name="update_checking">確認中…</string>

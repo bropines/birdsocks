@@ -35,7 +35,7 @@
 
     <!-- Updates -->
     <string name="update_check_on_launch">Check for updates automatically</string>
-    <string name="update_check_on_launch_desc">Asks GitHub for a newer release each time BirdSocks opens and says when there is one. Nothing is downloaded until you tap Download.</string>
+    <string name="update_check_on_launch_desc">When enabled, BirdSocks checks GitHub for a new release on launch. Downloads start only when you tap Download.</string>
     <string name="update_check_now">Check for updates</string>
     <string name="update_check_now_desc">Asks GitHub now; a newer release can be downloaded and installed from About</string>
     <string name="update_checking">Checking…</string>

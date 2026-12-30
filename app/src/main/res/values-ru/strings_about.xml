@@ -35,7 +35,7 @@
 
     <!-- Updates -->
     <string name="update_check_on_launch">Проверять обновления автоматически</string>
-    <string name="update_check_on_launch_desc">При каждом открытии BirdSocks спрашивает GitHub о новом релизе и сообщает, если он есть. Ничего не скачивается, пока вы не нажмёте «Скачать».</string>
+    <string name="update_check_on_launch_desc">Если включить, при запуске BirdSocks проверит наличие новой версии на GitHub. Загрузка начнётся только после нажатия «Скачать».</string>
     <string name="update_check_now">Проверить обновления</string>
     <string name="update_check_now_desc">Спросить GitHub сейчас; новый релиз скачивается и ставится из окна «О BirdSocks»</string>
     <string name="update_checking">Проверка…</string>
