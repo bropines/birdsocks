@@ -1,0 +1,150 @@
+--- netbird_orig/version/update.go
++++ netbird_src/version/update.go
+@@ -14,13 +14,13 @@
+ 	fetchPeriod = 30 * time.Minute
+ )
+ 
+-var (
+-	versionURL = "https://pkgs.netbird.io/releases/latest/version"
+-)
+-
+ // Update fetch the version info periodically and notify the onUpdateListener in case the UI version or the
+ // daemon version are deprecated
+ type Update struct {
++	// BirdSocks ships the daemon inside the APK. Only upstream tests supply
++	// a URL, scoped to their own local server.
++	versionURL string
++
+ 	httpAgent       string
+ 	uiVersion       *goversion.Version
+ 	daemonVersion   *goversion.Version
+@@ -34,7 +34,7 @@
+ 	listenerLock     sync.Mutex
+ }
+ 
+-// NewUpdate instantiate Update and start to fetch the new version information
++// NewUpdate keeps local version information without contacting a release server.
+ func NewUpdate(httpAgent string) *Update {
+ 	currentVersion, err := goversion.NewVersion(version)
+ 	if err != nil {
+@@ -108,7 +108,7 @@
+ }
+ 
+ func (u *Update) StartFetcher() {
+-	if u.fetchTicker != nil {
++	if u.versionURL == "" || u.fetchTicker != nil {
+ 		return
+ 	}
+ 	u.fetchTicker = time.NewTicker(fetchPeriod)
+@@ -130,9 +130,9 @@
+ }
+ 
+ func (u *Update) fetchVersion() bool {
+-	log.Debugf("fetching version info from %s", versionURL)
++	log.Debugf("fetching version info from %s", u.versionURL)
+ 
+-	req, err := http.NewRequest("GET", versionURL, nil)
++	req, err := http.NewRequest("GET", u.versionURL, nil)
+ 	if err != nil {
+ 		log.Errorf("failed to create request for version info: %s", err)
+ 		return false
+--- netbird_orig/version/update_test.go
++++ netbird_src/version/update_test.go
+@@ -17,13 +17,14 @@
+ 		fmt.Fprintf(w, "10.0.0")
+ 	}))
+ 	defer svr.Close()
+-	versionURL = svr.URL
+ 
+ 	wg := &sync.WaitGroup{}
+ 	wg.Add(1)
+ 
+ 	onUpdate := false
+-	u := NewUpdateAndStart(httpAgent)
++	u := NewUpdate(httpAgent)
++	u.versionURL = svr.URL
++	go u.StartFetcher()
+ 	defer u.StopWatch()
+ 	u.SetOnUpdateListener(func() {
+ 		onUpdate = true
+@@ -42,23 +43,17 @@
+ 		fmt.Fprintf(w, "10.0.0")
+ 	}))
+ 	defer svr.Close()
+-	versionURL = svr.URL
+ 
+-	wg := &sync.WaitGroup{}
+-	wg.Add(1)
+-
+-	onUpdate := false
+-	u := NewUpdateAndStart(httpAgent)
+-	defer u.StopWatch()
++	// Fetch exactly once. A timeout alone cannot prove that the local
++	// server responded or synchronize StopWatch with the fetcher.
++	u := NewUpdate(httpAgent)
++	u.versionURL = svr.URL
++	if !u.fetchVersion() {
++		t.Fatal("local test server did not supply a version")
++	}
+ 	u.SetOnUpdateListener(func() {
+-		onUpdate = true
+-		wg.Done()
++		t.Error("invalid update")
+ 	})
+-
+-	waitTimeout(wg)
+-	if onUpdate == true {
+-		t.Errorf("invalid update")
+-	}
+ }
+ 
+ func TestDaemonUpdate(t *testing.T) {
+@@ -67,13 +62,14 @@
+ 		fmt.Fprintf(w, "11.0.0")
+ 	}))
+ 	defer svr.Close()
+-	versionURL = svr.URL
+ 
+ 	wg := &sync.WaitGroup{}
+ 	wg.Add(1)
+ 
+ 	onUpdate := false
+-	u := NewUpdateAndStart(httpAgent)
++	u := NewUpdate(httpAgent)
++	u.versionURL = svr.URL
++	go u.StartFetcher()
+ 	defer u.StopWatch()
+ 	u.SetOnUpdateListener(func() {
+ 		onUpdate = true
+--- netbird_orig/version/birdsocks_no_updater_test.go
++++ netbird_src/version/birdsocks_no_updater_test.go
+@@ -0,0 +1,29 @@
++package version
++
++import (
++	"testing"
++	"time"
++)
++
++func TestBirdSocksNoDesktopUpdater(t *testing.T) {
++	// The daemon starts the fetcher when the UI subscribes to events.
++	u := NewUpdate("nb/client")
++	if u.versionURL != "" {
++		t.Fatal("embedded daemon has an update URL")
++	}
++	done := make(chan struct{})
++	go func() {
++		defer close(done)
++		u.StartFetcher()
++		u.StartFetcher()
++	}()
++	select {
++	case <-done:
++	case <-time.After(time.Second):
++		t.Fatal("version fetcher started a background loop")
++	}
++	if u.fetchTicker != nil || u.LatestVersion() != nil {
++		t.Fatal("embedded daemon started a version check")
++	}
++	u.StopWatch()
++}

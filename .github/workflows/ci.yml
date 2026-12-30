@@ -89,6 +89,7 @@ jobs:
             ./shared/relay/client/dialer/ws/ \
             ./client/grpc/ \
             ./client/system/ \
+            ./version/ \
             ./client/internal/stdnet/
 
       - name: Check ML-KEM transport, policy and peer status

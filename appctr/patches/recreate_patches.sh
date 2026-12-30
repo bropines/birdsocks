@@ -260,3 +260,14 @@ make_patch 14-rosenpass-status.patch \
     client/proto/daemon.pb.go
 
 make_patch 15-rosenpass-guard.patch "${guard_files[@]}"
+
+# The embedded client is updated with the APK.
+make_patch 16-disable-version-fetch.patch \
+    version/update.go \
+    version/update_test.go \
+    version/birdsocks_no_updater_test.go
+
+# The Linux daemon runs on Android, where cloud instance detection is irrelevant.
+make_patch 17-local-system-info.patch \
+    client/system/static_info_update.go \
+    client/system/birdsocks_metadata_linux_test.go
