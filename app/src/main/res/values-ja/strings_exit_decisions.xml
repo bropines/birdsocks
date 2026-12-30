@@ -24,5 +24,5 @@
     <string name="np_decision_failed">出口を確認または変更できませんでした</string>
     <string name="np_manual_help">出口の手動変更を確定すると、このアカウントのプロファイルが無効になります。自動選択を再開するにはプロファイルを再度有効にしてください。</string>
     <string name="np_probe">出口カードでインターネット接続を確認</string>
-    <string name="np_probe_desc">カードの表示中は 2 分ごとに SOCKS5 経由で 1.1.1.1、8.8.8.8、77.88.8.8 のポート 443 に接続を試みます。失敗後は 20 秒ごとに再試行します。経路は変更しません。</string>
+    <string name="np_probe_desc">カードの表示中は 2 分ごとに 有効な IPv4 出口経路 経由で 1.1.1.1、8.8.8.8、77.88.8.8 のポート 443 に接続を試みます。失敗後は 20 秒ごとに再試行します。経路は変更しません。</string>
 </resources>

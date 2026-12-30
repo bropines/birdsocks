@@ -1,6 +1,7 @@
 package io.github.bropines.birdsocks.ui
 
 import android.content.Context
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.EgressProbe
+import io.github.bropines.birdsocks.core.ExitPath
+import io.github.bropines.birdsocks.core.ExitView
+import io.github.bropines.birdsocks.core.eligibleExitPeers
 import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.RouteState
 import io.github.bropines.birdsocks.core.NetworkProfiles
@@ -40,28 +44,36 @@ import kotlinx.coroutines.launch
 fun routingPeerOf(network: NbNetwork, status: NbStatus?): String? =
     network.routingPeer(status?.fullStatus?.peers.orEmpty())?.fqdn
 
-/**
- * Whether the internet answers through the proxy while [exit] is selected;
- * null while unknown or with none. An exit node can be up as a peer and
- * forward nothing, so it is checked every 2 min, every 20 s after a failure.
- */
+internal fun ExitPath.warningText(): Int = when (this) {
+    ExitPath.DIRECT -> R.string.exit_route_direct
+    ExitPath.BLOCKED -> R.string.exit_route_blocked
+    ExitPath.UNKNOWN -> R.string.exit_route_unknown
+    ExitPath.UNAVAILABLE -> R.string.exit_route_unavailable
+    ExitPath.FAILED -> R.string.exit_route_failed
+    ExitPath.ACTIVE -> error("An active exit has no warning")
+}
+
 @Composable
-fun rememberExitWorks(exit: NbNetwork?, connected: Boolean): State<Boolean?> {
-    val context = LocalContext.current
+private fun rememberExitView(exit: NbNetwork?, connected: Boolean, status: NbStatus?): State<ExitView> {
     val demo = LocalDemo.current
-    val enabled = GlobalSettings.isExitCardProbeEnabled(context)
-    val works = remember(enabled, exit?.id, connected) { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(exit?.id, connected, enabled) {
-        if (!enabled) return@LaunchedEffect
-        if (demo != null) return@LaunchedEffect
-        works.value = null
-        if (exit == null || !connected) return@LaunchedEffect
+    val enabled = GlobalSettings.isExitCardProbeEnabled(LocalContext.current)
+    val peers = status?.fullStatus?.eligibleExitPeers().orEmpty().filter { exit?.routedBy(it) == true }
+    val facts = peers.map { Triple(it.pubKey, it.connected, it.shortName) }
+    val account = status?.fullStatus?.localPeerState?.pubKey
+    val view = remember(account, enabled, exit, connected, facts, demo) {
+        mutableStateOf(if (demo != null && exit != null) {
+            ExitView(ExitPath.ACTIVE, routingPeerOf(exit, status)?.substringBefore('.'))
+        } else ExitView())
+    }
+    LaunchedEffect(view) {
+        if (demo != null || exit == null || !connected) return@LaunchedEffect
+        val probe = EgressProbe()
         while (true) {
-            works.value = EgressProbe.internetThroughProxy(context)
-            delay(if (works.value == true) 120_000L else 20_000L)
+            view.value = probe.read(exit, peers, enabled, SystemClock.elapsedRealtime())
+            delay(5_000L)
         }
     }
-    return works
+    return view
 }
 
 /**
@@ -83,7 +95,7 @@ fun ExitNodeCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val selected = exitNodes.firstOrNull { it.selected }
-    val works by rememberExitWorks(selected, connected)
+    val view by rememberExitView(selected, connected, status)
     val account = status?.fullStatus?.localPeerState?.pubKey.orEmpty()
     var picking by remember(account) { mutableStateOf(false) }
     var manual by remember(account) { mutableStateOf<String?>(null) }
@@ -126,8 +138,7 @@ fun ExitNodeCard(
 
     ExitNodeRow(
         current = selected,
-        via = selected?.let { routingPeerOf(it, status) }?.substringBefore('.'),
-        works = works,
+        view = view,
         onTurnOff = { requestChange("") },
         onClick = { picking = true },
         modifier = modifier
@@ -142,18 +153,16 @@ fun ExitNodeCard(
     }
 }
 
-/** The exit node in use; [works] false when the internet does not answer through it. */
 @Composable
-fun ExitNodeRow(
+internal fun ExitNodeRow(
     current: NbNetwork?,
-    via: String?,
-    works: Boolean?,
+    view: ExitView,
     onTurnOff: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val active = current != null && works != false
-    val dead = current != null && works == false
+    val active = current != null && view.path == ExitPath.ACTIVE
+    val dead = current != null && !active && view.path != ExitPath.UNKNOWN
     val shape = MaterialTheme.shapes.large
     val container = if (active) MaterialTheme.colorScheme.secondaryContainer
         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
@@ -165,10 +174,10 @@ fun ExitNodeRow(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val subtitle = when {
-        dead -> stringResource(R.string.nb_exit_node_dead)
-        current != null && via != null -> stringResource(R.string.nb_exit_node_via, via)
-        current != null -> stringResource(R.string.nb_exit_node)
-        else -> stringResource(R.string.nb_exit_node_none)
+        current == null -> stringResource(R.string.exit_route_none)
+        !active -> stringResource(view.path.warningText())
+        view.via != null -> stringResource(R.string.nb_exit_node_via, view.via)
+        else -> stringResource(R.string.nb_exit_node)
     }
     Surface(
         shape = shape,
@@ -185,6 +194,7 @@ fun ExitNodeRow(
         ) {
             Icon(
                 imageVector = when {
+                    view.path == ExitPath.DIRECT -> Icons.Default.Public
                     dead -> Icons.Default.PublicOff
                     active -> Icons.Default.Lock
                     else -> Icons.Default.Public
@@ -232,7 +242,7 @@ fun ExitNodeRow(
 fun ExitNodePicker(exitNodes: List<NbNetwork>, status: NbStatus?, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     PickerSheet(
         title = stringResource(R.string.nb_exit_node),
-        options = listOf(PickerOption("", stringResource(R.string.nb_exit_node_none), Icons.Default.Block)) +
+        options = listOf(PickerOption("", stringResource(R.string.exit_route_none), Icons.Default.Block)) +
             exitNodes.map { PickerOption(it.id, it.id, Icons.Default.Public, supporting = routingPeerOf(it, status)) },
         selected = exitNodes.firstOrNull { it.selected }?.id ?: "",
         onPick = onPick,

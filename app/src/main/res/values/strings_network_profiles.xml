@@ -30,6 +30,8 @@
     <string name="np_up">Move %1$s up</string>
     <string name="np_kill">Exit node kill switch</string>
     <string name="np_kill_desc">Block direct internet access through BirdSocks when no exit is available. Overrides automatic direct fallback.</string>
+    <string name="np_kill_dns">Public names need a DNS server for all domains in NetBird. The kill switch blocks fallback to the phone’s DNS.</string>
+    <string name="np_kill_dns_missing">No active DNS server for all domains is listed. Add one in NetBird → DNS → Nameservers. Otherwise public names may fail even when the exit works.</string>
     <string name="np_kill_warning">Saving restarts the running daemon. While enabled, VPN requests both IPv4 and IPv6 default routes. Only traffic routed through BirdSocks is protected. Excluded apps, bypassed routes, other VPNs and traffic outside the proxy are unaffected. Protection stops during restart or shutdown. For continuous blocking, use Android Always-on VPN with “Block connections without VPN”. Root mode cannot provide Android lockdown.</string>
     <string name="np_manual_title">Switch to manual exit selection?</string>
     <string name="np_manual_desc">Network profiles are enabled for this account. Switching to manual selection turns profiles off for this account. You can turn them back on in Settings → Background.</string>

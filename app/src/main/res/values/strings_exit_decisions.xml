@@ -25,5 +25,5 @@
     <string name="np_decision_failed">Could not check or change the exit</string>
     <string name="np_manual_help">Confirming a manual exit change turns off profiles for this account. Enable a profile again to resume automatic selection.</string>
     <string name="np_probe">Check internet on the exit card</string>
-    <string name="np_probe_desc">While the card is open, try port 443 on 1.1.1.1, 8.8.8.8 and 77.88.8.8 through SOCKS5 every 2 minutes, or every 20 seconds after a failure. This does not change routes.</string>
+    <string name="np_probe_desc">While the card is open, try port 443 on 1.1.1.1, 8.8.8.8 and 77.88.8.8 through the installed IPv4 exit route every 2 minutes, or every 20 seconds after a failure. This does not change routes.</string>
 </resources>

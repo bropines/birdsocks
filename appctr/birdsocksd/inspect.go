@@ -21,7 +21,13 @@ func registerInspector(s *grpc.Server) {
 			}
 			handler := func(ctx context.Context, request any) (any, error) {
 				action, name, _ := strings.Cut(request.(*wrapperspb.StringValue).Value, "\n")
-				result, err := netstack.Inspect(ctx, action, name)
+				var result string
+				var err error
+				if action == "exit_route" || action == "exit_probe" {
+					result, err = netstack.InspectExit(ctx, action == "exit_probe")
+				} else {
+					result, err = netstack.Inspect(ctx, action, name)
+				}
 				if err != nil {
 					return nil, err
 				}

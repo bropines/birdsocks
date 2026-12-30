@@ -1,0 +1,12 @@
+<resources>
+    <string name="exit_route_none">Без выходного узла</string>
+    <string name="exit_route_direct">Возможен прямой трафик · Нет маршрута через выход</string>
+    <string name="exit_route_blocked">Прямой трафик заблокирован · Нет маршрута через выход</string>
+    <string name="exit_route_unknown">Маршрут выхода не подтверждён</string>
+    <string name="exit_route_unavailable">Выбранный выход недоступен</string>
+    <string name="exit_route_failed">Нет ответа через этот выход</string>
+    <string name="exit_route_alert_unknown">%1$s не в сети. Проверьте маршрут и Kill Switch.</string>
+    <string name="exit_route_alert_direct">%1$s не в сети. Kill Switch выключен, трафик может идти напрямую.</string>
+    <string name="exit_route_alert_locked">%1$s не в сети. Kill Switch блокирует прямой выход в интернет.</string>
+    <string name="exit_route_pause">Приостановить до возврата</string>
+</resources>

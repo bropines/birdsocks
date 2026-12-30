@@ -4,6 +4,10 @@ import androidx.appfunctions.AppFunction
 import androidx.appfunctions.AppFunctionContext
 import androidx.appfunctions.AppFunctionSerializable
 import io.github.bropines.birdsocks.core.Automation
+import io.github.bropines.birdsocks.core.EgressProbe
+import io.github.bropines.birdsocks.core.ExitPath
+import io.github.bropines.birdsocks.core.eligibleExitPeers
+import io.github.bropines.birdsocks.core.view
 import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.Netbird
 import io.github.bropines.birdsocks.core.NetbirdState
@@ -79,6 +83,10 @@ class BirdSocksFunctions {
         val state = status?.state ?: NbConnState.Idle
         val peers = status?.fullStatus?.peers.orEmpty()
         val activeExit = NetbirdState.networksFlow.value.firstOrNull { it.selected && it.isExitNode }
+            ?.takeIf { exit ->
+                state == NbConnState.Connected && EgressProbe().localRoute()
+                    .view(exit, status?.fullStatus?.eligibleExitPeers().orEmpty()).path == ExitPath.ACTIVE
+            }
         val mode = when {
             !GlobalSettings.isTunModeEnabled(context) -> "proxy"
             GlobalSettings.isTunRoot(context) -> "root"

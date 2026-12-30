@@ -33,7 +33,7 @@
 +	if method == "/birdsocks.Inspector/Inspect" {
 +		if r, ok := msg.(interface{ GetValue() string }); ok {
 +			switch r.GetValue() {
-+			case "stats", "flows", "stats\n", "flows\n":
++			case "stats", "flows", "stats\n", "flows\n", "exit_route\n":
 +				poll = true
 +			}
 +		}

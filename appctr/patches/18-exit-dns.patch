@@ -1,0 +1,743 @@
+--- netbird_orig/client/iface/netstack/dns_route.go
++++ netbird_src/client/iface/netstack/dns_route.go
+@@ -0,0 +1,140 @@
++package netstack
++
++import (
++	"context"
++	"net"
++	"net/netip"
++	"os"
++	"time"
++
++	"github.com/miekg/dns"
++
++	"github.com/netbirdio/netbird/client/iface/wgbackend"
++)
++
++// DNSViaTunnel controls NetBird's own upstream client. A normal host DNS
++// socket bypasses userspace WireGuard, even for an active default route.
++func DNSViaTunnel(server string) bool {
++	addr, err := netip.ParseAddrPort(server)
++	if err != nil || killSwitchEnabled() {
++		return true
++	}
++	exit, routed := dnsRoutes(addr.Addr().Unmap())
++	return exit || routed
++}
++
++// RequireTunnelDNS also covers lookups without an explicit upstream, such
++// as resolving the external target of a locally managed CNAME.
++func RequireTunnelDNS() bool {
++	return killSwitchEnabled() || exitNodeInUse() || dnsNoFallback()
++}
++
++func exitNodeInUse() bool {
++	exit, _ := dnsRoutes(netip.Addr{})
++	return exit
++}
++
++// Never use the cached data-plane decision for DNS. An exit can be added
++// while an old direct route is still cached. A default for either family
++// excludes physical DNS on both, including LAN and loopback exceptions.
++func dnsRoutes(ip netip.Addr) (exit, routed bool) {
++	routes.Lock()
++	dump, overlay := routes.dump, routes.overlay
++	routes.Unlock()
++	if dump == nil {
++		return false, false
++	}
++	text, err := dump()
++	if err != nil {
++		return true, false
++	}
++	for _, p := range parseAllowedIPs(text) {
++		if p.Bits() == 0 {
++			return true, true
++		}
++		routed = routed || p.Contains(ip)
++	}
++	for _, p := range overlay {
++		routed = routed || p.Contains(ip)
++	}
++	return false, routed
++}
++
++// Device DNS may point at a LAN address belonging to another network at
++// the far end of the exit. Use only explicit overrides or public resolvers.
++func askExitFallbacks(ctx context.Context, ns *wgbackend.NetstackNet, q []byte) ([]byte, string) {
++	if ns == nil || killSwitchEnabled() || dnsNoFallback() {
++		return nil, ""
++	}
++	servers := publicResolvers
++	if os.Getenv(EnvDNSProxyUpstream) != "" {
++		servers = fallbackServers()
++	}
++	resp, server := raceExchange(ctx, q, servers, func(ctx context.Context, server string) (net.Conn, error) {
++		addr, err := netip.ParseAddrPort(server)
++		if err != nil {
++			return nil, err
++		}
++		return ns.DialUDPAddrPort(netip.AddrPort{}, addr)
++	})
++	if len(resp) < 12 || resp[2]&0x02 == 0 {
++		return resp, server
++	}
++	// Truncated replies must retry TCP on the same tunnel and server.
++	ctx, cancel := context.WithTimeout(ctx, dnsTimeout)
++	defer cancel()
++	conn, err := ns.DialContext(ctx, "tcp", server)
++	if err != nil {
++		return nil, ""
++	}
++	defer conn.Close()
++	var req dns.Msg
++	if req.Unpack(q) != nil {
++		return nil, ""
++	}
++	msg, _, err := new(dns.Client).ExchangeWithConnContext(ctx, &req, &dns.Conn{Conn: conn})
++	if err != nil {
++		return nil, ""
++	}
++	data, err := msg.Pack()
++	if err != nil {
++		return nil, ""
++	}
++	return data, server
++}
++
++// The SOCKS name resolver must use the same exit-only fallback as TUN.
++func (r *nsResolver) resolveViaExit(ctx context.Context, name string) (context.Context, net.IP, error) {
++	timeout, cancel := context.WithTimeout(ctx, 3*time.Second)
++	defer cancel()
++	for _, qt := range []uint16{dns.TypeA, dns.TypeAAAA} {
++		req := new(dns.Msg).SetQuestion(dns.Fqdn(name), qt)
++		q, err := req.Pack()
++		if err != nil {
++			return ctx, nil, err
++		}
++		raw, _ := askExitFallbacks(timeout, r.net, q)
++		var resp dns.Msg
++		if resp.Unpack(raw) != nil || !resp.Response || resp.Rcode != dns.RcodeSuccess || len(resp.Question) != 1 || resp.Question[0] != req.Question[0] {
++			continue
++		}
++		var ips []net.IP
++		for _, rr := range resp.Answer {
++			switch a := rr.(type) {
++			case *dns.A:
++				if qt == dns.TypeA {
++					ips = append(ips, a.A)
++				}
++			case *dns.AAAA:
++				if qt == dns.TypeAAAA {
++					ips = append(ips, a.AAAA)
++				}
++			}
++		}
++		if len(ips) > 0 {
++			alternatives.put(ips[0], ips)
++			return ctx, ips[0], nil
++		}
++	}
++	return ctx, nil, &net.DNSError{Err: "no DNS answer through exit node", Name: name}
++}
+--- netbird_orig/client/iface/netstack/dns_route_test.go
++++ netbird_src/client/iface/netstack/dns_route_test.go
+@@ -0,0 +1,146 @@
++package netstack
++
++import (
++	"context"
++	"errors"
++	"net"
++	"net/netip"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/netbirdio/netbird/client/iface/wgbackend"
++)
++
++func TestDNSRouteTransitions(t *testing.T) {
++	t.Setenv(envKillSwitch, "false")
++	var dump string
++	var err error
++	SetRouteSource(netip.MustParsePrefix("100.64.0.0/16"), netip.Prefix{}, func() (string, error) { return dump, err })
++	defer SetRouteSource(netip.Prefix{}, netip.Prefix{}, nil)
++	dump = "allowed_ip=1.1.1.1/32\n"
++	if exitNodeInUse() || DNSViaTunnel("8.8.8.8:53") || !DNSViaTunnel("1.1.1.1:53") || !DNSViaTunnel("100.64.0.1:53") {
++		t.Fatal("split DNS or overlay classification incorrect")
++	}
++	_ = overlayDestination("8.8.8.8:53") // Prime the normal route cache.
++	for _, dump = range []string{"allowed_ip=0.0.0.0/0\n", "allowed_ip=::/0\n"} {
++		if !overlayDestination("8.8.8.8:53") || !overlayDestination("127.0.0.1:53") {
++			t.Fatal("SOCKS app-selected DNS used cached or LAN route")
++		}
++		if !exitNodeInUse() || !DNSViaTunnel("8.8.8.8:53") || !DNSViaTunnel("[2001:db8::1]:53") || !DNSViaTunnel("127.0.0.1:53") {
++			t.Fatal("exit allowed DNS outside the tunnel")
++		}
++	}
++	dump = ""
++	if exitNodeInUse() {
++		t.Fatal("exit route persisted after removal")
++	}
++	err = errors.New("route source unavailable")
++	if !DNSViaTunnel("8.8.8.8:53") {
++		t.Fatal("route read failure allowed direct DNS")
++	}
++	err = nil
++	t.Setenv(envKillSwitch, "true")
++	if !DNSViaTunnel("8.8.8.8:53") {
++		t.Fatal("offline Kill Switch allowed direct DNS")
++	}
++}
++
++func TestDNSExitFallbackPaths(t *testing.T) {
++	resetFront(t, time.Time{})
++	t.Setenv(envKillSwitch, "false")
++	t.Setenv(EnvDNSProxyNoFallback, "false")
++	t.Setenv(envDomainRules, "")
++	host, physical := fakeDNS(t, 0, func(q []byte) []byte { return answerA(q, [4]byte{192, 0, 2, 1}) })
++	t.Setenv(EnvDNSProxyUpstream, host)
++	addr := netip.MustParseAddrPort(host)
++	ip := addr.Addr()
++	dev, ns, err := wgbackend.CreateNetTUN([]netip.Addr{ip}, []netip.Addr{ip}, 1280)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer dev.Close()
++	var hits atomic.Int32
++	expected := [4]byte{192, 0, 2, 2}
++	listen := func(a netip.AddrPort, reply func([]byte) []byte) net.PacketConn {
++		pc, err := ns.ListenUDPAddrPort(a)
++		if err != nil {
++			t.Fatal(err)
++		}
++		go func() {
++			buf := make([]byte, 1500)
++			for {
++				n, from, err := pc.ReadFrom(buf)
++				if err != nil {
++					return
++				}
++				_, _ = pc.WriteTo(reply(buf[:n]), from)
++			}
++		}()
++		return pc
++	}
++	defer listen(netip.AddrPortFrom(ip, 53), servfail).Close()
++	defer listen(addr, func(q []byte) []byte { hits.Add(1); return answerA(q, expected) }).Close()
++	b := newBackend(ns, ip)
++	setBackend(b)
++	var dump string
++	SetRouteSource(netip.Prefix{}, netip.Prefix{}, func() (string, error) { return dump, nil })
++	defer SetRouteSource(netip.Prefix{}, netip.Prefix{}, nil)
++	q := dnsQuery(t, 1, "public.example.")
++	key := newDNSLookup(q)
++	key.put(answerA(q, [4]byte{192, 0, 2, 1}), "direct")
++	dump = "allowed_ip=0.0.0.0/0\n"
++	if got := firstA(t, resolveQuery(nil, q)); got != expected {
++		t.Fatalf("VPN used direct answer %v", got)
++	}
++	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
++	defer cancel()
++	_, got, err := (policyDialer{mode: "auto"}).Resolve(ctx, "public.example")
++	if err != nil || !got.Equal(net.IP(expected[:])) {
++		t.Fatalf("SOCKS answer %v, %v", got, err)
++	}
++	// A SOCKS UDP datagram to an explicit resolver avoids the virtual DNS server.
++	conn, err := (policyDialer{mode: "auto"}).Dial(ctx, "udp", netip.AddrPortFrom(ip, 53).String())
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer conn.Close()
++	if reply, err := exchange(conn, q); err != nil || rcodeOf(t, reply) != 2 {
++		t.Fatalf("explicit SOCKS DNS missed tunnel: %v", err)
++	}
++	if hits.Load() != 2 || physical.Load() != 0 {
++		t.Fatalf("tunnel=%d, physical=%d", hits.Load(), physical.Load())
++	}
++	dump = ""
++	t.Setenv(envKillSwitch, "true")
++	if code := rcodeOf(t, resolveQuery(nil, q)); code != 2 {
++		t.Fatalf("expected SERVFAIL, got %v", code)
++	}
++	if _, _, err := (policyDialer{mode: "auto"}).Resolve(ctx, "public.example"); err == nil {
++		t.Fatal("SOCKS fallback with Kill Switch")
++	}
++	if hits.Load() != 2 || physical.Load() != 0 {
++		t.Fatal("offline Kill Switch contacted fallback")
++	}
++}
++
++func TestDNSProxyClientDuringBackendLoss(t *testing.T) {
++	resetFront(t, time.Time{})
++	t.Setenv(envKillSwitch, "false")
++	t.Setenv(envDomainRules, "")
++	SetRouteSource(netip.Prefix{}, netip.Prefix{}, func() (string, error) { return "allowed_ip=0.0.0.0/0\n", nil })
++	defer SetRouteSource(netip.Prefix{}, netip.Prefix{}, nil)
++	saved := dialFunc
++	defer func() { dialFunc = saved }()
++	dialFunc = func(context.Context, string, string) (net.Conn, error) {
++		t.Fatal("direct DNS attempted after backend loss")
++		return nil, nil
++	}
++	for _, ctx := range []context.Context{context.Background(), withProxyClient(context.Background(), &net.TCPAddr{IP: net.IPv4(192, 0, 2, 2)})} {
++		for _, network := range []string{"tcp", "udp"} {
++			if _, err := (policyDialer{mode: "auto"}).Dial(ctx, network, "8.8.8.8:53"); err == nil {
++				t.Fatal("expected unavailable tunnel")
++			}
++		}
++	}
++}
+--- netbird_orig/client/iface/netstack/dnsproxy.go
++++ netbird_src/client/iface/netstack/dnsproxy.go
+@@ -75,6 +75,7 @@
+ type dnsLookup struct {
+ 	generation uint64
+ 	strict     bool
++	exit       bool
+ 	question   string
+ }
+ 
+@@ -97,7 +98,7 @@
+ 	dnsAnswerCache.Lock()
+ 	generation := dnsAnswerCache.generation
+ 	dnsAnswerCache.Unlock()
+-	key := dnsLookup{generation: generation, strict: dnsNoFallback() || proxyRouteMode(questionName(q)) == "netbird"}
++	key := dnsLookup{generation: generation, exit: exitNodeInUse(), strict: dnsNoFallback() || proxyRouteMode(questionName(q)) == "netbird"}
+ 	// Preserve query flags and EDNS options. Only the transaction ID varies.
+ 	if len(q) >= 12 && len(q) <= 4096 && q[2]&0x80 == 0 && q[4] == 0 && q[5] == 1 {
+ 		key.question = string(q[2:])
+@@ -303,7 +304,7 @@
+ 
+ // Backoff is only useful when another resolver can answer.
+ func (key dnsLookup) useNetBird(own bool) bool {
+-	return own || key.strict || time.Now().UnixMilli() >= resolverPausedUntil.Load()
++	return own || key.strict || key.exit || time.Now().UnixMilli() >= resolverPausedUntil.Load()
+ }
+ 
+ // resolveQuery answers one query: NetBird's resolver (a single-label name
+@@ -352,7 +353,7 @@
+ 			key.put(nb, trace.Source)
+ 			return nb
+ 		}
+-		if !own && !key.strict && time.Since(asked) >= resolverSlow {
++		if !own && !key.strict && !key.exit && time.Since(asked) >= resolverSlow {
+ 			dnsAnswerCache.Lock()
+ 			if key.generation == dnsAnswerCache.generation {
+ 				resolverPausedUntil.Store(time.Now().Add(resolverPause).UnixMilli())
+@@ -368,7 +369,7 @@
+ 		}
+ 		return nb
+ 	}
+-	if resp, server := askFallbacks(b, q); resp != nil {
++	if resp, server := askFallbacks(b, q, key.exit); resp != nil {
+ 		trace.Source = server
+ 		key.put(resp, trace.Source)
+ 		return resp
+@@ -377,62 +378,25 @@
+ 	return nb
+ }
+ 
+-// publicResolvers join the fallbacks while an exit node carries the default
+-// route: they are reached through it, as the rest of the traffic is, when
+-// the network's own resolvers may not be (a carrier's answers only its
+-// subscribers).
+ var publicResolvers = []string{"1.1.1.1:53", "8.8.8.8:53"}
+ 
+-// askFallbacks races the fallbacks (dns_upstream, else the network's
+-// resolvers). With an engine, each is dialed the way the proxy dials it —
+-// through an exit node when one is in use, a LAN resolver directly — and
+-// when that brings nothing behind an exit node, the fallbacks are tried
+-// once more directly.
+-func askFallbacks(b *backend, q []byte) ([]byte, string) {
++// Pin the lookup to the tunnel if an exit was active when the query
++// started or became active while NetBird was trying its nameservers.
++func askFallbacks(b *backend, q []byte, exit bool) ([]byte, string) {
++	if exit || exitNodeInUse() {
++		if b == nil {
++			return nil, ""
++		}
++		return askExitFallbacks(context.Background(), b.tunNet, q)
++	}
+ 	servers := fallbackServers()
+ 	if b == nil || b.dialer == nil {
+ 		return raceExchange(context.Background(), q, servers, dialUDPDirect)
+ 	}
+-	exit := exitNodeInUse()
+-	if exit {
+-		servers = appendNew(servers, publicResolvers...)
+-	}
+ 	viaEngine := func(ctx context.Context, server string) (net.Conn, error) {
+ 		return b.dialer.Dial(ctx, "udp", server)
+ 	}
+-	if resp, server := raceExchange(context.Background(), q, servers, viaEngine); resp != nil || !exit {
+-		return resp, server
+-	}
+-	if guardDNS.Load() {
+-		return nil, ""
+-	}
+-	return raceExchange(context.Background(), q, fallbackServers(), dialUDPDirect)
+-}
+-
+-func appendNew(list []string, more ...string) []string {
+-	out := append([]string(nil), list...)
+-	for _, m := range more {
+-		dup := false
+-		for _, s := range out {
+-			if s == m {
+-				dup = true
+-				break
+-			}
+-		}
+-		if !dup {
+-			out = append(out, m)
+-		}
+-	}
+-	return out
+-}
+-
+-// exitNodeInUse: a peer carries the default route (its allowed IPs hold the
+-// public internet).
+-func exitNodeInUse() bool {
+-	routes.Lock()
+-	known := routes.dump != nil
+-	routes.Unlock()
+-	return known && overlayDestination(net.JoinHostPort(publicResolvers[0], "53"))
++	return raceExchange(context.Background(), q, servers, viaEngine)
+ }
+ 
+ // retryable is a response someone else may answer: no handler for the name
+--- netbird_orig/client/iface/netstack/front.go
++++ netbird_src/client/iface/netstack/front.go
+@@ -165,6 +165,9 @@
+ 	}
+ 	// No engine: the internet alone. A UDP datagram may name its host.
+ 	if host, port, err := net.SplitHostPort(addr); err == nil {
++		if port == "53" && DNSViaTunnel(addr) {
++			return nil, errors.New("DNS tunnel unavailable")
++		}
+ 		if _, perr := netip.ParseAddr(host); perr != nil {
+ 			_, ip, rerr := frontResolver{}.Resolve(ctx, host)
+ 			if rerr != nil {
+@@ -184,6 +187,9 @@
+ 	if b := waitBackend(ctx, backendWaitDial); b != nil {
+ 		return b.resolver.Resolve(ctx, name)
+ 	}
++	if killSwitchEnabled() || exitNodeInUse() || dnsNoFallback() || ownName(name) {
++		return ctx, nil, errors.New("NetBird DNS unavailable")
++	}
+ 	return resolveHost(ctx, name, true)
+ }
+ 
+--- netbird_orig/client/iface/netstack/proxy_policy.go
++++ netbird_src/client/iface/netstack/proxy_policy.go
+@@ -139,6 +139,9 @@
+ 			if b := waitBackend(ctx, backendWaitDial); b != nil && overlayDestination(addr) {
+ 				return b.tunNet.DialContext(ctx, network, addr)
+ 			}
++			if port == "53" && DNSViaTunnel(addr) {
++				return nil, errors.New("DNS tunnel unavailable")
++			}
+ 			return dialFunc(ctx, network, addr)
+ 		}
+ 		return frontDialer{}.Dial(ctx, network, addr)
+--- netbird_orig/client/iface/netstack/route.go
++++ netbird_src/client/iface/netstack/route.go
+@@ -56,7 +56,7 @@
+ // out — loopback, link-local and the subnets it is attached to — as a
+ // desktop's connected routes win over an exit node's default route.
+ func overlayDestination(addr string) bool {
+-	host, _, err := net.SplitHostPort(addr)
++	host, port, err := net.SplitHostPort(addr)
+ 	if err != nil {
+ 		return true
+ 	}
+@@ -64,6 +64,13 @@
+ 	if err != nil {
+ 		return true
+ 	}
++	// App-supplied DNS servers can bypass the virtual VPN resolver.
++	if port == "53" {
++		exit, routed := dnsRoutes(ip.Unmap())
++		if exit || routed {
++			return true
++		}
++	}
+ 	return overlayAddr(ip.Unmap())
+ }
+ 
+@@ -180,6 +187,10 @@
+ 		log.Debugf("socks5: peer routes not read: %v", err)
+ 		return nil
+ 	}
++	return parseAllowedIPs(text)
++}
++
++func parseAllowedIPs(text string) []netip.Prefix {
+ 	var out []netip.Prefix
+ 	sc := bufio.NewScanner(strings.NewReader(text))
+ 	for sc.Scan() {
+@@ -207,6 +218,7 @@
+ }
+ 
+ func (r *nsResolver) resolve(ctx context.Context, name string, allowHost bool) (context.Context, net.IP, error) {
++	exit := allowHost && exitNodeInUse()
+ 	// A short name: NetBird's search domains first, as a system resolver would.
+ 	for _, full := range expansions(name) {
+ 		tctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+@@ -232,9 +244,12 @@
+ 			return ctx, ip, nil
+ 		}
+ 	}
+-	if !allowHost {
++	if !allowHost || killSwitchEnabled() || dnsNoFallback() || ownName(name) {
+ 		return ctx, nil, &net.DNSError{Err: "no NetBird DNS answer", Name: name}
+ 	}
++	if exit || exitNodeInUse() {
++		return r.resolveViaExit(ctx, name)
++	}
+ 	return resolveHost(ctx, name, true)
+ }
+ 
+--- netbird_orig/client/internal/dns/server.go
++++ netbird_src/client/internal/dns/server.go
+@@ -307,6 +307,10 @@
+ 		keepUpstreamOrder: keepUpstreamOrderFromEnv(),
+ 		healthRefresh:     make(chan struct{}, 1),
+ 	}
++	defaultServer.localResolver.ResolveUpstream = func(ctx context.Context, msg *dns.Msg) (*dns.Msg, error) {
++		// Skip local records to avoid recursing back into the same CNAME.
++		return handlerChain.ResolveInternal(ctx, msg, PriorityUpstream)
++	}
+ 	// Wire the local resolver against the peer status recorder so it can
+ 	// suppress A/AAAA answers that point at disconnected peers (typical
+ 	// case: synthesised private-service records pointing at an embedded
+--- netbird_orig/client/internal/dns/local/local.go
++++ netbird_src/client/internal/dns/local/local.go
+@@ -15,6 +15,7 @@
+ 	"github.com/miekg/dns"
+ 	log "github.com/sirupsen/logrus"
+ 
++	"github.com/netbirdio/netbird/client/iface/netstack"
+ 	"github.com/netbirdio/netbird/client/internal/dns/resutil"
+ 	"github.com/netbirdio/netbird/client/internal/dns/types"
+ 	nbdns "github.com/netbirdio/netbird/dns"
+@@ -81,8 +82,9 @@
+ 	records map[dns.Question][]dns.RR
+ 	domains map[domain.Domain]struct{}
+ 	// zones maps zone domain -> NonAuthoritative (true = non-authoritative, user-created zone)
+-	zones    map[domain.Domain]bool
+-	resolver resolver
++	zones           map[domain.Domain]bool
++	resolver        resolver
++	ResolveUpstream func(context.Context, *dns.Msg) (*dns.Msg, error)
+ 	// peerConn, when non-nil, is consulted on every A/AAAA answer to
+ 	// drop records pointing at disconnected peers. nil disables the
+ 	// filter and preserves the legacy "return whatever is registered"
+@@ -467,7 +469,7 @@
+ 	return ok
+ }
+ 
+-// resolveExternal resolves a domain name using the system resolver.
++// resolveExternal resolves a CNAME target outside the local zone.
+ // This is used to resolve CNAME targets that point outside our local zone,
+ // which is required for musl libc compatibility (musl expects complete answers).
+ func (d *Resolver) resolveExternal(logger *log.Entry, name string, qtype uint16) lookupResult {
+@@ -484,6 +486,17 @@
+ 	ctx, cancel := context.WithTimeout(d.ctx, externalResolutionTimeout)
+ 	defer cancel()
+ 
++	if netstack.RequireTunnelDNS() {
++		if d.ResolveUpstream != nil {
++			msg, err := d.ResolveUpstream(ctx, new(dns.Msg).SetQuestion(dns.Fqdn(name), qtype))
++			if err == nil && msg != nil {
++				return lookupResult{records: msg.Answer, rcode: msg.Rcode, hasExternalData: true}
++			}
++		}
++		// Leave the CNAME for the client to follow. Never complete it via
++		// the phone's DNS when the policy excludes direct queries.
++		return lookupResult{rcode: dns.RcodeSuccess}
++	}
+ 	result := resutil.LookupIP(ctx, resolver, network, name, qtype)
+ 	if result.Err != nil {
+ 		d.logDNSError(logger, name, qtype, result.Err)
+--- netbird_orig/client/internal/dns/local/local_test.go
++++ netbird_src/client/internal/dns/local/local_test.go
+@@ -806,6 +806,35 @@
+ }
+ 
+ // TestLocalResolver_ExternalCNAMEResolution tests CNAME resolution to external domains
++func TestBirdSocksDNSExternalCNAME(t *testing.T) {
++	t.Setenv("NB_BIRDSOCKS_KILL_SWITCH", "true")
++	r := NewResolver()
++	r.resolver = &mockResolver{lookupFunc: func(context.Context, string, string) ([]netip.Addr, error) {
++		t.Fatal("external CNAME reached the host resolver")
++		return nil, nil
++	}}
++	r.Update([]nbdns.CustomZone{{Domain: "test.", Records: []nbdns.SimpleRecord{
++		{Name: "alias.test.", Type: int(dns.TypeCNAME), Class: nbdns.DefaultClass, TTL: 300, RData: "external.example."},
++	}}})
++	query := func(want int) {
++		t.Helper()
++		var resp *dns.Msg
++		r.ServeDNS(&test.MockResponseWriter{WriteMsgFunc: func(m *dns.Msg) error { resp = m; return nil }}, new(dns.Msg).SetQuestion("alias.test.", dns.TypeA))
++		require.NotNil(t, resp)
++		require.Len(t, resp.Answer, want)
++	}
++	query(1)
++	r.ResolveUpstream = func(_ context.Context, q *dns.Msg) (*dns.Msg, error) {
++		require.Equal(t, "external.example.", q.Question[0].Name)
++		reply := new(dns.Msg).SetReply(q)
++		rr, err := dns.NewRR("external.example. 60 IN A 192.0.2.1")
++		require.NoError(t, err)
++		reply.Answer = []dns.RR{rr}
++		return reply, nil
++	}
++	query(2)
++}
++
+ func TestLocalResolver_ExternalCNAMEResolution(t *testing.T) {
+ 	t.Run("CNAME to external domain resolves via external resolver", func(t *testing.T) {
+ 		resolver := NewResolver()
+--- netbird_orig/client/internal/dns/upstream_general.go
++++ netbird_src/client/internal/dns/upstream_general.go
+@@ -4,12 +4,14 @@
+ 
+ import (
+ 	"context"
++	"errors"
+ 	"net/netip"
+ 	"runtime"
+ 	"time"
+ 
+ 	"github.com/miekg/dns"
+ 
++	"github.com/netbirdio/netbird/client/iface/netstack"
+ 	"github.com/netbirdio/netbird/client/iface/wgbackend"
+ 	"github.com/netbirdio/netbird/client/internal/peer"
+ 	"github.com/netbirdio/netbird/shared/management/domain"
+@@ -38,11 +40,12 @@
+ }
+ 
+ func (u *upstreamResolver) exchange(ctx context.Context, upstream string, r *dns.Msg) (rm *dns.Msg, t time.Duration, err error) {
+-	// TODO: Check if upstream DNS server is routed through a peer before using netstack.
+-	// Similar to iOS logic, we should determine if the DNS server is reachable directly
+-	// or needs to go through the tunnel, and only use netstack when necessary.
+-	// For now, only use netstack on JS platform where direct access is not possible.
+-	if u.nsNet != nil && runtime.GOOS == "js" {
++	if runtime.GOOS == "js" || netstack.DNSViaTunnel(upstream) {
++		if u.nsNet == nil {
++			return nil, 0, errors.New("DNS tunnel unavailable")
++		}
++		ctx, cancel := context.WithTimeout(ctx, ClientTimeout)
++		defer cancel()
+ 		start := time.Now()
+ 		reply, err := ExchangeWithNetstack(ctx, u.nsNet, r, upstream)
+ 		return reply, time.Since(start), err
+--- netbird_orig/client/internal/dns/birdsocks_dns_linux_test.go
++++ netbird_src/client/internal/dns/birdsocks_dns_linux_test.go
+@@ -0,0 +1,102 @@
++package dns
++
++import (
++	"context"
++	"net"
++	"net/netip"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/miekg/dns"
++
++	"github.com/netbirdio/netbird/client/iface/netstack"
++	"github.com/netbirdio/netbird/client/iface/wgbackend"
++)
++
++// Bind the same address twice, on Linux loopback and in userspace WireGuard.
++// A regression reaches a working host resolver, not just a mocked dialer.
++func TestBirdSocksDNSUpstreamTransport(t *testing.T) {
++	const kill = "NB_BIRDSOCKS_KILL_SWITCH"
++	t.Setenv(kill, "false")
++	host, err := net.ListenPacket("udp4", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer host.Close()
++	addr := netip.MustParseAddrPort(host.LocalAddr().String())
++	dev, ns, err := wgbackend.CreateNetTUN([]netip.Addr{addr.Addr()}, nil, 1280)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer dev.Close()
++	udp, err := ns.ListenUDPAddrPort(addr)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer udp.Close()
++	tcp, err := ns.ListenTCPAddrPort(addr)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer tcp.Close()
++
++	var direct, tunnel, retry atomic.Int32
++	serve := func(pc net.PacketConn, ln net.Listener, count *atomic.Int32, truncated bool) func() {
++		started := make(chan struct{})
++		done := make(chan error, 1)
++		s := &dns.Server{PacketConn: pc, Listener: ln, NotifyStartedFunc: func() { close(started) }, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, q *dns.Msg) {
++			count.Add(1)
++			msg := new(dns.Msg).SetReply(q)
++			msg.Truncated = truncated
++			_ = w.WriteMsg(msg)
++		})}
++		go func() { done <- s.ActivateAndServe() }()
++		select {
++		case <-started:
++		case err := <-done:
++			t.Fatal(err)
++		}
++		return func() {
++			_ = s.Shutdown()
++			if err := <-done; err != nil {
++				t.Error(err)
++			}
++		}
++	}
++	defer serve(host, nil, &direct, false)()
++	defer serve(udp, nil, &tunnel, true)()
++	defer serve(nil, tcp, &retry, false)()
++
++	var routes string
++	netstack.SetRouteSource(netip.Prefix{}, netip.Prefix{}, func() (string, error) { return routes, nil })
++	defer netstack.SetRouteSource(netip.Prefix{}, netip.Prefix{}, nil)
++	u := &upstreamResolver{nsNet: ns}
++	exchange := func() error {
++		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
++		defer cancel()
++		_, _, err := u.exchange(ctx, addr.String(), new(dns.Msg).SetQuestion("check.example.", dns.TypeA))
++		return err
++	}
++	check := func(wantHost, wantNS int32) {
++		t.Helper()
++		if err := exchange(); err != nil {
++			t.Fatal(err)
++		}
++		if direct.Load() != wantHost || tunnel.Load() != wantNS || retry.Load() != wantNS {
++			t.Fatalf("host UDP=%d, tunnel UDP=%d TCP=%d, want %d/%d/%d", direct.Load(), tunnel.Load(), retry.Load(), wantHost, wantNS, wantNS)
++		}
++	}
++	check(1, 0) // Split DNS, no peer route.
++	routes = "allowed_ip=0.0.0.0/0\n"
++	check(1, 1)
++	routes = "allowed_ip=127.0.0.1/32\n"
++	check(1, 2)
++	routes = ""
++	t.Setenv(kill, "true")
++	check(1, 3) // Exit offline. Never go direct.
++	u.nsNet = nil
++	if err := exchange(); err == nil || direct.Load() != 1 {
++		t.Fatal("missing tunnel did not fail closed")
++	}
++}

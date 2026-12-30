@@ -31,6 +31,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
@@ -346,6 +348,14 @@ object NetbirdState {
     /** The active NetBird profile's name, null until the daemon has said. */
     val profile: StateFlow<String?> = profileFlow.asStateFlow()
 
+    // A login can replace the server of "default" without changing its name.
+    // Re-read the daemon's config, never display the unconfirmed login URL.
+    private val accountRevision = MutableStateFlow(0L)
+    internal fun accountChanged() = accountRevision.update { it + 1 }
+    internal val accountChanges = combine(daemon, profile, accountRevision) { state, name, _ ->
+        name.takeIf { state == Daemon.Running }
+    }
+
     internal val errorFlow = MutableStateFlow<String?>(null)
     /** Why the daemon is not running when it should be: a failed start, a crash. */
     val error: StateFlow<String?> = errorFlow.asStateFlow()
@@ -422,6 +432,7 @@ object LoginFlow {
                         if (signedIn.email.isNotEmpty()) GlobalSettings.setAccountEmail(app, owner, signedIn.email)
                         bringToFront(app)
                     }
+                    NetbirdState.accountChanged()
                     Netbird.up()
                     publish(attempt, State.Idle)
                 }

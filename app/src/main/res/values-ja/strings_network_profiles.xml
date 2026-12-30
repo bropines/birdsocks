@@ -30,6 +30,8 @@
     <string name="np_up">%1$s を上へ移動</string>
     <string name="np_kill">出口ノードのキルスイッチ</string>
     <string name="np_kill_desc">出口が利用できない場合、BirdSocks 経由のインターネットへの直接接続をブロックします。直接接続への自動切り替えより優先されます。</string>
+    <string name="np_kill_dns">公開ドメインの名前解決には NetBird で全ドメイン用の DNS サーバーが必要です。キルスイッチは端末の DNS へのフォールバックをブロックします。</string>
+    <string name="np_kill_dns_missing">全ドメイン用の有効な DNS サーバーがありません。NetBird → DNS → Nameservers で追加してください。出口が利用できても、ドメイン名でサイトを開けない場合があります。</string>
     <string name="np_kill_warning">保存すると動作中のデーモンが再起動します。有効時は VPN が IPv4 と IPv6 の両方のデフォルト経路を要求します。保護対象は BirdSocks を経由する通信のみです。除外したアプリ、迂回経路、他の VPN、プロキシ外の通信は対象外です。再起動中や停止中は保護されません。常にブロックするには Android の常時接続 VPN と「VPN 以外の接続をブロック」を併用してください。Root モードでは Android のロックダウンを利用できません。</string>
     <string name="np_manual_title">出口の手動選択に切り替えますか？</string>
     <string name="np_manual_desc">このアカウントではネットワークプロファイルが有効です。手動選択に切り替えると、このアカウントのプロファイルが無効になります。設定 → バックグラウンドで再び有効にできます。</string>

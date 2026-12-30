@@ -92,6 +92,10 @@ jobs:
             ./version/ \
             ./client/internal/stdnet/
 
+      - name: Check DNS upstream routing over UDP and TCP
+        working-directory: appctr/netbird_src
+        run: go test -ldflags=-checklinkname=0 -count=1 -run '^TestBirdSocksDNS' ./client/internal/dns ./client/internal/dns/local
+
       - name: Check ML-KEM transport, policy and peer status
         working-directory: appctr/netbird_src
         run: |

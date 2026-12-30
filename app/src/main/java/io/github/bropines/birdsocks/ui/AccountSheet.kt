@@ -31,6 +31,9 @@ import io.github.bropines.birdsocks.core.NetbirdService
 import io.github.bropines.birdsocks.core.NetbirdState
 import io.github.bropines.birdsocks.models.NbConnState
 import io.github.bropines.birdsocks.models.NbProfile
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /** A profile and the server it points at, for the account lists. */
@@ -44,15 +47,20 @@ data class Account(val profile: NbProfile, val server: String) {
 fun rememberAccounts(key: Any?): State<List<Account>> {
     val demo = LocalDemo.current
     val accounts = remember { mutableStateOf(demo?.accounts ?: emptyList()) }
-    val daemon by NetbirdState.daemon.collectAsStateOr { it.daemon }
-    LaunchedEffect(key, daemon) {
-        if (demo != null || daemon != NetbirdState.Daemon.Running) return@LaunchedEffect
-        accounts.value = runCatching {
-            Netbird.profiles().map { p ->
-                val url = runCatching { Netbird.config(p.name).managementUrl }.getOrDefault("")
-                Account(p, Uri.parse(url).host ?: url)
-            }
-        }.getOrDefault(accounts.value)
+    LaunchedEffect(key, demo) {
+        if (demo != null) return@LaunchedEffect
+        NetbirdState.accountChanges.collectLatest { active ->
+            if (active == null) return@collectLatest
+            val refreshed = runCatching {
+                Netbird.profiles().map { p ->
+                    currentCoroutineContext().ensureActive()
+                    val url = runCatching { Netbird.config(p.name).managementUrl }.getOrDefault("")
+                    Account(p, Uri.parse(url).host ?: url)
+                }
+            }.getOrNull() ?: return@collectLatest
+            currentCoroutineContext().ensureActive()
+            accounts.value = refreshed
+        }
     }
     return accounts
 }

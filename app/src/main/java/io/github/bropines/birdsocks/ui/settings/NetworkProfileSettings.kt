@@ -4,6 +4,8 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectableGroup
@@ -26,6 +28,7 @@ import io.github.bropines.birdsocks.R
 import io.github.bropines.birdsocks.core.*
 import io.github.bropines.birdsocks.models.NbConnState
 import io.github.bropines.birdsocks.models.NbNetwork
+import io.github.bropines.birdsocks.models.NbStatus
 import io.github.bropines.birdsocks.ui.*
 import java.util.UUID
 
@@ -43,6 +46,13 @@ internal fun NetworkProfiles.saveEntry(updated: NetworkProfile, isNew: Boolean):
     if (isNew || index < 0) return this
     return copy(entries = entries.toMutableList().apply { set(index, updated) })
 }
+
+// Only claim that DNS is missing when we have a live report from the daemon.
+internal fun NbStatus?.missingExitDns(): Boolean =
+    this != null && state == NbConnState.Connected && fullStatus.dnsServers.none { group ->
+        group.enabled && group.servers.any { it.isNotBlank() } &&
+            (group.domains.isEmpty() || "." in group.domains)
+    }
 
 @Composable
 internal fun NetworkProfileSettings(killSwitch: Boolean, setKillSwitch: (Boolean) -> Unit) {
@@ -134,7 +144,9 @@ internal fun NetworkProfileSettings(killSwitch: Boolean, setKillSwitch: (Boolean
 
     val kill = stringResource(R.string.np_kill)
     val warning = stringResource(R.string.np_kill_warning)
-    SettingsSwitchItem(stringResource(R.string.np_kill), stringResource(R.string.np_kill_desc), Icons.Default.Shield, killSwitch,
+    val dnsHint = stringResource(if (status.missingExitDns()) R.string.np_kill_dns_missing else R.string.np_kill_dns)
+    val description = if (killSwitch && status.missingExitDns()) dnsHint else stringResource(R.string.np_kill_desc)
+    SettingsSwitchItem(stringResource(R.string.np_kill), description, Icons.Default.Shield, killSwitch,
         enabled = daemon == NetbirdState.Daemon.Stopped || daemon == NetbirdState.Daemon.Running,
     ) { confirm = true }
     var probe by remember { mutableStateOf(GlobalSettings.isExitCardProbeEnabled(context)) }
@@ -166,7 +178,15 @@ internal fun NetworkProfileSettings(killSwitch: Boolean, setKillSwitch: (Boolean
     if (confirm) AppAlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text(kill) },
-        text = { Text(warning) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (!killSwitch) {
+                    Text(dnsHint, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(12.dp))
+                }
+                Text(warning)
+            }
+        },
         confirmButton = {
             TextButton(onClick = {
                 confirm = false

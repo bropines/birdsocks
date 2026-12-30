@@ -1,0 +1,218 @@
+--- netbird_orig/client/iface/netstack/exit_monitor_linux.go
++++ netbird_src/client/iface/netstack/exit_monitor_linux.go
+@@ -0,0 +1,145 @@
++package netstack
++
++import (
++	"context"
++	"encoding/base64"
++	"encoding/hex"
++	"encoding/json"
++	"net/netip"
++	"strings"
++	"time"
++)
++
++// Selection survives an outage. Only WireGuard's installed default tells
++// us which peer, if any, actually carries internet traffic right now.
++type exitRoute struct {
++	Available, Locked bool
++	IPv4, IPv6        string
++	Probe             string
++}
++
++func installedExit(dump string) exitRoute {
++	result := exitRoute{Available: true}
++	var key string
++	for line := range strings.SplitSeq(dump, "\n") {
++		if v, ok := strings.CutPrefix(line, "public_key="); ok {
++			key = v
++			continue
++		}
++		if line != "allowed_ip=0.0.0.0/0" && line != "allowed_ip=::/0" {
++			continue
++		}
++		raw, err := hex.DecodeString(key)
++		if err != nil || len(raw) != 32 {
++			return exitRoute{}
++		}
++		field := &result.IPv4
++		if line == "allowed_ip=::/0" {
++			field = &result.IPv6
++		}
++		if *field != "" {
++			return exitRoute{}
++		}
++		*field = base64.StdEncoding.EncodeToString(raw)
++	}
++	return result
++}
++
++func currentExit(b *backend) exitRoute {
++	if b == nil || b.tunNet == nil {
++		return exitRoute{}
++	}
++	routes.Lock()
++	if routes.dump == nil {
++		routes.Unlock()
++		return exitRoute{}
++	}
++	dump, err := routes.dump()
++	routes.Unlock()
++	front.Lock()
++	same := front.current == b
++	front.Unlock()
++	if err != nil || !same {
++		return exitRoute{}
++	}
++	result := installedExit(dump)
++	result.Locked = killSwitchEnabled()
++	return result
++}
++
++// InspectExit reports routes locally. Only the optional card connectivity
++// check opens connections, with no DNS, application data or host fallback.
++func InspectExit(ctx context.Context, probe bool) (string, error) {
++	front.Lock()
++	b := front.current
++	front.Unlock()
++	r := currentExit(b)
++	if probe && r.IPv4 != "" {
++		verdict := probeExitTCP(ctx, r.IPv4, routePeer, func(ctx context.Context, target string) error {
++			c, err := b.tunNet.DialContext(ctx, "tcp", target+":443")
++			if err == nil {
++				c.Close()
++			}
++			return err
++		})
++		if after := currentExit(b); after != r {
++			r = after
++		} else {
++			r.Probe = verdict
++		}
++	}
++	data, err := json.Marshal(r)
++	return string(data), err
++}
++
++func probeExitTCP(parent context.Context, peer string, lookup func(netip.Addr) (string, string), dial func(context.Context, string) error) string {
++	if peer == "" {
++		return ""
++	}
++	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
++	defer cancel()
++	targets := [...]string{"1.1.1.1", "8.8.8.8", "77.88.8.8"}
++	results := make(chan string, len(targets))
++	pending := 0
++	for _, target := range targets {
++		ip := netip.MustParseAddr(target)
++		matches := func() bool {
++			owner, prefix := lookup(ip)
++			return owner == peer && prefix == "0.0.0.0/0"
++		}
++		// A more specific route can reach a test address without the exit.
++		if !matches() {
++			continue
++		}
++		pending++
++		go func() {
++			err := dial(ctx, target)
++			switch {
++			case !matches():
++				results <- ""
++			case err != nil:
++				results <- "failed"
++			default:
++				results <- "ok"
++			}
++		}()
++	}
++	if pending == 0 {
++		return ""
++	}
++	verdict := "failed"
++	for range pending {
++		select {
++		case result := <-results:
++			if result == "ok" {
++				return result
++			}
++			if result == "" {
++				verdict = ""
++			}
++		case <-ctx.Done():
++			return verdict
++		}
++	}
++	return verdict
++}
+--- netbird_orig/client/iface/netstack/exit_monitor_linux_test.go
++++ netbird_src/client/iface/netstack/exit_monitor_linux_test.go
+@@ -0,0 +1,67 @@
++package netstack
++
++import (
++	"context"
++	"errors"
++	"net/netip"
++	"strings"
++	"sync/atomic"
++	"testing"
++)
++
++func TestBirdSocksInstalledExit(t *testing.T) {
++	key := strings.Repeat("00", 32)
++	dump := "public_key=" + key + "\nallowed_ip=100.64.1.1/32\n"
++	r := installedExit(dump)
++	if !r.Available || r.IPv4 != "" || r.IPv6 != "" {
++		t.Fatal(r)
++	}
++	r = installedExit(dump + "allowed_ip=0.0.0.0/0\nallowed_ip=::/0\n")
++	if !r.Available || r.IPv4 != strings.Repeat("A", 43)+"=" || r.IPv6 != r.IPv4 {
++		t.Fatal(r)
++	}
++	if installedExit("allowed_ip=0.0.0.0/0\n").Available {
++		t.Fatal("missing peer treated as a direct path")
++	}
++}
++
++func TestBirdSocksCardCannotPassOnDirectOrDifferentRoute(t *testing.T) {
++	for _, tc := range []struct {
++		name, owner, prefix, after, want string
++		failure                          bool
++		calls                            int32
++	}{
++		{"offline", "", "", "", "", false, 0},
++		{"other exit", "b", "0.0.0.0/0", "b", "", false, 0},
++		{"subnet", "a", "1.1.1.0/24", "a", "", false, 0},
++		{"withdrawn", "a", "0.0.0.0/0", "", "", false, 1},
++		{"changed", "a", "0.0.0.0/0", "b", "", false, 1},
++		{"unreachable", "a", "0.0.0.0/0", "a", "failed", true, 1},
++		{"stable", "a", "0.0.0.0/0", "a", "ok", false, 1},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			var calls atomic.Int32
++			r := probeExitTCP(context.Background(), "a", func(ip netip.Addr) (string, string) {
++				if ip.String() != "1.1.1.1" {
++					return "", ""
++				}
++				if calls.Load() > 0 {
++					return tc.after, tc.prefix
++				}
++				return tc.owner, tc.prefix
++			}, func(ctx context.Context, target string) error {
++				calls.Add(1)
++				if _, ok := ctx.Deadline(); !ok || target != "1.1.1.1" {
++					t.Error("wrong target or missing deadline")
++				}
++				if tc.failure {
++					return errors.New("unreachable")
++				}
++				return nil
++			})
++			if calls.Load() != tc.calls || r != tc.want {
++				t.Fatal(calls.Load(), r)
++			}
++		})
++	}
++}

@@ -280,7 +280,11 @@ class NetbirdService : Service() {
         }
         // The admin panel opens with NetBird stopped on the account active last.
         scope.launch {
-            NetbirdState.profileFlow.collect { if (it != null && NetbirdState.isRunning) runCatching { io.github.bropines.birdsocks.admin.AdminSession.remember(this@NetbirdService) } }
+            NetbirdState.accountChanges.collect { profile ->
+                if (profile != null) runCatching {
+                    io.github.bropines.birdsocks.admin.AdminSession.remember(this@NetbirdService)
+                }
+            }
         }
         // "· VPN" in the notification follows the tunnel.
         scope.launch {

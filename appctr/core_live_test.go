@@ -1,6 +1,7 @@
 package appctr
 
 import (
+	"encoding/json"
 	"os"
 	"strconv"
 	"strings"
@@ -42,6 +43,21 @@ func TestDaemonLive(t *testing.T) {
 	defer Stop()
 	if err := WaitReady(10000); err != nil {
 		t.Fatal(err)
+	}
+	// A fresh daemon without a WireGuard backend must never report an active
+	// route or a successful connectivity check via the host network.
+	if os.Getenv("BIRDSOCKS_LIVE_DIR") == "" {
+		for _, action := range []string{"exit_route", "exit_probe"} {
+			raw, err := Inspect(action, "")
+			var route struct {
+				Available         *bool
+				IPv4, IPv6, Probe string
+			}
+			if err != nil || json.Unmarshal([]byte(raw), &route) != nil || route.Available == nil ||
+				*route.Available || route.IPv4 != "" || route.IPv6 != "" || route.Probe != "" {
+				t.Fatalf("%s: unexpected offline route, error %v", action, err)
+			}
+		}
 	}
 	for _, m := range []string{"GetFeatures", "ListProfiles", "GetActiveProfile", "GetConfig"} {
 		out, err := Call(m, `{"username":"android"}`, 5000)

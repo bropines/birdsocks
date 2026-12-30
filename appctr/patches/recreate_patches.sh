@@ -57,18 +57,27 @@ guard_files=(
     client/proto/daemon.proto
     client/proto/daemon.pb.go
 )
+# Reconstruct just the shared files, keeping each earlier patch independent.
+baseline() {
+    local dir=$1 list=$2 file base
+    shift 2
+    while read -r file; do
+        mkdir -p "$dir/$(dirname "$file")"
+        if [[ -f netbird_orig/$file ]]; then cp "netbird_orig/$file" "$dir/$file"; fi
+    done < "$list"
+    for base in "$@"; do
+        awk 'NR==FNR {files["netbird_orig/" $0]=1; next}
+             /^--- netbird_orig\// {keep=($2 in files)} keep' "$list" "$base" > "$stage/hunks"
+        if [[ -s "$stage/hunks" ]]; then patch --silent -p1 --batch -F0 -d "$dir" < "$stage/hunks"; fi
+    done
+}
 guard_base="$stage/pre-guard"
-mkdir -p "$guard_base"
-for file in "${guard_files[@]}"; do
-    mkdir -p "$guard_base/$(dirname "$file")"
-    if [[ -f netbird_orig/$file ]]; then cp "netbird_orig/$file" "$guard_base/$file"; fi
-done
 printf '%s\n' "${guard_files[@]}" > "$stage/guard-files"
-for base in patches/{0[1-9],1[0-4]}-*.patch; do
-    awk 'NR==FNR {files["netbird_orig/" $0]=1; next}
-         /^--- netbird_orig\// {keep=($2 in files)} keep' "$stage/guard-files" "$base" > "$stage/hunks"
-    if [[ -s "$stage/hunks" ]]; then patch --silent -p1 --batch -F0 -d "$guard_base" < "$stage/hunks"; fi
-done
+baseline "$guard_base" "$stage/guard-files" patches/{0[1-9],1[0-4]}-*.patch
+
+dns_base="$stage/pre-exit-dns"
+printf '%s\n' client/iface/netstack/{dnsproxy,front,proxy_policy,route}.go > "$stage/dns-files"
+baseline "$dns_base" "$stage/dns-files" patches/{0[1-9],1[0-7]}-*.patch
 
 make_patch() {
     local out="patches/$1"; shift
@@ -83,6 +92,12 @@ make_patch() {
             after="netbird_src/$f"
         elif [[ "$after" == netbird_src/* && -f "$guard_base/$f" ]]; then
             after="$guard_base/$f"
+        fi
+        if [[ "$out" == patches/18-* && -f "$dns_base/$f" ]]; then
+            before="$dns_base/$f"
+            after="netbird_src/$f"
+        elif [[ "$after" == netbird_src/* && -f "$dns_base/$f" ]]; then
+            after="$dns_base/$f"
         fi
         diff -uN --label "netbird_orig/$f" --label "netbird_src/$f" "$before" "$after" >> "$out" || [[ $? == 1 ]]
     done
@@ -271,3 +286,20 @@ make_patch 16-disable-version-fetch.patch \
 make_patch 17-local-system-info.patch \
     client/system/static_info_update.go \
     client/system/birdsocks_metadata_linux_test.go
+
+make_patch 18-exit-dns.patch \
+    client/iface/netstack/dns_route.go \
+    client/iface/netstack/dns_route_test.go \
+    client/iface/netstack/dnsproxy.go \
+    client/iface/netstack/front.go \
+    client/iface/netstack/proxy_policy.go \
+    client/iface/netstack/route.go \
+    client/internal/dns/server.go \
+    client/internal/dns/local/local.go \
+    client/internal/dns/local/local_test.go \
+    client/internal/dns/upstream_general.go \
+    client/internal/dns/birdsocks_dns_linux_test.go
+
+make_patch 19-exit-monitor.patch \
+    client/iface/netstack/exit_monitor_linux.go \
+    client/iface/netstack/exit_monitor_linux_test.go

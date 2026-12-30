@@ -179,7 +179,6 @@ object ExitNodeGuard {
                         // Waiting for a protected session cannot authorize switching to direct.
                         val guarded = full.localPeerState.pqSelection.rosenpassGuard
                         val eligible = full.eligibleExitPeers()
-                        val killSwitch = guarded || GlobalSettings.isExitKillSwitchEnabled(app)
                         val guard = GlobalSettings.isExitNodeGuardEnabled(app)
                         // Android may briefly lose the SSID or underlay during a handover.
                         // Keep the saved identity, but never restore it under an unresolved rule.
@@ -301,6 +300,12 @@ object ExitNodeGuard {
                                 return@collect
                             }
                             if (pending != null) return@collect
+                            if (alerted && action == null) return@collect
+                            // Preferences can be ahead of the running daemon while it restarts.
+                            val route = EgressProbe().localRoute()
+                            if (!stillCurrent()) return@collect
+                            val killSwitch = guarded || GlobalSettings.isExitKillSwitchEnabled(app) ||
+                                !route.Available || route.Locked
                             val canPause = !killSwitch && current.peers.isNotEmpty()
                             val explicit = action != null && alerted && action.account == account && action.id == current.id
                             if (action != null && !explicit) return@collect
@@ -311,7 +316,12 @@ object ExitNodeGuard {
                                     GlobalSettings.isExitNodeGuardAutoDirect(app) -> true
                                 else -> {
                                     val name = full.peers.firstOrNull { it.pubKey in current.peers }?.shortName
-                                    postAlert(app, account, current.id, name ?: current.id, canPause, killSwitch)
+                                    val message = when {
+                                        !route.Available -> R.string.exit_route_alert_unknown
+                                        route.Locked -> R.string.exit_route_alert_locked
+                                        else -> R.string.exit_route_alert_direct
+                                    }
+                                    postAlert(app, account, current.id, app.getString(message, name ?: current.id), canPause, killSwitch)
                                     alerted = true
                                     return@collect
                                 }
@@ -355,7 +365,7 @@ object ExitNodeGuard {
         }
     }
 
-    private fun postAlert(context: Context, account: String, exitId: String, name: String, canPause: Boolean, killSwitch: Boolean) {
+    private fun postAlert(context: Context, account: String, exitId: String, message: String, canPause: Boolean, killSwitch: Boolean) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
@@ -384,10 +394,11 @@ object ExitNodeGuard {
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qs_tile)
             .setContentTitle(context.getString(R.string.nb_exit_guard_title))
-            .setContentText(context.getString(R.string.nb_exit_guard_body, name))
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setAutoCancel(true)
             .setContentIntent(open)
-            .apply { if (canPause) addAction(0, context.getString(R.string.nb_exit_guard_pause), pause) }
+            .apply { if (canPause) addAction(0, context.getString(R.string.exit_route_pause), pause) }
             .apply { if (!killSwitch) addAction(0, context.getString(R.string.nb_exit_guard_disable), disable) }
             .build()
         nm.notify(NOTIF_ID, n)

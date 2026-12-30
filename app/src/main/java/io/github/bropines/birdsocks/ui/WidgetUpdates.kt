@@ -13,6 +13,10 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import io.github.bropines.birdsocks.R
+import io.github.bropines.birdsocks.core.EgressProbe
+import io.github.bropines.birdsocks.core.ExitPath
+import io.github.bropines.birdsocks.core.eligibleExitPeers
+import io.github.bropines.birdsocks.core.view
 import io.github.bropines.birdsocks.core.GlobalSettings
 import io.github.bropines.birdsocks.core.NetAddr
 import io.github.bropines.birdsocks.core.Netbird
@@ -137,7 +141,7 @@ object WidgetUpdates {
                     s?.fullStatus?.localPeerState,
                     s?.fullStatus?.managementState?.connected,
                     s?.fullStatus?.signalState?.connected,
-                    s?.fullStatus?.peers?.map { widgetPeerRow(it) to it.networks }
+                    s?.fullStatus?.peers?.map { Triple(widgetPeerRow(it), it.networks, it.rosenpassReady) }
                 )
             }
                 .distinctUntilChanged()
@@ -263,7 +267,12 @@ object WidgetUpdates {
         val networks = snapshot.routes.orEmpty().takeIf { state == "Connected" }.orEmpty()
         val rows = exitRows(networks, status?.fullStatus?.peers.orEmpty())
         val selected = rows.firstOrNull { it.selected }
-        val exitLabel = selected?.let { res.getString(R.string.widget_exit_format, it.id) }.orEmpty()
+        val exit = networks.firstOrNull { it.isExitNode && it.selected }
+        val exitLabel = if (exit != null && (serviceIds.isNotEmpty() || exitIds.isNotEmpty())) {
+            val path = EgressProbe().localRoute().view(exit, status?.fullStatus?.eligibleExitPeers().orEmpty()).path
+            if (path == ExitPath.ACTIVE) res.getString(R.string.widget_exit_format, exit.id)
+            else res.getString(path.warningText())
+        } else ""
 
         if (serviceIds.isNotEmpty()) {
             val widgetStatus = widgetStatus(daemon, state, NetbirdState.network.value)
@@ -303,7 +312,7 @@ object WidgetUpdates {
                 subtitle = if (snapshot.failed) res.getString(R.string.route_load_failed) else exitLabel.ifEmpty { res.getString(R.string.widget_exit_inactive) },
                 active = selected != null,
                 running = running,
-                directLabel = res.getString(R.string.widget_exit_direct),
+                directLabel = res.getString(R.string.exit_route_none),
                 emptyText = res.getString(when {
                     !running -> R.string.widget_exit_stopped
                     state != "Connected" -> R.string.route_disconnected
