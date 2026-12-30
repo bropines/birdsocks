@@ -78,10 +78,10 @@ It says what is actually going on:
 | **SOCKS5 proxy** | `127.0.0.1:48125` by default, or any 127.x address. It carries TCP and UDP and can ask for a username and password, which you need before you open it to the LAN. Peers and the networks they route go through NetBird; everything else goes out directly or through the exit node. |
 | **ML-KEM** | Settings → Access shows profile and running modes. Compatible mode works with older peers. Strict mode blocks traffic until the exchange succeeds and may make routes unavailable. Check confirmed connections in Peers and recent changes in Diagnostics. |
 | **Rosenpass** | Experimental. Select Rosenpass or ML-KEM in the access settings. Flexible Rosenpass allows peers without it. Strict Rosenpass requires peer support, but traffic can flow before key installation. During rotation, the last confirming WireGuard handshake is shown separately from the new key awaiting confirmation. A management policy requiring ML-KEM takes precedence. Strict mode can optionally block user packets through each NetBird peer until WireGuard confirms a session using a Rosenpass key. Off by default. This cannot prevent another client from transmitting earlier and does not cover traffic outside NetBird. |
-| **DNS proxy** | `127.0.0.1:48153`. It answers NetBird names first and asks the network's resolvers, or your own fallbacks, for the rest, all at once. A NetBird name never goes to a public resolver. |
+| **DNS proxy** | `127.0.0.1:48153`. NetBird answers first. With an active exit route, optional DNS fallback uses your configured resolvers or 1.1.1.1 and 8.8.8.8 through the tunnel. Kill Switch disables fallback. |
 | **VPN mode (TUN)** | For apps with no proxy setting. The native engine puts the tunnel on the phone's NetBird address: ping works, and peers reach apps on the phone with their own address (KDE Connect). The engine through the proxy feeds the same tunnel into the SOCKS5 proxy. Only NetBird's ranges go in by default; all traffic goes in with an exit node, a domain route or one switch. Apps can be excluded. |
 | **Root mode** | With root (Magisk, KernelSU, APatch): a real network interface on the NetBird address and policy routing instead of Android's VPN slot, so BirdSocks runs beside AdGuard, Rethink or any other VPN; with one present it routes only NetBird's addresses. NetBird's names go into `/etc/hosts`, so they resolve whatever DNS server Android picks. Its helper removes every rule when BirdSocks or its daemon stops. See [Root mode](docs/ROOT.md). |
-| **Exit nodes and networks** | Choose networks and an exit node. The exit node is checked through the proxy, and one that forwards nothing is flagged with a way out. |
+| **Exit nodes and networks** | Choose networks and an exit node. The card checks the actual route and can test internet access through the exit. |
 | **Network profiles** | In **Settings → Background**, create profiles for each NetBird account. Pin a profile or match by Wi-Fi name, connection type (Wi-Fi, mobile data or Ethernet), then any network. The first matching profile at each level wins. |
 | **Automatic exit selection** | Pick the allowed exits in priority order, or choose the lowest peer latency. For a healthy exit, switching on latency alone takes an improvement of at least 20% and 10 ms. If its peers disconnect, BirdSocks tries an available alternative in the profile. |
 | **Server connection** | Reach management, signal and the relay through a SOCKS5 or HTTP proxy, or through the built-in **ByeDPI**, where the server is blocked or its TLS handshake is filtered. |
@@ -162,7 +162,7 @@ It says what is actually going on:
 
 | Layer | Technology | Purpose |
 |---|---|---|
-| **Daemon** | Go → `libnetbird.so` | NetBird's own daemon (`client/server`) from a pinned release, plus 17 patches. It is built as a static `GOOS=linux` binary and runs in netstack mode as a child process of the app. |
+| **Daemon** | Go → `libnetbird.so` | NetBird's own daemon (`client/server`) from a pinned release, plus 19 patches. It is built as a static `GOOS=linux` binary and runs in netstack mode as a child process of the app. |
 | **Bridge** | Go → `appctr.aar` (gomobile) | Starts and stops the daemon, gives it the Android facts a Linux binary cannot find (DNS servers, time zone, device), and relays its gRPC API to Kotlin. |
 | **App** | Kotlin + Jetpack Compose | The foreground service, the screens, VPN mode, ByeDPI, backups and automation. |
 | **Native** | C → `hev-socks5-tunnel`, `byedpi` | The tunnel engine of VPN mode, and the DPI bypass for the server connection. |
@@ -170,7 +170,7 @@ It says what is actually going on:
 ### Design rules
 
 - **The daemon is NetBird's.** The app talks to it only through its gRPC API, never through a CLI. Behaviour changes only through a small, documented patch.
-- **The proxies outlive the engine.** The SOCKS5 and DNS proxies stay up through reconnects, account switches and sign-outs; a request waits a moment for NetBird, then goes straight to the internet.
+- **The proxies outlive the engine.** The SOCKS5 and DNS proxies stay up through reconnects, account switches and sign-outs. Direct fallback is available only when allowed by policy.
 - **A NetBird name never leaks.** The DNS proxy and VPN mode never ask a public resolver about the mesh's own domains.
 - **The control plane fails closed.** A server connection set to a proxy or ByeDPI that does not work fails; it never quietly goes direct.
 
@@ -180,7 +180,7 @@ It says what is actually going on:
 
 ### Patches to NetBird
 
-BirdSocks keeps 17 patches in [`appctr/patches/`](appctr/patches/), each one documented in [`recreate_patches.sh`](appctr/patches/recreate_patches.sh):
+BirdSocks keeps 19 patches in [`appctr/patches/`](appctr/patches/), each one documented in [`recreate_patches.sh`](appctr/patches/recreate_patches.sh):
 
 | Patch | Purpose |
 |---|---|
@@ -201,6 +201,8 @@ BirdSocks keeps 17 patches in [`appctr/patches/`](appctr/patches/), each one doc
 | `15-rosenpass-guard` | Optional traffic blocking until the first Rosenpass exchange |
 | `16-disable-version-fetch` | Disable NetBird desktop release polling |
 | `17-local-system-info` | Collect device information locally without cloud metadata requests |
+| `18-exit-dns` | Route DNS through the tunnel and enforce Kill Switch for upstream DNS |
+| `19-exit-monitor` | Check installed default routes and probe connectivity through the exit |
 
 ---
 
@@ -292,13 +294,13 @@ The actions are `CONNECT`, `DISCONNECT`, `TOGGLE`, `RESTART`, `GET_STATUS`, `SET
 
 ## 🔒 Privacy and security
 
-- **Telemetry.** NetBird metrics uploads are disabled. With an exit node selected, the optional connectivity check opens TCP connections through the proxy to 1.1.1.1, 8.8.8.8 and 77.88.8.8 on port 443. It sends no application data. You can turn this check off in Settings.
+- **Telemetry.** NetBird metrics uploads are disabled. With an exit node selected, the optional connectivity check opens TCP connections through the exit tunnel to 1.1.1.1, 8.8.8.8 and 77.88.8.8 on port 443. It sends no application data. You can turn this check off in Settings.
 - F-Droid manages updates when you install through its client. For manual installs, BirdSocks contacts GitHub for updates only when you request a check or enable checks at launch. The embedded client does not poll NetBird for releases or query cloud instance metadata.
 - **Credentials:** the proxies' credentials and the automation token stay on the phone. A settings backup leaves them out; a full backup encrypts them with your password.
 - **Loopback only by default:** the proxies listen on loopback. Shared on the LAN without a password, the SOCKS5 proxy shows a warning.
 - **Peers:** with Access to the phone on, peers reach only what your ACLs allow, and never BirdSocks' own proxies.
 - **Wi-Fi names** stay on the device and in encrypted full backups. Android needs precise location permission to read the name. If Android hides it, including in the background, automatic selection falls back to the connection type or any network. Without a matching profile the current selection stays in place.
-- **Exit node kill switch** in **Settings → Background** blocks direct internet fallback through BirdSocks. The VPN requests both IPv4 and IPv6 default routes. Excluded apps, bypassed routes and traffic outside the tunnel or proxy remain outside its scope. Changing the switch restarts the daemon. For protection during restart or shutdown, enable Android’s **Always-on VPN** and **Block connections without VPN**. Root mode lacks Android lockdown.
+- **Exit node kill switch** in **Settings → Background** blocks direct internet fallback through BirdSocks. The VPN requests both IPv4 and IPv6 default routes. Excluded apps, bypassed routes and traffic outside the tunnel or proxy remain outside its scope. For public names, configure a reachable nameserver for all domains in NetBird. With the switch on, BirdSocks never falls back to the phone’s resolver for these queries. Changing the switch restarts the daemon. For protection during restart or shutdown, enable Android’s **Always-on VPN** and **Block connections without VPN**. Root mode lacks Android lockdown.
 
 ---
 

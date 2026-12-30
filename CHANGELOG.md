@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.9] - 2026-12-30
+
+### Fixed
+- DNS queries to NetBird nameservers now use the tunnel when an exit route is active or Kill Switch is on. Settings warn when the network has no general DNS server.
+- The exit card and widget check the installed route. A direct connection can no longer make an offline exit pass its connectivity check.
+- The account header refreshes after the first sign-in to a self-hosted server.
+
 ## [0.7.8] - 2026-12-30
 
 ### Changed

@@ -5,7 +5,7 @@ It works with NetBird Cloud and with a self-hosted NetBird server.
 <b>Networking</b>
 • Local SOCKS5 proxy with UDP, an optional username and password, optionally reachable from your local network
 • Peers, the networks they route and NetBird's DNS names through the proxy — and the rest of the internet, directly or through an exit node
-• A local DNS proxy: NetBird names first, everything else through the network's resolvers
+• A local DNS proxy that checks NetBird first
 • VPN (TUN) mode: NetBird's ranges or all traffic, with excluded apps
 • Peers reach the phone's own services (adb over Wi-Fi, an SSH server, a web server) by its NetBird address
 • Publish a local port at a public address through your server's NetBird reverse proxy
@@ -21,7 +21,9 @@ It works with NetBird Cloud and with a self-hosted NetBird server.
 <b>Network access</b>
 BirdSocks connects to your NetBird management server (NetBird Cloud by default), its signal and relay servers, peers and DNS resolvers. It also uses the network’s STUN or TURN servers to establish connections. Uploading a debug bundle to NetBird requires your approval.
 
-With an exit node selected, the optional connectivity check opens TCP connections through the proxy to 1.1.1.1, 8.8.8.8 and 77.88.8.8 on port 443. It sends no application data. You can turn this check off in Settings.
+With an active exit route, optional DNS fallback uses your configured resolvers or 1.1.1.1 and 8.8.8.8 through the tunnel. Kill Switch disables fallback.
+
+With an exit node selected, the optional connectivity check opens TCP connections through the exit tunnel to 1.1.1.1, 8.8.8.8 and 77.88.8.8 on port 443. It sends no application data. You can turn this check off in Settings.
 
 F-Droid manages updates when you install through its client. For manual installs, BirdSocks contacts GitHub for updates only when you request a check or enable checks at launch. The embedded client does not poll NetBird for releases or query cloud instance metadata.
 
